@@ -37,14 +37,17 @@ class ActivityPub::LinkedDataSignature
 
     signature_bytes = Base64.strict_decode64(signature)
 
+    # Reject documents that cannot be represented safely in RDF before
+    # attempting remote key discovery. Outbound signing is unchanged.
+    canonicalizer = ActivityPub::StrictRdfCanonicalizer.new(document_loader: method(:load_jsonld_context))
+    options_hash = strict_hash(canonicalizer, signature_options.without('type', 'id', 'signatureValue'))
+    document_hash = strict_hash(canonicalizer, @json.without('signature'))
+    to_be_verified = options_hash + document_hash
+
     creator = ActivityPub::TagManager.instance.uri_to_resource(creator_uri, Account)
     creator = ActivityPub::FetchRemoteKeyService.new.call(creator_uri) if creator&.public_key.blank?
 
     return if creator.nil? || creator.public_key.blank?
-
-    options_hash   = hash(signature_options.without('type', 'id', 'signatureValue'))
-    document_hash  = hash(@json.without('signature'))
-    to_be_verified = options_hash + document_hash
 
     creator if creator.keypair.public_key.verify(OpenSSL::Digest.new('SHA256'), signature_bytes, to_be_verified)
   rescue JsonLdHelper::InvalidLdDocument, JSON::LD::JsonLdError, RDF::WriterError, OpenSSL::PKey::PKeyError, ArgumentError
@@ -83,6 +86,10 @@ class ActivityPub::LinkedDataSignature
     expires.is_a?(String) && Time.iso8601(expires) > Time.now.utc
   rescue ArgumentError
     false
+  end
+
+  def strict_hash(canonicalizer, obj)
+    Digest::SHA256.hexdigest(canonicalizer.call(obj))
   end
 
   def hash(obj)

@@ -141,6 +141,50 @@ RSpec.describe ActivityPub::LinkedDataSignature do
       end
     end
 
+    context 'with strict RDF validation' do
+      let(:raw_signature) do
+        {
+          'creator' => 'http://example.com/alice',
+          'created' => '2017-09-23T20:21:34Z',
+        }
+      end
+
+      let(:signature) { raw_signature.merge('type' => 'RsaSignature2017', 'signatureValue' => sign(sender, raw_signature, raw_json)) }
+
+      it 'rejects an invalid document IRI before key lookup' do
+        document = signed_json.merge('id' => 'http://example.com/not valid')
+        expect(ActivityPub::TagManager.instance).not_to receive(:uri_to_resource)
+        expect(described_class.new(document).verify_account!).to be_nil
+      end
+
+      it 'rejects an invalid language tag before key lookup' do
+        document = signed_json.merge('contentMap' => { 'en_US' => 'Hello' })
+        expect(ActivityPub::TagManager.instance).not_to receive(:uri_to_resource)
+        expect(described_class.new(document).verify_account!).to be_nil
+      end
+
+      it 'rejects an invalid signature timestamp literal before key lookup' do
+        document = signed_json.merge('signature' => signature.merge('created' => 'not-a-date'))
+        expect(ActivityPub::TagManager.instance).not_to receive(:uri_to_resource)
+        expect(described_class.new(document).verify_account!).to be_nil
+      end
+
+      it 'accepts a signature over valid multilingual content' do
+        document = raw_json.merge('contentMap' => { 'ja' => 'こんにちは', 'en' => 'Hello' })
+        signed = described_class.new(document).sign!(sender)
+        expect(described_class.new(signed).verify_account!).to eq sender
+      end
+
+      it 'accepts a signature over a JSON-LD list with blank nodes' do
+        document = raw_json.merge(
+          '@context' => [raw_json['@context'], { 'parts' => { '@id' => 'https://example.com/ns#parts', '@container' => '@list' } }],
+          'parts' => %w(first second third)
+        )
+        signed = described_class.new(document).sign!(sender)
+        expect(described_class.new(signed).verify_account!).to eq sender
+      end
+    end
+
     context 'when local account record is missing a public key' do
       let(:raw_signature) do
         {
