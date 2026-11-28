@@ -3,7 +3,7 @@
 require 'rails_helper'
 
 RSpec.describe ActivityPub::LdActivityCandidate do
-  let!(:sender) { Fabricate(:account, domain: 'example.com', uri: 'https://example.com/alice') }
+  let!(:sender) { Fabricate(:account, domain: 'example.com', protocol: :activitypub, uri: 'https://example.com/alice') }
   let(:payload) do
     {
       '@context' => 'https://www.w3.org/ns/activitystreams',
@@ -82,6 +82,7 @@ RSpec.describe ActivityPub::LdActivityCandidate do
   it 'rejects a changed RDF document after compaction before key lookup' do
     document = signed
     allow(subject).to receive(:compact).and_return(document.merge('object' => payload['object'].merge('content' => 'Changed')))
+    expect(Account).not_to receive(:remote)
     expect(ActivityPub::TagManager.instance).not_to receive(:uri_to_resource)
     expect(subject.call(document)).to be_nil
   end
@@ -95,5 +96,80 @@ RSpec.describe ActivityPub::LdActivityCandidate do
     document = signed
     document['signature']['signatureValue'] = Base64.strict_encode64('invalid')
     expect(subject.call(document)).to be_nil
+  end
+
+  it 'does not discover a key for an unknown actor' do
+    document = signed
+    sender.update!(uri: 'https://example.com/old-alice')
+    expect(ActivityPub::FetchRemoteKeyService).not_to receive(:new)
+    expect(subject.call(document)).to be_nil
+  end
+
+  it 'does not refresh an account with no cached public key' do
+    document = signed
+    sender.update!(public_key: '')
+    expect(ActivityPub::FetchRemoteKeyService).not_to receive(:new)
+    expect(subject.call(document)).to be_nil
+  end
+
+  it 'verifies against the cached public PEM rather than the account private key' do
+    document = signed
+    sender.update!(public_key: OpenSSL::PKey::RSA.new(2048).public_key.to_pem)
+    expect(ActivityPub::FetchRemoteKeyService).not_to receive(:new)
+    expect(subject.call(document)).to be_nil
+  end
+
+  it 'rejects a suspended domain without attempting key discovery' do
+    document = signed
+    Fabricate(:domain_block, domain: sender.domain, severity: :suspend)
+    expect(ActivityPub::FetchRemoteKeyService).not_to receive(:new)
+    expect(subject.call(document)).to be_nil
+  end
+
+  it 'rejects a non-ActivityPub account' do
+    document = signed
+    sender.update!(protocol: :ostatus)
+    expect(ActivityPub::FetchRemoteKeyService).not_to receive(:new)
+    expect(subject.call(document)).to be_nil
+  end
+
+  it 'rejects an actor mismatch even when the two accounts share a public key' do
+    other = Fabricate(:account, domain: 'example.com', protocol: :activitypub, uri: 'https://example.com/other', public_key: sender.public_key)
+    payload['actor'] = other.uri
+    expect(ActivityPub::FetchRemoteKeyService).not_to receive(:new)
+    expect(subject.call(signed)).to be_nil
+  end
+
+  it 'accepts an embedded Note update without dispatching it' do
+    payload['type'] = 'Update'
+    expect(ActivityPub::Activity).not_to receive(:factory)
+    expect(subject.call(signed).activity['type']).to eq 'Update'
+  end
+
+  it 'rejects a relayed profile update even when its signature is valid' do
+    payload['type'] = 'Update'
+    payload['object'] = { 'id' => sender.uri, 'type' => 'Person', 'name' => 'New name' }
+    document = signed
+    expect(ActivityPub::LinkedDataSignature).not_to receive(:new)
+    expect(subject.call(document)).to be_nil
+  end
+
+  it 'rejects an Update whose object would require dereferencing' do
+    payload['type'] = 'Update'
+    payload['object'] = sender.uri
+    expect(subject.call(signed)).to be_nil
+  end
+
+  it 'rejects a relayed deletion of the signing account' do
+    payload['type'] = 'Delete'
+    payload['object'] = sender.uri
+    expect(subject.call(signed)).to be_nil
+  end
+
+  it 'rejects a relayed Move' do
+    payload['type'] = 'Move'
+    payload['object'] = sender.uri
+    payload['target'] = 'https://other.example/alice'
+    expect(subject.call(signed)).to be_nil
   end
 end

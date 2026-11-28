@@ -2,6 +2,7 @@
 
 class ActivityPub::LinkedDataSignature
   include JsonLdHelper
+  include DomainControlHelper
 
   CONTEXT = 'https://w3id.org/identity/v1'
   SIGNATURE_CONTEXT = 'https://w3id.org/security/v1'
@@ -11,7 +12,7 @@ class ActivityPub::LinkedDataSignature
     @document_loader = document_loader || method(:load_jsonld_context)
   end
 
-  def verify_account!(expected_document_hash: nil)
+  def verify_account!(expected_document_hash: nil, expected_actor_uri: nil)
     return unless @json['signature'].is_a?(Hash)
 
     check_jsonld_limits!(@json)
@@ -47,13 +48,16 @@ class ActivityPub::LinkedDataSignature
 
     to_be_verified = options_hash + document_hash
 
-    creator = ActivityPub::TagManager.instance.uri_to_resource(creator_uri, Account)
-    creator = ActivityPub::FetchRemoteKeyService.new.call(creator_uri) if creator&.public_key.blank?
-
+    creator = if expected_actor_uri.nil?
+                legacy_creator(creator_uri)
+              else
+                known_creator(creator_uri, expected_actor_uri)
+              end
     return if creator.nil? || creator.public_key.blank?
 
-    creator if creator.keypair.public_key.verify(OpenSSL::Digest.new('SHA256'), signature_bytes, to_be_verified)
-  rescue JsonLdHelper::InvalidLdDocument, JSON::LD::JsonLdError, RDF::WriterError, OpenSSL::PKey::PKeyError, ArgumentError
+    public_key = OpenSSL::PKey::RSA.new(creator.public_key)
+    creator if public_key.verify(OpenSSL::Digest.new('SHA256'), signature_bytes, to_be_verified)
+  rescue JsonLdHelper::InvalidLdDocument, JSON::LD::JsonLdError, RDF::WriterError, OpenSSL::PKey::PKeyError, Addressable::URI::InvalidURIError, ArgumentError
     nil
   end
 
@@ -81,6 +85,38 @@ class ActivityPub::LinkedDataSignature
   end
 
   private
+
+  # Compatibility for standalone verification; never use this discovery path
+  # to authorize a relayed activity. The inbox candidate always supplies an actor.
+  def legacy_creator(creator_uri)
+    creator = ActivityPub::TagManager.instance.uri_to_resource(creator_uri, Account)
+    creator&.public_key.present? ? creator : ActivityPub::FetchRemoteKeyService.new.call(creator_uri)
+  end
+
+  # Fedibird stores a single public key per account, not the advertised key ID.
+  # Restrict admission to an exact, already-known actor and its stored PEM.
+  # Do not discover or refresh a key on the strength of an unverified delivery.
+  def known_creator(creator_uri, actor_uri)
+    return unless actor_uri.is_a?(String) && RDF::URI(actor_uri).valid? && RDF::URI(creator_uri).valid?
+    return unless actor_key_reference?(creator_uri, actor_uri)
+    return if ActivityPub::TagManager.instance.local_uri?(actor_uri) || domain_not_allowed?(actor_uri)
+
+    accounts = Account.remote.where(uri: actor_uri, protocol: :activitypub).limit(2).to_a
+    return unless accounts.one?
+
+    account = accounts.first
+    return if account.uri != actor_uri || domain_not_allowed?(account.domain)
+
+    account
+  end
+
+  def actor_key_reference?(creator_uri, actor_uri)
+    return true if creator_uri == actor_uri
+    return false if actor_uri.include?('#')
+
+    resource, fragment = creator_uri.split('#', 2)
+    resource == actor_uri && fragment.present?
+  end
 
   def valid_expiration?(options)
     return true unless options.key?('expires')

@@ -17,6 +17,7 @@ class ActivityPub::LdActivityCandidate
 
     identity = activity_identity(json)
     return if identity.nil?
+    return unless permitted_relay_activity?(json, identity.last)
 
     @contexts = {}
     original = json.deep_dup
@@ -29,8 +30,9 @@ class ActivityPub::LdActivityCandidate
 
     check_jsonld_limits!(normalized)
     return unless supported_context?(normalized) && activity_identity(normalized) == identity
+    return unless permitted_relay_activity?(normalized, identity.last)
 
-    account = ActivityPub::LinkedDataSignature.new(normalized, document_loader: loader).verify_account!(expected_document_hash: document_hash)
+    account = ActivityPub::LinkedDataSignature.new(normalized, document_loader: loader).verify_account!(expected_document_hash: document_hash, expected_actor_uri: identity.last)
     return unless account.is_a?(Account) && !account.local? && account.uri == identity.last
 
     # The only returned payload is the exact compacted document that was
@@ -53,6 +55,24 @@ class ActivityPub::LdActivityCandidate
     return unless http_iri?(id) && http_iri?(actor) && ACTIVITY_TYPES.include?(type)
 
     [id, type, actor]
+  end
+
+  # Account state changes require a separate authorization path. In particular,
+  # do not let a relayed Update supply a new key, even with a valid old key.
+  def permitted_relay_activity?(json, actor_uri)
+    case json['type']
+    when 'Update'
+      object = json['object']
+      object.is_a?(Hash) && %w(Note Question).include?(object['type']) && http_iri?(object['id']) && object['id'] != actor_uri
+    when 'Delete'
+      object = json['object']
+      object = object['id'] if object.is_a?(Hash)
+      http_iri?(object) && object != actor_uri
+    when 'Move'
+      false
+    else
+      true
+    end
   end
 
   def http_iri?(value)
