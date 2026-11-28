@@ -5,30 +5,15 @@ class ActivityPub::ProcessCollectionService < BaseService
 
   def call(body, account, **options)
     @account = account
-    @json    = original_json = Oj.load(body, mode: :strict)
-    @json    = original_json = @json.first if @json.is_a?(Array)
+    @json    = Oj.load(body, mode: :strict)
     @options = options
 
     return unless @json.is_a?(Hash)
+    return if !supported_context? || suspended_actor? || @account.local?
+    return if @json.key?('actor') && !authenticated_actor?(@json)
 
-    begin
-      @json = compact(@json) if @json['signature'].is_a?(Hash)
-    rescue JSON::LD::JsonLdError => e
-      Rails.logger.debug "Error when compacting JSON-LD document for #{value_or_id(@json['actor'])}: #{e.message}"
-      @json = original_json.without('signature')
-    end
-
-    return if !supported_context? || (different_actor? && verify_account!.nil?) || suspended_actor? || @account.local?
-
-    if @json['signature'].present?
-      # We have verified the signature, but in the compaction step above, might
-      # have introduced incompatibilities with other servers that do not
-      # normalize the JSON-LD documents (for instance, previous Mastodon
-      # versions), so skip redistribution if we can't get a safe document.
-      patch_for_forwarding!(original_json, @json)
-      @json.delete('signature') unless safe_for_forwarding?(original_json, @json)
-    end
-
+    # Temporarily trust only the HTTP-authenticated sender. Do not interpret
+    # or forward embedded signatures until inbound LD verification is hardened.
     case @json['type']
     when 'Collection', 'CollectionPage'
       process_items as_array(@json['items'].presence || @json['orderedItems'].presence || [])
@@ -43,8 +28,10 @@ class ActivityPub::ProcessCollectionService < BaseService
 
   private
 
-  def different_actor?
-    @json['actor'].present? && value_or_id(@json['actor']) != @account.uri
+  def authenticated_actor?(item)
+    actor = item['actor']
+    actor = actor['id'] if actor.is_a?(Hash)
+    actor.is_a?(String) && actor.present? && actor == @account.uri
   end
 
   def suspended_actor?
@@ -64,15 +51,9 @@ class ActivityPub::ProcessCollectionService < BaseService
   end
 
   def process_item(item)
-    activity = ActivityPub::Activity.factory(item, @account, **@options.merge(delivery: true))
-    activity&.perform
-  end
+    return unless item.is_a?(Hash) && authenticated_actor?(item)
 
-  def verify_account!
-    @options[:relayed_through_account] = @account
-    @account = ActivityPub::LinkedDataSignature.new(@json).verify_account!
-  rescue JSON::LD::JsonLdError => e
-    Rails.logger.debug "Could not verify LD-Signature for #{value_or_id(@json['actor'])}: #{e.message}"
-    nil
+    activity = ActivityPub::Activity.factory(item.without('signature'), @account, **@options.merge(delivery: true))
+    activity&.perform
   end
 end

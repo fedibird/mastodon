@@ -61,7 +61,7 @@ RSpec.describe ActivityPub::LinkedDataSignature do
 
         allow(ActivityPub::FetchRemoteKeyService).to receive(:new).and_return(service_stub)
 
-        allow(service_stub).to receive(:call).with('http://example.com/alice', id: false) do
+        allow(service_stub).to receive(:call).with('http://example.com/alice') do
           sender.update!(public_key: old_key)
           sender
         end
@@ -69,7 +69,7 @@ RSpec.describe ActivityPub::LinkedDataSignature do
 
       it 'fetches key and returns creator' do
         expect(subject.verify_account!).to eq sender
-        expect(service_stub).to have_received(:call).with('http://example.com/alice', id: false).once
+        expect(service_stub).to have_received(:call).with('http://example.com/alice').once
       end
     end
 
@@ -108,7 +108,7 @@ RSpec.describe ActivityPub::LinkedDataSignature do
       end
 
       it 'returns nil' do
-        expect(subject.verify_actor!).to be_nil
+        expect(subject.verify_account!).to be_nil
       end
     end
 
@@ -124,7 +124,7 @@ RSpec.describe ActivityPub::LinkedDataSignature do
       end
 
       it 'returns nil' do
-        expect(subject.verify_actor!).to be_nil
+        expect(subject.verify_account!).to be_nil
       end
     end
 
@@ -140,7 +140,7 @@ RSpec.describe ActivityPub::LinkedDataSignature do
       end
 
       it 'returns nil' do
-        expect(subject.verify_actor!).to be_nil
+        expect(subject.verify_account!).to be_nil
       end
     end
   end
