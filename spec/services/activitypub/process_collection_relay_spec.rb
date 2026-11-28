@@ -56,12 +56,109 @@ RSpec.describe ActivityPub::ProcessCollectionService, type: :service do
       expect(deliver(document, forwarder, override_timestamps: true)).to eq([:processed])
     end
 
-    it 'creates a reblog of a known local public status through the actual activity handler' do
+    it 'continues to accept a directly authenticated Announce through the actual activity handler' do
       original_status = Fabricate(:status, visibility: :public)
       payload.merge!('type' => 'Announce', 'object' => ActivityPub::TagManager.instance.uri_for(original_status), 'published' => Time.now.utc.iso8601)
       document = signed
-      expect { deliver(document, forwarder, override_timestamps: true) }.to change { Status.where(account: actor, reblog_of_id: original_status.id).count }.by(1)
+      expect { deliver(document, actor, override_timestamps: true) }.to change { Status.where(account: actor, reblog_of_id: original_status.id).count }.by(1)
       expect(actor.statuses.find_by(reblog_of_id: original_status.id).uri).to eq(payload['id'])
+    end
+
+    it 'keeps a valid relayed Announce disabled pending durable cancellation handling' do
+      original_status = Fabricate(:status, visibility: :public)
+      payload.merge!('type' => 'Announce', 'object' => ActivityPub::TagManager.instance.uri_for(original_status), 'published' => Time.now.utc.iso8601)
+      document = signed
+      expect(ActivityPub::LdActivityCandidate).not_to receive(:new)
+      expect(ActivityPub::Activity).not_to receive(:factory)
+      expect { deliver(document) }.not_to change { Status.where(account: actor, reblog_of_id: original_status.id).count }
+    end
+
+    it 'does not restore an undone boost through the relay and still accepts a new direct boost' do
+      original_status = Fabricate(:status, visibility: :public)
+      payload.merge!('type' => 'Announce', 'object' => ActivityPub::TagManager.instance.uri_for(original_status), 'published' => Time.now.utc.iso8601)
+      document = signed
+      boosts = -> { Status.where(account: actor, reblog_of_id: original_status.id).count }
+      expect { deliver(document, actor, override_timestamps: true) }.to change(&boosts).from(0).to(1)
+
+      undo = payload.merge('id' => 'https://example.com/activities/undo-1', 'type' => 'Undo', 'object' => payload.deep_dup)
+      expect { deliver(undo, actor) }.to change(&boosts).from(1).to(0)
+      expect { deliver(document) }.not_to change(&boosts)
+
+      new_boost = payload.merge('id' => 'https://example.com/activities/2')
+      expect { deliver(new_boost, actor, override_timestamps: true) }.to change(&boosts).from(0).to(1)
+    end
+
+    it 'does not recreate a previously deleted Note with a tombstone' do
+      Fabricate(:account).follow!(actor)
+      Tombstone.create!(uri: payload['object']['id'], account: actor)
+      document = signed
+      expect(ActivityPub::Activity).to receive(:factory).and_call_original
+      expect { deliver(document, forwarder, override_timestamps: true) }.not_to change { actor.statuses.count }
+    end
+
+    it 'accepts a scalar public audience and a singleton cc through compaction' do
+      payload['to'] = public_uri
+      payload['object']['to'] = public_uri
+      payload['cc'] = ['https://example.com/followers']
+      payload['object']['cc'] = 'https://example.com/followers'
+      document = signed
+      expect(ActivityPub::Activity).to receive(:factory).once.and_return(nil)
+      deliver(document)
+    end
+
+    it 'rejects an ambiguous content value even when the document is signed' do
+      payload['object']['content'] = ['First text', 'Second text']
+      document = signed
+      expect(ActivityPub::LdActivityCandidate).not_to receive(:new)
+      expect(ActivityPub::Activity).not_to receive(:factory)
+      expect(deliver(document)).to be_nil
+    end
+
+    it 'rejects a relayed Note with fields outside the reviewed vocabulary' do
+      payload['object']['tag'] = [{ 'type' => 'Hashtag', 'name' => '#hello' }]
+      document = signed
+      expect(ActivityPub::LdActivityCandidate).not_to receive(:new)
+      expect(ActivityPub::Activity).not_to receive(:factory)
+      expect(deliver(document)).to be_nil
+    end
+
+    it 'rejects an inline extension context before admission' do
+      payload['@context'] = [payload['@context'], { 'custom' => 'https://example.com/ns#custom' }]
+      document = signed
+      expect(ActivityPub::LdActivityCandidate).not_to receive(:new)
+      expect(ActivityPub::Activity).not_to receive(:factory)
+      expect(deliver(document)).to be_nil
+    end
+
+    it 'rejects multiple recipient entries in the restricted relay profile' do
+      payload['to'] = [public_uri, actor.uri]
+      document = signed
+      expect(ActivityPub::LdActivityCandidate).not_to receive(:new)
+      expect(ActivityPub::Activity).not_to receive(:factory)
+      expect(deliver(document)).to be_nil
+    end
+
+    it 'preserves directly authenticated deliveries outside the restricted relay profile' do
+      payload['object']['tag'] = [{ 'type' => 'Hashtag', 'name' => '#hello' }]
+      document = signed
+      expect(ActivityPub::LdActivityCandidate).not_to receive(:new)
+      expect(ActivityPub::Activity).to receive(:factory).once do |item, account, **_options|
+        expect(account).to eq(actor)
+        expect(item['object']['tag']).to eq(payload['object']['tag'])
+        expect(item).not_to have_key('signature')
+        nil
+      end
+      deliver(document, actor)
+    end
+
+    it 'does not dispatch a candidate with different application-level content' do
+      document = signed
+      changed = payload.deep_dup
+      changed['object']['content'] = 'Different text'
+      result = ActivityPub::LdActivityCandidate::Result.new(account: actor, activity: changed)
+      allow_any_instance_of(ActivityPub::LdActivityCandidate).to receive(:call).and_return(result)
+      expect(ActivityPub::Activity).not_to receive(:factory)
+      expect(deliver(document)).to be_nil
     end
 
     it 'does not enter LD admission for a directly authenticated activity' do

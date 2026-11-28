@@ -6,6 +6,8 @@ class ActivityPub::LinkedDataSignature
 
   CONTEXT = 'https://w3id.org/identity/v1'
   SIGNATURE_CONTEXT = 'https://w3id.org/security/v1'
+  RELAY_SIGNATURE_MAX_AGE = 48 * 60 * 60
+  RELAY_SIGNATURE_CLOCK_SKEW = 5 * 60
 
   def initialize(json, document_loader: nil)
     @json = json.with_indifferent_access
@@ -36,6 +38,7 @@ class ActivityPub::LinkedDataSignature
     return unless signature.is_a?(String) && signature.present?
     return if raw_options.key?('expires') && !signature_options.key?('expires')
     return unless valid_expiration?(signature_options)
+    return if expected_actor_uri && !valid_relay_creation_time?(signature_options)
 
     signature_bytes = Base64.strict_decode64(signature)
 
@@ -116,6 +119,19 @@ class ActivityPub::LinkedDataSignature
 
     resource, fragment = creator_uri.split('#', 2)
     resource == actor_uri && fragment.present?
+  end
+
+  # Older signatures may not have an explicit expiration. In the relay
+  # admission path, require a signed creation time and bound its age anyway.
+  def valid_relay_creation_time?(options)
+    created = options['created']
+    return false unless created.is_a?(String) && /(?:Z|[+-]\d{2}:\d{2})\z/.match?(created)
+
+    now = Time.now.utc
+    timestamp = Time.iso8601(created)
+    timestamp > now - RELAY_SIGNATURE_MAX_AGE && timestamp <= now + RELAY_SIGNATURE_CLOCK_SKEW
+  rescue ArgumentError
+    false
   end
 
   def valid_expiration?(options)

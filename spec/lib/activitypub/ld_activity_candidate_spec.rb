@@ -98,6 +98,28 @@ RSpec.describe ActivityPub::LdActivityCandidate do
     expect(subject.call(document)).to be_nil
   end
 
+  it 'rejects a cryptographically valid but stale signature before looking up the key' do
+    document = nil
+    travel_to(3.days.ago) { document = signed }
+    expect(ActivityPub::LinkedDataSignature.new(document).verify_account!).to eq sender
+    expect(Account).not_to receive(:remote)
+    expect(subject.call(document)).to be_nil
+  end
+
+  it 'accepts a recent legacy signature without an explicit expires field' do
+    document = nil
+    travel_to(47.hours.ago) { document = signed }
+    expect(document['signature']).not_to have_key('expires')
+    expect(subject.call(document).account).to eq sender
+  end
+
+  it 'rejects a valid signature with a creation time too far in the future' do
+    document = nil
+    travel_to(10.minutes.from_now) { document = signed }
+    expect(Account).not_to receive(:remote)
+    expect(subject.call(document)).to be_nil
+  end
+
   it 'does not discover a key for an unknown actor' do
     document = signed
     sender.update!(uri: 'https://example.com/old-alice')
