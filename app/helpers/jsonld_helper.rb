@@ -185,8 +185,9 @@ module JsonLdHelper
       uri = json['id']
     end
 
-    json = fetch_resource_without_id_validation(uri, on_behalf_of, request_options: request_options)
-    json.present? && json['id'] == uri ? json : nil
+    # The final request authenticates the claimed identifier, not a redirect target.
+    json = fetch_resource_without_id_validation(uri, on_behalf_of, request_options: request_options.merge(follow: false))
+    json.is_a?(Hash) && json.present? && json['id'] == uri ? json : nil
   end
 
   def fetch_resource_without_id_validation(uri, on_behalf_of = nil, raise_on_temporary_error = false, request_options: {})
@@ -195,7 +196,7 @@ module JsonLdHelper
     build_request(uri, on_behalf_of, options: request_options).perform do |response|
       raise Mastodon::UnexpectedResponseError, response unless response_successful?(response) || response_error_unsalvageable?(response) || !raise_on_temporary_error
 
-      body_to_json(response.body_with_limit) if response.code == 200 && valid_activitypub_content_type?(response)
+      body_to_json(response.body_with_limit) if response.code == 200 && valid_activitypub_content_type?(response) && (request_options[:follow] != false || response.uri.to_s == uri)
     end
   end
 
