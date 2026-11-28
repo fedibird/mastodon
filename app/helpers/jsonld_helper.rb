@@ -3,6 +3,10 @@
 module JsonLdHelper
   include ContextHelper
 
+  UNSUPPORTED_JSONLD_KEYWORDS = %w(@graph @included @reverse).freeze
+
+  class InvalidLdDocument < StandardError; end
+
   def equals_or_includes?(haystack, needle)
     haystack.is_a?(Array) ? haystack.include?(needle) : haystack == needle
   end
@@ -77,6 +81,27 @@ module JsonLdHelper
     compacted = JSON::LD::API.compact(json.without('signature'), full_context, documentLoader: method(:load_jsonld_context))
     compacted['signature'] = json['signature']
     compacted
+  end
+
+  # Check before any LD processing, and again on any compacted representation.
+  # Keep the traversal iterative and bound both the number of nodes and depth.
+  def check_jsonld_limits!(json, budget = 1_000)
+    stack = [[json, 0]]
+
+    until stack.empty?
+      value, depth = stack.pop
+      budget -= 1
+      raise InvalidLdDocument, 'JSON-LD node limit exceeded' if budget.negative?
+      raise InvalidLdDocument, 'JSON-LD depth limit exceeded' if depth > 100
+
+      next unless value.is_a?(Hash) || value.is_a?(Array)
+
+      raise InvalidLdDocument, 'Unsupported JSON-LD keyword' if value.is_a?(Hash) && UNSUPPORTED_JSONLD_KEYWORDS.any? { |keyword| value.key?(keyword) }
+      raise InvalidLdDocument, 'JSON-LD node limit exceeded' if value.size + stack.size > budget
+
+      children = value.is_a?(Hash) ? value.each_value : value
+      children.each { |child| stack << [child, depth + 1] }
+    end
   end
 
   # Patches a JSON-LD document to avoid compatibility issues on redistribution

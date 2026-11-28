@@ -39,6 +39,108 @@ RSpec.describe ActivityPub::LinkedDataSignature do
       end
     end
 
+    context 'when signature has an expiration' do
+      let(:raw_signature) do
+        {
+          'creator' => 'http://example.com/alice',
+          'created' => '2025-01-01T00:00:00Z',
+          'expires' => expires,
+        }
+      end
+
+      let(:signature) { raw_signature.merge('type' => 'RsaSignature2017', 'signatureValue' => sign(sender, raw_signature, raw_json)) }
+
+      around do |example|
+        travel_to(Time.utc(2025, 1, 2, 0)) { example.run }
+      end
+
+      context 'with a future expiration' do
+        let(:expires) { '2025-01-03T00:00:00Z' }
+
+        it 'returns the creator' do
+          expect(subject.verify_account!).to eq sender
+        end
+      end
+
+      context 'with an expired signature' do
+        let(:expires) { '2025-01-01T23:59:59Z' }
+
+        it 'rejects it' do
+          expect(subject.verify_account!).to be_nil
+        end
+      end
+
+      context 'with expiration equal to the current time' do
+        let(:expires) { '2025-01-02T00:00:00Z' }
+
+        it 'rejects it' do
+          expect(subject.verify_account!).to be_nil
+        end
+      end
+
+      context 'when a signed expiration is removed' do
+        let(:expires) { '2025-01-03T00:00:00Z' }
+        let(:json) { signed_json.merge('signature' => signature.without('expires')) }
+
+        it 'rejects the modified signature' do
+          expect(subject.verify_account!).to be_nil
+        end
+      end
+
+      context 'with malformed expiration' do
+        let(:expires) { '2025-01-03T00:00:00Z' }
+        let(:json) { signed_json.merge('signature' => signature.merge('expires' => 'not-a-time')) }
+
+        it 'rejects it' do
+          expect(ActivityPub::TagManager.instance).not_to receive(:uri_to_resource)
+          expect(subject.verify_account!).to be_nil
+        end
+      end
+    end
+
+    context 'with unsupported JSON-LD features' do
+      let(:signature) { { 'type' => 'RsaSignature2017', 'creator' => sender.uri, 'signatureValue' => 'invalid' } }
+
+      %w(@graph @included @reverse).each do |keyword|
+        it "rejects #{keyword} before key lookup" do
+          json = signed_json.merge('object' => [{ keyword => {} }])
+          expect(ActivityPub::TagManager.instance).not_to receive(:uri_to_resource)
+          expect(described_class.new(json).verify_account!).to be_nil
+        end
+      end
+
+      it 'rejects excessive node count before key lookup' do
+        json = signed_json.merge('object' => Array.new(1_001, 'value'))
+        expect(ActivityPub::TagManager.instance).not_to receive(:uri_to_resource)
+        expect(described_class.new(json).verify_account!).to be_nil
+      end
+
+      it 'rejects an invalid signature encoding before key lookup' do
+        expect(ActivityPub::TagManager.instance).not_to receive(:uri_to_resource)
+        expect(subject.verify_account!).to be_nil
+      end
+    end
+
+    context 'with JSON-LD input limits' do
+      it 'accepts exactly 1,000 nodes' do
+        expect { check_jsonld_limits!({ 'items' => Array.new(998, 'value') }) }.not_to raise_error
+      end
+
+      it 'rejects 1,001 nodes' do
+        expect { check_jsonld_limits!({ 'items' => Array.new(999, 'value') }) }.to raise_error(JsonLdHelper::InvalidLdDocument, 'JSON-LD node limit exceeded')
+      end
+
+      it 'accepts nesting at depth 100' do
+        document = 100.times.reduce('value') { |child, _| { 'object' => child } }
+        expect { check_jsonld_limits!(document) }.not_to raise_error
+      end
+
+      it 'rejects nesting beyond depth 100' do
+        document = 101.times.reduce('value') { |child, _| [child] }
+        expect { check_jsonld_limits!(document) }.to raise_error(JsonLdHelper::InvalidLdDocument, 'JSON-LD depth limit exceeded')
+      end
+    end
+
     context 'when local account record is missing a public key' do
       let(:raw_signature) do
         {

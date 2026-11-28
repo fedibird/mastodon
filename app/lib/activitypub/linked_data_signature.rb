@@ -13,24 +13,42 @@ class ActivityPub::LinkedDataSignature
   def verify_account!
     return unless @json['signature'].is_a?(Hash)
 
-    type        = @json['signature']['type']
-    creator_uri = @json['signature']['creator']
-    signature   = @json['signature']['signatureValue']
+    check_jsonld_limits!(@json)
+
+    raw_options = @json['signature']
+    return if raw_options.key?('@context')
+
+    # Use the same interpretation of signature options for verification and
+    # authorization. The identity context is fixed, as it is when signing.
+    signature_options = JSON::LD::API.compact(raw_options.merge('@context' => CONTEXT), CONTEXT, documentLoader: method(:load_jsonld_context))
+    return unless signature_options.is_a?(Hash)
+
+    check_jsonld_limits!(signature_options)
+
+    type        = signature_options['type']
+    creator_uri = signature_options['creator']
+    signature   = signature_options['signatureValue']
 
     return unless type == 'RsaSignature2017'
+    return unless creator_uri.is_a?(String) && !unsupported_uri_scheme?(creator_uri)
+    return unless signature.is_a?(String) && signature.present?
+    return if raw_options.key?('expires') && !signature_options.key?('expires')
+    return unless valid_expiration?(signature_options)
+
+    signature_bytes = Base64.strict_decode64(signature)
 
     creator = ActivityPub::TagManager.instance.uri_to_resource(creator_uri, Account)
     creator = ActivityPub::FetchRemoteKeyService.new.call(creator_uri) if creator&.public_key.blank?
 
-    return if creator.nil?
+    return if creator.nil? || creator.public_key.blank?
 
-    options_hash   = hash(@json['signature'].without('type', 'id', 'signatureValue').merge('@context' => CONTEXT))
+    options_hash   = hash(signature_options.without('type', 'id', 'signatureValue'))
     document_hash  = hash(@json.without('signature'))
     to_be_verified = options_hash + document_hash
 
-    creator if creator.keypair.public_key.verify(OpenSSL::Digest.new('SHA256'), Base64.decode64(signature), to_be_verified)
-  rescue OpenSSL::PKey::RSAError
-    false
+    creator if creator.keypair.public_key.verify(OpenSSL::Digest.new('SHA256'), signature_bytes, to_be_verified)
+  rescue JsonLdHelper::InvalidLdDocument, JSON::LD::JsonLdError, RDF::WriterError, OpenSSL::PKey::PKeyError, ArgumentError
+    nil
   end
 
   def sign!(creator, sign_with: nil)
@@ -57,6 +75,15 @@ class ActivityPub::LinkedDataSignature
   end
 
   private
+
+  def valid_expiration?(options)
+    return true unless options.key?('expires')
+
+    expires = options['expires']
+    expires.is_a?(String) && Time.iso8601(expires) > Time.now.utc
+  rescue ArgumentError
+    false
+  end
 
   def hash(obj)
     Digest::SHA256.hexdigest(canonicalize(obj))
