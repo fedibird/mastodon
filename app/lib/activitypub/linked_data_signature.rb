@@ -6,11 +6,12 @@ class ActivityPub::LinkedDataSignature
   CONTEXT = 'https://w3id.org/identity/v1'
   SIGNATURE_CONTEXT = 'https://w3id.org/security/v1'
 
-  def initialize(json)
+  def initialize(json, document_loader: nil)
     @json = json.with_indifferent_access
+    @document_loader = document_loader || method(:load_jsonld_context)
   end
 
-  def verify_account!
+  def verify_account!(expected_document_hash: nil)
     return unless @json['signature'].is_a?(Hash)
 
     check_jsonld_limits!(@json)
@@ -20,7 +21,7 @@ class ActivityPub::LinkedDataSignature
 
     # Use the same interpretation of signature options for verification and
     # authorization. The identity context is fixed, as it is when signing.
-    signature_options = JSON::LD::API.compact(raw_options.merge('@context' => CONTEXT), CONTEXT, documentLoader: method(:load_jsonld_context))
+    signature_options = JSON::LD::API.compact(raw_options.merge('@context' => CONTEXT), CONTEXT, documentLoader: @document_loader)
     return unless signature_options.is_a?(Hash)
 
     check_jsonld_limits!(signature_options)
@@ -39,9 +40,11 @@ class ActivityPub::LinkedDataSignature
 
     # Reject documents that cannot be represented safely in RDF before
     # attempting remote key discovery. Outbound signing is unchanged.
-    canonicalizer = ActivityPub::StrictRdfCanonicalizer.new(document_loader: method(:load_jsonld_context))
+    canonicalizer = ActivityPub::StrictRdfCanonicalizer.new(document_loader: @document_loader)
     options_hash = strict_hash(canonicalizer, signature_options.without('type', 'id', 'signatureValue'))
     document_hash = strict_hash(canonicalizer, @json.without('signature'))
+    return if expected_document_hash && document_hash != expected_document_hash
+
     to_be_verified = options_hash + document_hash
 
     creator = ActivityPub::TagManager.instance.uri_to_resource(creator_uri, Account)
