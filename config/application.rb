@@ -37,6 +37,7 @@ require_relative '../lib/action_dispatch/remote_ip_extensions'
 require_relative '../lib/active_record/database_tasks_extensions'
 require_relative '../lib/active_record/batches'
 require_relative '../lib/simple_navigation/item_extensions'
+require_relative '../lib/json-ld/safe_rdf'
 
 Dotenv::Railtie.load
 

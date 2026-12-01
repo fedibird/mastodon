@@ -2,6 +2,7 @@
 
 module JsonLdHelper
   include ContextHelper
+  include LdStructureHelper
 
   UNSUPPORTED_JSONLD_KEYWORDS = %w(@graph @included @reverse).freeze
 
@@ -73,7 +74,7 @@ module JsonLdHelper
   end
 
   def canonicalize(json)
-    graph = RDF::Graph.new << JSON::LD::API.toRdf(json, documentLoader: method(:load_jsonld_context))
+    graph = RDF::Graph.new << JSON::LD::API.toRdf(json, documentLoader: method(:load_jsonld_context), safe: true)
     graph.dump(:normalize)
   end
 

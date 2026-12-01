@@ -18,6 +18,7 @@ class ActivityPub::LinkedDataSignature
     return unless @json['signature'].is_a?(Hash)
 
     check_jsonld_limits!(@json)
+    return if ambiguous_jsonld_structure?(@json)
 
     raw_options = @json['signature']
     return if raw_options.key?('@context')
@@ -28,6 +29,7 @@ class ActivityPub::LinkedDataSignature
     return unless signature_options.is_a?(Hash)
 
     check_jsonld_limits!(signature_options)
+    return if ambiguous_jsonld_structure?(signature_options)
 
     type        = signature_options['type']
     creator_uri = signature_options['creator']
@@ -43,7 +45,8 @@ class ActivityPub::LinkedDataSignature
     signature_bytes = Base64.strict_decode64(signature)
 
     # Reject documents that cannot be represented safely in RDF before
-    # attempting remote key discovery. Outbound signing is unchanged.
+    # attempting remote key discovery. Both signing and verification use
+    # safe RDF conversion; inbound verification adds stricter resource limits.
     canonicalizer = ActivityPub::StrictRdfCanonicalizer.new(document_loader: @document_loader)
     options_hash = strict_hash(canonicalizer, signature_options.without('type', 'id', 'signatureValue'))
     document_hash = strict_hash(canonicalizer, @json.without('signature'))
