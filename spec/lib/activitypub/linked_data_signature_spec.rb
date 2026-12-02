@@ -99,25 +99,50 @@ RSpec.describe ActivityPub::LinkedDataSignature do
     end
 
     context 'with unsupported JSON-LD features' do
-      let(:signature) { { 'type' => 'RsaSignature2017', 'creator' => sender.uri, 'signatureValue' => 'invalid' } }
+      let(:raw_signature) do
+        {
+          'creator' => 'http://example.com/alice',
+          'created' => '2017-09-23T20:21:34Z',
+        }
+      end
+
+      let(:signature) { raw_signature.merge('type' => 'RsaSignature2017', 'signatureValue' => sign(sender, raw_signature, raw_json)) }
+
+      it 'accepts the unmodified signed document' do
+        expect(subject.verify_account!).to eq sender
+      end
 
       %w(@graph @included @reverse).each do |keyword|
-        it "rejects #{keyword} before key lookup" do
-          json = signed_json.merge('object' => [{ keyword => {} }])
+        it "rejects #{keyword} before canonicalization and key lookup" do
+          document = signed_json.merge('object' => [{ keyword => {} }])
+          verifier = described_class.new(document)
+
+          expect { verifier.check_jsonld_limits!(document) }.to raise_error(JsonLdHelper::InvalidLdDocument, 'Unsupported JSON-LD keyword')
+          expect(verifier).not_to receive(:ambiguous_jsonld_structure?)
+          expect(ActivityPub::StrictRdfCanonicalizer).not_to receive(:new)
           expect(ActivityPub::TagManager.instance).not_to receive(:uri_to_resource)
-          expect(described_class.new(json).verify_account!).to be_nil
+
+          expect(verifier.verify_account!).to be_nil
         end
       end
 
-      it 'rejects excessive node count before key lookup' do
-        json = signed_json.merge('object' => Array.new(1_001, 'value'))
+      it 'rejects excessive node count before canonicalization and key lookup' do
+        document = signed_json.merge('object' => Array.new(1_001, 'value'))
+        verifier = described_class.new(document)
+
+        expect { verifier.check_jsonld_limits!(document) }.to raise_error(JsonLdHelper::InvalidLdDocument, 'JSON-LD node limit exceeded')
+        expect(verifier).not_to receive(:ambiguous_jsonld_structure?)
+        expect(ActivityPub::StrictRdfCanonicalizer).not_to receive(:new)
         expect(ActivityPub::TagManager.instance).not_to receive(:uri_to_resource)
-        expect(described_class.new(json).verify_account!).to be_nil
+
+        expect(verifier.verify_account!).to be_nil
       end
 
       it 'rejects an invalid signature encoding before key lookup' do
+        document = signed_json.merge('signature' => signature.merge('signatureValue' => 'invalid'))
+
         expect(ActivityPub::TagManager.instance).not_to receive(:uri_to_resource)
-        expect(subject.verify_account!).to be_nil
+        expect(described_class.new(document).verify_account!).to be_nil
       end
     end
 
