@@ -3,7 +3,7 @@
 class ActivityPub::EmojiSerializer < ActivityPub::Serializer
   include RoutingHelper
 
-  context_extensions :emoji, :category, :alternate_name, :ruby, :copy_permission, :license, :keywords, :related_link, :usage_info, :copyright_notice, :credit_text, :is_based_on, :sensitive, :_misskey_license, :free_text
+  context_extensions :emoji, :category, :alternate_name, :ruby, :copy_permission, :license, :keywords, :related_link, :usage_info, :copyright_notice, :credit_text, :is_based_on, :sensitive, :_misskey_license, :free_text, :description, :creator
 
   class MisskeyLicensePresenter < ActiveModelSerializers::Model
     attributes :freeText
@@ -28,9 +28,9 @@ class ActivityPub::EmojiSerializer < ActivityPub::Serializer
   attribute :credit_text, if: :credit_text?
   attribute :is_based_on, if: :is_based_on?
   attribute :sensitive, if: :sensitive?
-  attribute :misskey_license, key: :_misskey_license, serializer: MisskeyLicenseSerializer
 
   has_one :icon
+  has_one :misskey_license, key: :_misskey_license, serializer: MisskeyLicenseSerializer
 
   class RemoteImageSerializer < ActivityPub::ImageSerializer
     def url
@@ -181,5 +181,23 @@ class ActivityPub::EmojiSerializer < ActivityPub::Serializer
 
   def sensitive?
     object.sensitive.present?
+  end
+
+  # Signing appends the security context, whose creator term is an @id.
+  # A nested context keeps the emoji author's display name a schema.org string
+  # on both the signed document and the verification hash. The root emoji
+  # document (depth 0) keeps the adapter's @context.
+  def serializable_hash(adapter_options = nil, options = {}, adapter_instance = self.class.serialization_adapter_instance)
+    nested = adapter_options&.[](:ap_depth).to_i.positive?
+    hash = super
+    hash[:'@context'] = creator_json_ld_context if nested && creator?
+    hash
+  end
+
+  def creator_json_ld_context
+    {
+      'schema' => 'http://schema.org#',
+      'creator' => 'schema:creator',
+    }
   end
 end

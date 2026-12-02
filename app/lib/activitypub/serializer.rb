@@ -33,6 +33,17 @@ class ActivityPub::Serializer < ActiveModel::Serializer
       adapter_options[:named_contexts].merge!(_named_contexts)
       adapter_options[:context_extensions].merge!(_context_extensions)
     end
-    super(adapter_options, options, adapter_instance)
+
+    return super(adapter_options, options, adapter_instance) unless adapter_options&.key?(:ap_depth)
+
+    # Shared across nested serializers. Restore it so the next sibling keeps
+    # the same depth instead of counting across the association list.
+    parent_depth = adapter_options[:ap_depth]
+    adapter_options[:ap_depth] = parent_depth + 1
+    begin
+      super(adapter_options, options, adapter_instance)
+    ensure
+      adapter_options[:ap_depth] = parent_depth
+    end
   end
 end

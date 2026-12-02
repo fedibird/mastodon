@@ -15,6 +15,7 @@ module ActivityPub::CaseTransform
       _misskey_followedMessage
       _misskey_license
       vcard:Address
+      @context
     ).freeze
 
     def camel_lower(value)
