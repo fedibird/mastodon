@@ -42,16 +42,23 @@ class ActivityPub::Dereferencer
   def perform_request(uri, headers: nil)
     return if non_matching_uri_hosts?(@permitted_origin, uri)
 
-    req = Request.new(:get, uri)
+    req = Request.new(:get, uri, follow: false)
 
     req.add_headers('Accept' => 'application/activity+json, application/ld+json')
     req.add_headers(headers) if headers
     req.on_behalf_of(@signature_account) if @signature_account
 
     req.perform do |res|
+      # A redirect cannot authenticate the requested object. Do not retry it.
+      next if (300...400).cover?(res.code)
+
       if res.code == 200
+        # The response URI is the one the client sent. Do not treat that
+        # transport normalization as a match for the ActivityPub identifier.
+        next unless res.uri.to_s == req.normalized_uri
+
         json = body_to_json(res.body_with_limit)
-        json if json.present? && json['id'] == uri
+        json if json.is_a?(Hash) && json['id'] == uri
       else
         raise Mastodon::UnexpectedResponseError, res unless response_successful?(res) || response_error_unsalvageable?(res)
       end

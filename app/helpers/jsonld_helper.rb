@@ -2,6 +2,11 @@
 
 module JsonLdHelper
   include ContextHelper
+  include LdStructureHelper
+
+  UNSUPPORTED_JSONLD_KEYWORDS = %w(@graph @included @reverse).freeze
+
+  class InvalidLdDocument < StandardError; end
 
   def equals_or_includes?(haystack, needle)
     haystack.is_a?(Array) ? haystack.include?(needle) : haystack == needle
@@ -69,7 +74,7 @@ module JsonLdHelper
   end
 
   def canonicalize(json)
-    graph = RDF::Graph.new << JSON::LD::API.toRdf(json, documentLoader: method(:load_jsonld_context))
+    graph = RDF::Graph.new << JSON::LD::API.toRdf(json, documentLoader: method(:load_jsonld_context), safe: true)
     graph.dump(:normalize)
   end
 
@@ -77,6 +82,27 @@ module JsonLdHelper
     compacted = JSON::LD::API.compact(json.without('signature'), full_context, documentLoader: method(:load_jsonld_context))
     compacted['signature'] = json['signature']
     compacted
+  end
+
+  # Check before any LD processing, and again on any compacted representation.
+  # Keep the traversal iterative and bound both the number of nodes and depth.
+  def check_jsonld_limits!(json, budget = 1_000)
+    stack = [[json, 0]]
+
+    until stack.empty?
+      value, depth = stack.pop
+      budget -= 1
+      raise InvalidLdDocument, 'JSON-LD node limit exceeded' if budget.negative?
+      raise InvalidLdDocument, 'JSON-LD depth limit exceeded' if depth > 100
+
+      next unless value.is_a?(Hash) || value.is_a?(Array)
+
+      raise InvalidLdDocument, 'Unsupported JSON-LD keyword' if value.is_a?(Hash) && UNSUPPORTED_JSONLD_KEYWORDS.any? { |keyword| value.key?(keyword) }
+      raise InvalidLdDocument, 'JSON-LD node limit exceeded' if value.size + stack.size > budget
+
+      children = value.is_a?(Hash) ? value.each_value : value
+      children.each { |child| stack << [child, depth + 1] }
+    end
   end
 
   # Patches a JSON-LD document to avoid compatibility issues on redistribution
@@ -160,17 +186,19 @@ module JsonLdHelper
       uri = json['id']
     end
 
-    json = fetch_resource_without_id_validation(uri, on_behalf_of, request_options: request_options)
-    json.present? && json['id'] == uri ? json : nil
+    # The final request authenticates the claimed identifier, not a redirect target.
+    json = fetch_resource_without_id_validation(uri, on_behalf_of, request_options: request_options.merge(follow: false))
+    json.is_a?(Hash) && json.present? && json['id'] == uri ? json : nil
   end
 
   def fetch_resource_without_id_validation(uri, on_behalf_of = nil, raise_on_temporary_error = false, request_options: {})
-    on_behalf_of ||= Account.representative
-
-    build_request(uri, on_behalf_of, options: request_options).perform do |response|
+    request = build_request(uri, on_behalf_of || Account.representative, options: request_options)
+    request.perform do |response|
       raise Mastodon::UnexpectedResponseError, response unless response_successful?(response) || response_error_unsalvageable?(response) || !raise_on_temporary_error
 
-      body_to_json(response.body_with_limit) if response.code == 200 && valid_activitypub_content_type?(response)
+      # Follow stays enabled only when the caller did not disable it.
+      # A direct fetch must match the normalized URI that was sent.
+      body_to_json(response.body_with_limit) if response.code == 200 && valid_activitypub_content_type?(response) && (request_options[:follow] != false || response.uri.to_s == request.normalized_uri)
     end
   end
 
