@@ -7,6 +7,22 @@ require 'rails_helper'
 RSpec.describe 'custom emoji outbound JSON-LD' do
   include JsonLdHelper
 
+  def dc_creator
+    'http://purl.org/dc/terms/creator'
+  end
+
+  def schema_creator
+    'http://schema.org#creator'
+  end
+
+  def emoji_type
+    'http://joinmastodon.org/ns#Emoji'
+  end
+
+  def signature_value_iri
+    'https://w3id.org/security#signatureValue'
+  end
+
   let(:reactor) { Fabricate(:user).account }
   let(:category) { Fabricate(:custom_emoji_category, name: 'Animals') }
   let(:meta_emoji) do
@@ -60,6 +76,40 @@ RSpec.describe 'custom emoji outbound JSON-LD' do
 
   def expect_verified(json)
     expect(ActivityPub::LinkedDataSignature.new(json).verify_account!).to eq reactor
+  end
+
+  def expanded_nodes(json, type_iri)
+    found = []
+    walk = lambda do |node|
+      case node
+      when Hash
+        found << node if Array(node['@type']).include?(type_iri)
+        node.each_value { |value| walk.call(value) }
+      when Array
+        node.each { |value| walk.call(value) }
+      end
+    end
+    walk.call(JSON::LD::API.expand(json, documentLoader: method(:load_jsonld_context)))
+    found
+  end
+
+  def signature_node(json)
+    found = []
+    walk = lambda do |node|
+      case node
+      when Hash
+        found << node if node.key?(signature_value_iri)
+        node.each_value { |value| walk.call(value) }
+      when Array
+        node.each { |value| walk.call(value) }
+      end
+    end
+    walk.call(JSON::LD::API.expand(json, documentLoader: method(:load_jsonld_context)))
+    found.first
+  end
+
+  def emoji_node(json)
+    expanded_nodes(json, emoji_type).first
   end
 
   def emoji_tag(json)
@@ -134,6 +184,29 @@ RSpec.describe 'custom emoji outbound JSON-LD' do
       expect(delivered.map { |row| row[:type] }.uniq).to eq ['Undo']
       expect(delivered.map { |row| row[:inbox] }).to contain_exactly('https://custom.example/inbox', 'https://unicode.example/inbox')
       delivered.each { |row| expect_verified(row[:json]) }
+
+      created = enqueue(reaction, 'create')
+      like = created.find { |row| row[:type] == 'Like' && row[:inbox] == 'https://custom.example/inbox' }
+      expect(emoji_metadata(like[:json])).to be true
+      expect_verified(like[:json])
+    end
+
+    it 'uses the formatted summary when misskey license is blank and keeps the explicit license' do
+      summary_emoji = Fabricate(
+        :custom_emoji,
+        shortcode: 'sum',
+        license: 'https://creativecommons.org/licenses/by/4.0/',
+        creator: 'Artist',
+        description: 'A cat'
+      )
+      reaction = reaction_for(summary_emoji.shortcode, emoji: summary_emoji, text: 'hello :sum:')
+      json = signed_json(reaction, ActivityPub::EmojiReactionSerializer, type: 'Like')
+      tag = emoji_tag(json)
+
+      expect(tag['license']).to eq 'https://creativecommons.org/licenses/by/4.0/'
+      expect(tag.dig('_misskey_license', 'freeText')).to eq Formatter.instance.format_summary(summary_emoji)
+      expect(tag['_misskey_license']).to have_key('freeText')
+      expect_verified(json)
     end
   end
 
@@ -148,6 +221,8 @@ RSpec.describe 'custom emoji outbound JSON-LD' do
       create_worker.instance_variable_set(:@account, reactor)
       create_json = Oj.load(create_worker.send(:payload, nil))
       expect(emoji_metadata(create_json)).to be true
+      expect(emoji_tag(create_json)['category']).to eq 'Animals'
+      expect(emoji_tag(create_json)['license']).to eq 'https://creativecommons.org/licenses/by/4.0/'
       expect_verified(create_json)
 
       status.update_columns(edited_at: Time.now.utc)
@@ -157,7 +232,62 @@ RSpec.describe 'custom emoji outbound JSON-LD' do
       update_json = Oj.load(update_worker.send(:payload, nil))
       expect(update_json['type']).to eq 'Update'
       expect(emoji_metadata(update_json)).to be true
+      expect(emoji_tag(update_json)['category']).to eq 'Animals'
       expect_verified(update_json)
+    end
+  end
+
+  describe 'profile update' do
+    let(:account) { Fabricate(:user).account }
+
+    def delivered_update(target)
+      follower = Fabricate(
+        :account,
+        username: "profile-#{target.id}",
+        domain: "profile-#{target.id}.example",
+        protocol: :activitypub,
+        inbox_url: "https://profile-#{target.id}.example/inbox",
+        uri: "https://profile-#{target.id}.example/users/follower"
+      )
+      Follow.create!(account: follower, target_account: target)
+      Sidekiq::Testing.fake! do
+        ActivityPub::DeliveryWorker.jobs.clear
+        ActivityPub::UpdateDistributionWorker.new.perform(target.id)
+        job = ActivityPub::DeliveryWorker.jobs.find { |entry| entry['args'][2] == follower.inbox_url }
+        Oj.load(job['args'].first)
+      end
+    end
+
+    it 'keeps the signature creator as a security id when the profile emoji has an author name' do
+      meta_emoji
+      account.update!(display_name: 'Name :meta:', note: 'Bio :meta:')
+      json = delivered_update(account)
+      extension = json['@context'].find { |entry| entry.is_a?(Hash) }
+      signature = signature_node(json)
+      emoji = emoji_node(json)
+
+      expect(json['type']).to eq 'Update'
+      expect(json['@context']).to include('https://w3id.org/security/v1')
+      expect(extension).not_to have_key('creator')
+      expect(emoji_tag(json).dig('@context', 'creator')).to eq 'schema:creator'
+      expect(signature[dc_creator]).to eq [{ '@id' => "#{ActivityPub::TagManager.instance.uri_for(account)}#main-key" }]
+      expect(signature).not_to have_key(schema_creator)
+      expect(emoji[schema_creator]).to eq [{ '@value' => 'Artist' }]
+      expect(ActivityPub::LinkedDataSignature.new(json).verify_account!).to eq account
+    end
+
+    it 'does not add a creator term when the profile emoji has no author name' do
+      plain_emoji
+      account.update!(display_name: 'Name :plain:', note: 'Bio :plain:')
+      json = delivered_update(account)
+      extension = json['@context'].find { |entry| entry.is_a?(Hash) }
+
+      expect(extension).not_to have_key('creator')
+      expect(emoji_tag(json)).not_to have_key('@context')
+      expect(signature_node(json)[dc_creator]).to eq [{ '@id' => "#{ActivityPub::TagManager.instance.uri_for(account)}#main-key" }]
+      expect(signature_node(json)).not_to have_key(schema_creator)
+      expect(emoji_node(json)).not_to have_key(schema_creator)
+      expect(ActivityPub::LinkedDataSignature.new(json).verify_account!).to eq account
     end
   end
 
@@ -184,6 +314,20 @@ RSpec.describe 'custom emoji outbound JSON-LD' do
       expect(json).not_to have_key('schema')
       expect { canonicalize(json) }.not_to raise_error
     end
+
+    it 'omits the creator term from a standalone emoji that has no author name' do
+      json = JSON.parse(
+        ActiveModelSerializers::SerializableResource.new(
+          plain_emoji,
+          serializer: ActivityPub::EmojiSerializer,
+          adapter: ActivityPub::Adapter
+        ).to_json
+      )
+      vocabulary = json['@context'].find { |entry| entry.is_a?(Hash) }
+
+      expect(vocabulary).not_to have_key('creator')
+      expect { canonicalize(json) }.not_to raise_error
+    end
   end
 
   def enqueue(reaction, action)
@@ -205,6 +349,7 @@ RSpec.describe 'custom emoji outbound JSON-LD' do
     expect(tag['description']).to eq 'A cat'
     expect(tag['creator']).to eq 'Artist'
     expect(tag['alternateName']).to eq 'Metacat'
+    expect(tag['_misskey_license']).to eq('freeText' => 'CC BY')
     expect(tag.dig('@context', 'creator')).to eq 'schema:creator'
     expect(tag['@context'].keys).to contain_exactly('schema', 'creator')
     vocabulary = json['@context'].find { |entry| entry.is_a?(Hash) }
@@ -213,6 +358,7 @@ RSpec.describe 'custom emoji outbound JSON-LD' do
       'isBasedOn' => 'schema:isBasedOnUrl',
       'description' => 'schema:description'
     )
+    expect(vocabulary).not_to have_key('creator')
     true
   end
 end

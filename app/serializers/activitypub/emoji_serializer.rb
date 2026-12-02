@@ -3,7 +3,7 @@
 class ActivityPub::EmojiSerializer < ActivityPub::Serializer
   include RoutingHelper
 
-  context_extensions :emoji, :category, :alternate_name, :ruby, :copy_permission, :license, :keywords, :related_link, :usage_info, :copyright_notice, :credit_text, :is_based_on, :sensitive, :_misskey_license, :free_text, :description, :creator
+  context_extensions :emoji, :category, :alternate_name, :ruby, :copy_permission, :license, :keywords, :related_link, :usage_info, :copyright_notice, :credit_text, :is_based_on, :sensitive, :_misskey_license, :free_text, :description
 
   class MisskeyLicensePresenter < ActiveModelSerializers::Model
     attributes :freeText
@@ -183,14 +183,20 @@ class ActivityPub::EmojiSerializer < ActivityPub::Serializer
     object.sensitive.present?
   end
 
-  # Signing appends the security context, whose creator term is an @id.
-  # A nested context keeps the emoji author's display name a schema.org string
-  # on both the signed document and the verification hash. The root emoji
-  # document (depth 0) keeps the adapter's @context.
+  # security/v1 defines creator as an @id. Registering schema:creator on a
+  # parent activity would reinterpret the signature's creator as a literal.
+  # Nested emoji keeps the name on its own node. A standalone emoji document
+  # adds the term to the root context only when the field is present.
   def serializable_hash(adapter_options = nil, options = {}, adapter_instance = self.class.serialization_adapter_instance)
     nested = adapter_options&.[](:ap_depth).to_i.positive?
     hash = super
-    hash[:'@context'] = creator_json_ld_context if nested && creator?
+    return hash unless creator?
+
+    if nested
+      hash[:'@context'] = creator_json_ld_context
+    elsif adapter_options&.key?(:context_extensions)
+      adapter_options[:context_extensions][:creator] = true
+    end
     hash
   end
 

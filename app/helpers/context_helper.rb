@@ -58,9 +58,8 @@ module ContextHelper
     related_link: { 'schema' => 'http://schema.org#', 'relatedLink' => 'schema:relatedLink', 'relatedLinks' => 'schema:relatedLink' },
     is_based_on: { 'schema' => 'http://schema.org#', 'isBasedOnUrl' => 'schema:isBasedOnUrl', 'isBasedOn' => 'schema:isBasedOnUrl' },
     description: { 'schema' => 'http://schema.org#', 'description' => 'schema:description' },
-    # A display name, same as the other schema.org emoji strings. The security
-    # context's dc:creator is an @id and cannot represent that string; the
-    # emoji serializer reasserts this term on the emoji node when signing.
+    # Display name. Opt-in: a parent document that already includes security/v1
+    # must keep that context's dc:creator @id for the signature.
     creator: { 'schema' => 'http://schema.org#', 'creator' => 'schema:creator' },
     copy_permission: { 'fedibird' => 'http://fedibird.com/ns#', 'copyPermission' => 'fedibird:copyPermission' },
     '_misskey_quote': { 'misskey' => 'https://misskey-hub.net/ns#', '_misskey_quote' => 'misskey:_misskey_quote' },
