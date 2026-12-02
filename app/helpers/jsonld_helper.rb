@@ -192,12 +192,13 @@ module JsonLdHelper
   end
 
   def fetch_resource_without_id_validation(uri, on_behalf_of = nil, raise_on_temporary_error = false, request_options: {})
-    on_behalf_of ||= Account.representative
-
-    build_request(uri, on_behalf_of, options: request_options).perform do |response|
+    request = build_request(uri, on_behalf_of || Account.representative, options: request_options)
+    request.perform do |response|
       raise Mastodon::UnexpectedResponseError, response unless response_successful?(response) || response_error_unsalvageable?(response) || !raise_on_temporary_error
 
-      body_to_json(response.body_with_limit) if response.code == 200 && valid_activitypub_content_type?(response) && (request_options[:follow] != false || response.uri.to_s == uri)
+      # Follow stays enabled only when the caller did not disable it.
+      # A direct fetch must match the normalized URI that was sent.
+      body_to_json(response.body_with_limit) if response.code == 200 && valid_activitypub_content_type?(response) && (request_options[:follow] != false || response.uri.to_s == request.normalized_uri)
     end
   end
 

@@ -2,6 +2,45 @@
 
 require 'rails_helper'
 
+RSpec.shared_examples 'known identifier transport normalization' do
+  def self.examples_for_requested_identifier(identifier)
+    context "when the known identifier is #{identifier}" do
+      let(:requested_uri) { identifier }
+      let(:sent_uri) { Request.new(:get, identifier).normalized_uri }
+      let(:identified_document) { { 'id' => identifier, 'type' => 'Note', '@context' => 'https://www.w3.org/ns/activitystreams' } }
+
+      it 'accepts a direct response whose body id is the original identifier' do
+        expect(sent_uri).not_to eq(requested_uri)
+        stub_request(:get, sent_uri).to_return(body: Oj.dump(identified_document), headers: headers)
+
+        expect(fetch_known_identifier.call(requested_uri)).to eq(identified_document)
+        expect(a_request(:get, sent_uri)).to have_been_made.once
+      end
+
+      it 'rejects a body id that is only the normalized transport URI' do
+        expect(sent_uri).not_to eq(requested_uri)
+        normalized_document = identified_document.merge('id' => sent_uri)
+        stub_request(:get, sent_uri).to_return(body: Oj.dump(normalized_document), headers: headers)
+
+        expect(fetch_known_identifier.call(requested_uri)).to be_nil
+      end
+
+      it 'does not follow a redirect of the normalized request' do
+        stub_request(:get, sent_uri).to_return(status: 302, headers: { 'Location' => redirect_uri })
+        target = stub_request(:get, redirect_uri).to_return(body: Oj.dump(identified_document), headers: headers)
+
+        expect(fetch_known_identifier.call(requested_uri)).to be_nil
+        expect(target).not_to have_been_requested
+      end
+    end
+  end
+
+  [
+    'https://origin.example:443/objects/note',
+    'https://ORIGIN.EXAMPLE/objects/note',
+  ].each { |identifier| examples_for_requested_identifier(identifier) }
+end
+
 RSpec.describe JsonLdHelper, type: :helper do
   let(:canonical_uri) { 'https://origin.example/objects/note' }
   let(:alias_uri) { 'https://alias.example/note' }
@@ -73,4 +112,20 @@ RSpec.describe JsonLdHelper, type: :helper do
       expect(target).not_to have_been_requested
     end
   end
+end
+
+RSpec.describe 'JsonLdHelper#fetch_resource transport normalization', type: :helper do
+  let(:redirect_uri) { 'https://redirect.example/note' }
+  let(:headers) { { 'Content-Type' => 'application/activity+json' } }
+  let(:fetch_known_identifier) { ->(uri) { helper.fetch_resource(uri, true) } }
+
+  include_examples 'known identifier transport normalization'
+end
+
+RSpec.describe 'ActivityPub::Dereferencer transport normalization', type: :helper do
+  let(:redirect_uri) { 'https://redirect.example/note' }
+  let(:headers) { { 'Content-Type' => 'application/activity+json' } }
+  let(:fetch_known_identifier) { ->(uri) { ActivityPub::Dereferencer.new(uri, permitted_origin: uri).object } }
+
+  include_examples 'known identifier transport normalization'
 end

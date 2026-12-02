@@ -53,7 +53,9 @@ class ActivityPub::Dereferencer
       next if (300...400).cover?(res.code)
 
       if res.code == 200
-        next unless res.uri.to_s == uri
+        # The response URI is the one the client sent. Do not treat that
+        # transport normalization as a match for the ActivityPub identifier.
+        next unless res.uri.to_s == req.normalized_uri
 
         json = body_to_json(res.body_with_limit)
         json if json.is_a?(Hash) && json['id'] == uri
