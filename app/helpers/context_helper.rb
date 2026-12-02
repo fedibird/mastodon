@@ -55,8 +55,12 @@ module ContextHelper
     copyright_notice: { 'schema' => 'http://schema.org#', 'copyrightNotice' => 'schema:copyrightNotice' },
     credit_text: { 'schema' => 'http://schema.org#', 'creditText' => 'schema:creditText' },
     usage_info: { 'schema' => 'http://schema.org#', 'usageInfo' => 'schema:usageInfo' },
-    related_link: { 'schema' => 'http://schema.org#', 'relatedLink' => 'schema:relatedLink' },
-    is_based_on: { 'schema' => 'http://schema.org#', 'isBasedOnUrl' => 'schema:isBasedOnUrl' },
+    related_link: { 'schema' => 'http://schema.org#', 'relatedLink' => 'schema:relatedLink', 'relatedLinks' => 'schema:relatedLink' },
+    is_based_on: { 'schema' => 'http://schema.org#', 'isBasedOnUrl' => 'schema:isBasedOnUrl', 'isBasedOn' => 'schema:isBasedOnUrl' },
+    description: { 'schema' => 'http://schema.org#', 'description' => 'schema:description' },
+    # Display name. Opt-in: a parent document that already includes security/v1
+    # must keep that context's dc:creator @id for the signature.
+    creator: { 'schema' => 'http://schema.org#', 'creator' => 'schema:creator' },
     copy_permission: { 'fedibird' => 'http://fedibird.com/ns#', 'copyPermission' => 'fedibird:copyPermission' },
     '_misskey_quote': { 'misskey' => 'https://misskey-hub.net/ns#', '_misskey_quote' => 'misskey:_misskey_quote' },
     '_misskey_reaction': { 'misskey' => 'https://misskey-hub.net/ns#', '_misskey_reaction' => 'misskey:_misskey_reaction' },
