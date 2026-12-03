@@ -659,7 +659,7 @@ export function refreshEmojiMuteSurfaces(options = {}) {
       return notifications;
     };
     const fetchNotificationSurfaces = (priorError) => {
-      if (recoveryCancelled()) {
+      if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch() || recoveryCancelled()) {
         notificationStatus = 'stale';
         return Promise.resolve(null);
       }
@@ -720,12 +720,32 @@ export function refreshEmojiMuteSurfaces(options = {}) {
       notificationTask = Promise.resolve(null);
     } else if (recovery) {
       notificationTask = new Promise(resolve => {
+        let settled = false;
+        const settle = (task) => {
+          if (settled) {
+            return;
+          }
+
+          settled = true;
+          resolve(task);
+        };
         const cancel = followNotificationFlight(recovery, (error) => {
           recovery.unlistenFlight = null;
-          resolve(fetchNotificationSurfaces(error));
-        });
 
-        recovery.unlistenFlight = cancel;
+          if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch()) {
+            notificationStatus = 'stale';
+            settle(Promise.resolve(null));
+            return;
+          }
+
+          settle(fetchNotificationSurfaces(error));
+        }, recovery.watchedFlight);
+
+        recovery.unlistenFlight = () => {
+          cancel();
+          notificationStatus = 'stale';
+          settle(Promise.resolve(null));
+        };
       });
     } else {
       notificationTask = fetchNotificationSurfaces();

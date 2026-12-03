@@ -194,13 +194,15 @@ export const notificationFlightWaiterCount = () => (
 
 // Replaces any previous waiter with the same key. The returned function
 // removes it from the flight it joined, even after a newer flight replaces it.
-export const followNotificationFlight = (key, waiter) => {
-  if (!notificationFlight || notificationFlight.settled) {
-    waiter(notificationFlight ? notificationFlight.error : undefined);
+// A third argument selects one flight. Omit it to follow whatever is on the
+// wire now. A completed flight is not remembered for a later follow.
+export const followNotificationFlight = (key, waiter, watched) => {
+  const flight = watched === undefined ? notificationFlight : watched;
+
+  if (!flight || flight.settled) {
+    waiter(flight && flight.settled ? flight.error : undefined);
     return () => {};
   }
-
-  const flight = notificationFlight;
 
   flight.waiters = flight.waiters.filter(entry => entry.key !== key);
 
@@ -279,9 +281,12 @@ export function expandNotifications({ maxId, followFlight } = {}, done = noOp) {
       flight.error = failure;
       flight.settled = true;
 
-      // Leave the settled flight in place so a later follower still sees a 429.
-      // The next expand replaces it.
       const waiters = flight.waiters.splice(0, flight.waiters.length);
+
+      // Registered waiters still receive this result. A later follow does not.
+      if (notificationFlight === flight) {
+        notificationFlight = null;
+      }
 
       done(failure);
       waiters.forEach(entry => entry.waiter(failure));
@@ -298,6 +303,9 @@ export function openNotificationRecovery() {
     cancelled: false,
     listener: null,
     unlistenFlight: null,
+    // Only a request that is already on the wire at this reconnect. A 429
+    // that finished earlier is not a reason for the next reconnect to stop.
+    watchedFlight: notificationFlight && !notificationFlight.settled ? notificationFlight : null,
     report(result) {
       if (this.reported || this.cancelled) {
         return;

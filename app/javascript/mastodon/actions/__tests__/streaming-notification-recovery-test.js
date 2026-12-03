@@ -605,4 +605,191 @@ describe('reconnect notification recovery with emoji mute', () => {
     expect(loaded.store.getState().getIn(['emojiMutes', 'availability'])).toBe('disabled');
     loaded.stop();
   });
+
+  it('does not let a finished 429 block the next enabled reconnect', async () => {
+    let rejectNotifications;
+
+    routes[EMOJI_MUTES] = { data: emojiDocument };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectNotifications = reject;
+      }),
+    };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const loaded = harness();
+
+    loaded.store.dispatch(loaded.expandNotifications());
+    loaded.availability.noteEmojiMuteEnabledLocally();
+    loaded.emoji.installEmojiMutesForTests(emojiDocument);
+    reconnect(loaded, loaded.client);
+    await flush();
+    rejectNotifications({ response: { status: 429 } });
+    await flush();
+
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    jest.advanceTimersByTime(120000);
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+
+    routes[NOTIFICATIONS] = { data: [] };
+    loaded.client.readyState = loaded.WebSocketClient.CLOSED;
+    loaded.client.onclose();
+    loaded.client.readyState = loaded.WebSocketClient.OPEN;
+    loaded.client.onopen();
+    await flush();
+
+    expect(calls(NOTIFICATIONS)).toBe(2);
+    expect(calls(ANNOUNCEMENTS)).toBe(1);
+    loaded.stop();
+  });
+
+  it('does not let a finished 429 block the next disabled reconnect', async () => {
+    let rejectNotifications;
+
+    routes[PREFERENCE] = { data: preference(false) };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectNotifications = reject;
+      }),
+    };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const loaded = harness();
+
+    loaded.store.dispatch(loaded.expandNotifications());
+    reconnect(loaded, loaded.client);
+    await flush();
+    rejectNotifications({ response: { status: 429 } });
+    await flush();
+
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    jest.advanceTimersByTime(120000);
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+
+    routes[NOTIFICATIONS] = { data: [] };
+    loaded.client.readyState = loaded.WebSocketClient.CLOSED;
+    loaded.client.onclose();
+    loaded.client.readyState = loaded.WebSocketClient.OPEN;
+    loaded.client.onopen();
+    await flush();
+
+    expect(calls(NOTIFICATIONS)).toBe(2);
+    expect(calls(ANNOUNCEMENTS)).toBe(1);
+    loaded.stop();
+  });
+
+  it('settles emoji sync when a notification wait is cancelled and ignores the later response', async () => {
+    let release;
+    let rejectDispose;
+
+    routes[EMOJI_MUTES] = { data: emojiDocument };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise(resolve => {
+        release = resolve;
+      }),
+    };
+    routes[UNREAD] = { data: { count: 3 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const loaded = harness();
+    const { notificationFlightWaiterCount } = require('../notifications');
+    const { emojiMuteSyncInFlight } = require('../emoji_mutes');
+
+    loaded.store.dispatch(loaded.expandNotifications());
+    loaded.availability.noteEmojiMuteEnabledLocally();
+    loaded.emoji.installEmojiMutesForTests(emojiDocument);
+    reconnect(loaded, loaded.client);
+    await flush();
+    expect(notificationFlightWaiterCount()).toBe(1);
+    expect(emojiMuteSyncInFlight()).toBe(true);
+
+    loaded.client.readyState = loaded.WebSocketClient.CLOSED;
+    loaded.client.onclose();
+    await flush();
+    expect(notificationFlightWaiterCount()).toBe(0);
+    expect(emojiMuteSyncInFlight()).toBe(false);
+    release({ data: [] });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(UNREAD)).toBe(0);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    loaded.stop();
+
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectDispose = reject;
+      }),
+    };
+    const disposed = harness();
+
+    disposed.store.dispatch(disposed.expandNotifications());
+    disposed.availability.noteEmojiMuteEnabledLocally();
+    disposed.emoji.installEmojiMutesForTests(emojiDocument);
+    reconnect(disposed, disposed.client);
+    await flush();
+    expect(notificationFlightWaiterCount()).toBe(1);
+    expect(emojiMuteSyncInFlight()).toBe(true);
+    disposed.stop();
+    await flush();
+    expect(notificationFlightWaiterCount()).toBe(0);
+    expect(emojiMuteSyncInFlight()).toBe(false);
+    rejectDispose({ response: { status: 429 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(2);
+    expect(calls(UNREAD)).toBe(0);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+  });
+
+  it('does not let a cancelled emoji sync clear a newer sync', async () => {
+    let releaseNotes;
+    let releaseDocument;
+
+    routes[EMOJI_MUTES] = { data: emojiDocument };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise(resolve => {
+        releaseNotes = resolve;
+      }),
+    };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const loaded = harness();
+    const { notificationFlightWaiterCount } = require('../notifications');
+    const { emojiMuteSyncInFlight } = require('../emoji_mutes');
+
+    loaded.store.dispatch(loaded.expandNotifications());
+    loaded.availability.noteEmojiMuteEnabledLocally();
+    loaded.emoji.installEmojiMutesForTests(emojiDocument);
+    reconnect(loaded, loaded.client);
+    await flush();
+    expect(notificationFlightWaiterCount()).toBe(1);
+    expect(emojiMuteSyncInFlight()).toBe(true);
+
+    routes[EMOJI_MUTES] = {
+      pending: new Promise(resolve => {
+        releaseDocument = resolve;
+      }),
+    };
+    loaded.client.readyState = loaded.WebSocketClient.CLOSED;
+    loaded.client.onclose();
+    loaded.client.readyState = loaded.WebSocketClient.OPEN;
+    loaded.client.onopen();
+    await flush();
+
+    expect(notificationFlightWaiterCount()).toBe(0);
+    expect(emojiMuteSyncInFlight()).toBe(true);
+    releaseNotes({ data: [] });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(emojiMuteSyncInFlight()).toBe(true);
+    releaseDocument({ data: emojiDocument });
+    await flush();
+    loaded.stop();
+  });
 });
