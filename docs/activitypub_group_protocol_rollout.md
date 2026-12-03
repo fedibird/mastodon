@@ -49,7 +49,12 @@ variables so a later OFF check still fetches the target:
     PERSON_URL=https://staging.example/users/someperson
     OUTPUT_DIR=/tmp/person-off bash script/group_actor_advertisement_smoke.sh "$PERSON_URL" person-off
 
-The optional baseline diff removes **only** the new property and its context entry before comparing all other Actor fields. If any other field differs, investigate profile edits or other changes rather than silently ignoring the diff. Repeat OFF verification of the target Group (`$ACTOR_URL`) after allowlist removal and after disabling the flag.
+The optional baseline diff removes **only** the new property and its context entry before comparing all other Actor fields. If any other field differs, investigate profile edits or other changes rather than silently ignoring the diff. The fetch writes `OUTPUT_DIR/actor.json` before that diff, so each check below keeps `/tmp/group-off/actor.json` as the baseline and writes its own directory. After removing the Account ID from the allowlist, and again after disabling the flag, compare the target Group (`$ACTOR_URL`) with that original OFF Actor:
+
+    BASELINE_JSON=/tmp/group-off/actor.json OUTPUT_DIR=/tmp/group-remove-id-off \
+      bash script/group_actor_advertisement_smoke.sh "$ACTOR_URL" off
+    BASELINE_JSON=/tmp/group-off/actor.json OUTPUT_DIR=/tmp/group-final-off \
+      bash script/group_actor_advertisement_smoke.sh "$ACTOR_URL" off
 
 **Signed GET must be tested separately** with a real signature from another controlled ActivityPub server. If authorized-fetch mode rejects anonymous GET, the failure is expected; test via the valid signed requester instead of weakening authorized-fetch settings. Check Cache-Control, ETag, Vary and signed-vs-unsigned output equivalence where applicable. Repeat after cache TTL (Actor HTTP cache is approximately 3 minutes), accounting for proxy and remote caches.
 
