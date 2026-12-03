@@ -1,7 +1,7 @@
 import api from 'mastodon/api';
 import compareId from 'mastodon/compare_id';
 import { importFetchedAccounts, importFetchedStatuses } from './importer';
-import { NOTIFICATIONS_FEED_MERGE, notificationExcludeTypes } from './notifications';
+import { NOTIFICATIONS_FEED_MERGE, followNotificationFlight, notificationExcludeTypes } from './notifications';
 import { submitMarkers } from './markers';
 import { fetchRelationships } from './accounts';
 import {
@@ -74,7 +74,7 @@ function cancelInFlightEmojiMuteRefresh() {
   }
 }
 
-function revealEmojiMuteEffects(previousSignature) {
+function revealEmojiMuteEffects(previousSignature, notificationRecovery) {
   return (dispatch, getState) => {
     cancelInFlightEmojiMuteRefresh();
     const hideShrunk = hideSignatureShrunk(previousSignature, hideReactionSignature([]));
@@ -91,6 +91,7 @@ function revealEmojiMuteEffects(previousSignature) {
     return refreshEmojiMuteSurfaces({
       restoreStatuses: hideShrunk,
       restoreWithheld: true,
+      notificationRecovery,
     })(dispatch, getState);
   };
 }
@@ -175,7 +176,7 @@ function applyAuthoritativeEmojiMutePreference(enabled, explicit, notificationRe
         return Promise.resolve(null);
       }
 
-      return dispatch(revealEmojiMuteEffects(previousSignature)).then(status => {
+      return dispatch(revealEmojiMuteEffects(previousSignature, notificationRecovery)).then(status => {
         reportOwnedRecovery(notificationRecovery, status);
         return null;
       });
@@ -204,10 +205,10 @@ export function applyRemoteEmojiMutePreference(options = {}) {
     };
 
     return loadEmojiMutePreference().then(data => {
-      if (options.notificationRecovery && options.notificationRecovery.cancelled) {
-        return null;
-      }
-
+      // A cancelled recovery still applies the saved preference and ends this
+      // confirmation. It must not release a newer confirmation: that read has
+      // a newer generation and returns below. Notification HTTP is skipped
+      // later, at each request.
       if (!emojiMutePreferenceReadCurrent(generation)) {
         return null;
       }
@@ -635,56 +636,100 @@ export function refreshEmojiMuteSurfaces(options = {}) {
     const acknowledgedReadId = getState().getIn(['markers', 'notifications'], null);
     const readNotAcknowledged = acknowledgedReadId !== null && compareId(readIdAtRequest, String(acknowledgedReadId)) > 0;
     let notificationStatus = 'skipped';
-    const notificationTask = options.skipNotifications ? Promise.resolve(null) : api(getState).get('/api/v1/notifications', { params }).then(response => {
-      if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch() || !Array.isArray(response.data)) {
-        notificationStatus = 'stale';
+    const recovery = options.notificationRecovery;
+    const recoveryCancelled = () => recovery && recovery.cancelled;
+    const deliverNotifications = (notifications, unread) => {
+      if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch()) {
         return null;
       }
 
-      const notifications = response.data;
+      // The server count might have been computed before the user read
+      // notifications while these requests were in flight.
+      const latestState = getState();
+      const readAdvanced = compareId(latestState.getIn(['notifications', 'lastReadId'], '0'), readIdAtRequest) > 0;
+      const unreadReduced = latestState.getIn(['notifications', 'unread'], 0) < unreadAtRequest;
+      dispatch({
+        type: NOTIFICATIONS_FEED_MERGE,
+        notifications,
+        rules: currentEmojiMutes(),
+        unread: readNotAcknowledged || readAdvanced || unreadReduced ? undefined : unread,
+      });
+      rememberRelationships(dispatch, getState, notifications);
+      rememberMarkers(dispatch, getState);
+      return notifications;
+    };
+    const fetchNotificationSurfaces = (priorError) => {
+      if (recoveryCancelled()) {
+        notificationStatus = 'stale';
+        return Promise.resolve(null);
+      }
 
-      dispatch(importFetchedAccounts(notifications.map(item => item && item.account).filter(Boolean)));
-      dispatch(importFetchedAccounts(notifications.map(item => item && item.report && item.report.target_account).filter(Boolean)));
-      dispatch(importFetchedStatuses(notifications.map(item => item && item.status).filter(Boolean)));
+      if (recovery && notificationRefreshStatus(priorError) === 'limited') {
+        notificationStatus = 'limited';
+        return Promise.resolve(null);
+      }
 
-      const deliver = unread => {
-        if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch()) {
+      return api(getState).get('/api/v1/notifications', { params }).then(response => {
+        if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch() || !Array.isArray(response.data)) {
+          notificationStatus = 'stale';
           return null;
         }
 
-        // The server count might have been computed before the user read
-        // notifications while these requests were in flight.
-        const latestState = getState();
-        const readAdvanced = compareId(latestState.getIn(['notifications', 'lastReadId'], '0'), readIdAtRequest) > 0;
-        const unreadReduced = latestState.getIn(['notifications', 'unread'], 0) < unreadAtRequest;
-        dispatch({
-          type: NOTIFICATIONS_FEED_MERGE,
-          notifications,
-          rules: currentEmojiMutes(),
-          unread: readNotAcknowledged || readAdvanced || unreadReduced ? undefined : unread,
+        const notifications = response.data;
+
+        dispatch(importFetchedAccounts(notifications.map(item => item && item.account).filter(Boolean)));
+        dispatch(importFetchedAccounts(notifications.map(item => item && item.report && item.report.target_account).filter(Boolean)));
+        dispatch(importFetchedStatuses(notifications.map(item => item && item.status).filter(Boolean)));
+
+        if (recoveryCancelled()) {
+          const delivered = deliverNotifications(notifications, undefined);
+
+          notificationStatus = 'stale';
+          return delivered;
+        }
+
+        return api(getState).get('/api/v1/notifications/unread_count', { params }).then(unreadResponse => {
+          const count = unreadResponse && unreadResponse.data ? unreadResponse.data.count : undefined;
+          const delivered = deliverNotifications(notifications, typeof count === 'number' ? count : undefined);
+
+          notificationStatus = delivered ? 'success' : 'stale';
+          return delivered;
+        }).catch(error => {
+          const delivered = deliverNotifications(notifications, undefined);
+          const limited = recovery && notificationRefreshStatus(error) === 'limited';
+
+          if (limited) {
+            notificationStatus = 'limited';
+          } else {
+            notificationStatus = delivered ? 'success' : 'stale';
+          }
+
+          return delivered;
         });
-        rememberRelationships(dispatch, getState, notifications);
-        rememberMarkers(dispatch, getState);
-        return notifications;
-      };
-
-      return api(getState).get('/api/v1/notifications/unread_count', { params }).then(unreadResponse => {
-        const count = unreadResponse && unreadResponse.data ? unreadResponse.data.count : undefined;
-
-        const delivered = deliver(typeof count === 'number' ? count : undefined);
-
-        notificationStatus = delivered ? 'success' : 'stale';
-        return delivered;
-      }).catch(() => {
-        const delivered = deliver(undefined);
-
-        notificationStatus = delivered ? 'success' : 'stale';
-        return delivered;
+      }, (error) => {
+        notificationStatus = notificationRefreshStatus(error);
+        return null;
       });
-    }, (error) => {
-      notificationStatus = notificationRefreshStatus(error);
-      return null;
-    });
+    };
+    let notificationTask;
+
+    if (options.skipNotifications) {
+      notificationTask = Promise.resolve(null);
+    } else if (recoveryCancelled()) {
+      notificationStatus = 'stale';
+      notificationTask = Promise.resolve(null);
+    } else if (recovery) {
+      notificationTask = new Promise(resolve => {
+        const cancel = followNotificationFlight(recovery, (error) => {
+          recovery.unlistenFlight = null;
+          resolve(fetchNotificationSurfaces(error));
+        });
+
+        recovery.unlistenFlight = cancel;
+      });
+    } else {
+      notificationTask = fetchNotificationSurfaces();
+    }
 
     return Promise.all([statusTask, notificationTask]).then(() => notificationStatus);
   };
@@ -923,8 +968,8 @@ export function syncEmojiMutes(options = {}) {
           })(dispatch, getState).then(() => mutes);
         }
 
-        return dispatch(revealEmojiMuteEffects(previousSignature)).then(() => {
-          refreshStatus = 'skipped';
+        return dispatch(revealEmojiMuteEffects(previousSignature, options.notificationRecovery)).then(status => {
+          refreshStatus = status || 'skipped';
           return mutes;
         });
       }
@@ -992,6 +1037,8 @@ export function syncEmojiMutes(options = {}) {
         restoreStatuses: hideShrunk && !sameDocument,
         refetchLegacy: hideGrew && !sameDocument,
         restoreWithheld: true,
+        skipNotifications: !!(options.notificationRecovery && options.notificationRecovery.cancelled),
+        notificationRecovery: options.notificationRecovery,
       })(dispatch, getState).then(status => {
         refreshStatus = status;
         return mutes;

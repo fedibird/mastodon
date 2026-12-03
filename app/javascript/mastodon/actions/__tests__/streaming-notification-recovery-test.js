@@ -168,14 +168,16 @@ describe('reconnect notification recovery with emoji mute', () => {
 
     const timelines = require('../../reducers/timelines').default;
     const notifications = require('../../reducers/notifications').default;
+    const emojiMutes = require('../../reducers/emoji_mutes').default;
     const streaming = require('../streaming');
+    const notificationActions = require('../notifications');
     const emoji = require('../../features/emoji/emoji_mute_store');
     const availability = require('../../features/emoji/emoji_mute_availability');
     const WebSocketClient = require('@gamestdio/websocket').default;
 
     emoji.resetEmojiMuteStoreForTests();
 
-    return { timelines, notifications, WebSocketClient, emoji, availability, ...streaming };
+    return { timelines, notifications, emojiMutes, WebSocketClient, emoji, availability, ...streaming, ...notificationActions };
   };
 
   const harness = () => {
@@ -187,7 +189,7 @@ describe('reconnect notification recovery with emoji mute', () => {
       settings: (state = ImmutableMap()) => state,
       relationships: (state = ImmutableMap()) => state,
       statuses: (state = ImmutableMap()) => state,
-      emojiMutes: (state = ImmutableMap()) => state,
+      emojiMutes: loaded.emojiMutes,
     });
     let state = reducer(undefined, { type: '@@INIT' });
 
@@ -365,6 +367,242 @@ describe('reconnect notification recovery with emoji mute', () => {
     release({ data: preference(false) });
     await flush();
     expect(calls(NOTIFICATIONS)).toBe(0);
+    expect(calls(UNREAD)).toBe(0);
     expect(calls(ANNOUNCEMENTS)).toBe(0);
+    expect(loaded.emoji.emojiMutePreferenceConfirming()).toBe(false);
+    expect(loaded.availability.currentEmojiMuteBoot().availability).toBe('disabled');
+    expect(loaded.store.getState().getIn(['emojiMutes', 'availability'])).toBe('disabled');
+  });
+
+  it('applies an enabled document that resolves after disconnect without notification reads', async () => {
+    let release;
+
+    routes[EMOJI_MUTES] = {
+      pending: new Promise(resolve => {
+        release = resolve;
+      }),
+    };
+    routes[NOTIFICATIONS] = { data: [] };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const loaded = harness();
+
+    loaded.availability.noteEmojiMuteEnabledLocally();
+    reconnect(loaded, loaded.client);
+    expect(calls(EMOJI_MUTES)).toBe(1);
+    expect(calls(NOTIFICATIONS)).toBe(0);
+    loaded.client.readyState = loaded.WebSocketClient.CLOSED;
+    loaded.client.onclose();
+    release({ data: emojiDocument });
+    await flush();
+
+    expect(calls(NOTIFICATIONS)).toBe(0);
+    expect(calls(UNREAD)).toBe(0);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    expect(loaded.emoji.appliedEmojiMuteRevision()).toBe('2');
+    expect(loaded.emoji.emojiMuteDocumentReady()).toBe(true);
+    expect(loaded.availability.currentEmojiMuteBoot().availability).toBe('enabled');
+    expect(loaded.store.getState().getIn(['emojiMutes', 'phase'])).toBe('ready');
+    loaded.stop();
+  });
+
+  it('applies an enabled document that resolves after dispose without notification reads', async () => {
+    let release;
+
+    routes[EMOJI_MUTES] = {
+      pending: new Promise(resolve => {
+        release = resolve;
+      }),
+    };
+    routes[NOTIFICATIONS] = { data: [] };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[HOME] = { data: [] };
+    const loaded = harness();
+
+    loaded.availability.noteEmojiMuteEnabledLocally();
+    reconnect(loaded, loaded.client);
+    expect(calls(EMOJI_MUTES)).toBe(1);
+    loaded.stop();
+    release({ data: emojiDocument });
+    await flush();
+
+    expect(calls(NOTIFICATIONS)).toBe(0);
+    expect(calls(UNREAD)).toBe(0);
+    expect(loaded.emoji.emojiMuteDocumentReady()).toBe(true);
+    expect(loaded.availability.currentEmojiMuteBoot().availability).toBe('enabled');
+  });
+
+  it('applies an off-to-on document that resolves after close without notification reads', async () => {
+    let release;
+
+    routes[PREFERENCE] = { data: preference(true) };
+    routes[EMOJI_MUTES] = {
+      pending: new Promise(resolve => {
+        release = resolve;
+      }),
+    };
+    routes[NOTIFICATIONS] = { data: [] };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[HOME] = { data: [] };
+    const loaded = harness();
+
+    reconnect(loaded, loaded.client);
+    await flush();
+    expect(calls(PREFERENCE)).toBe(1);
+    expect(calls(EMOJI_MUTES)).toBe(1);
+    expect(calls(NOTIFICATIONS)).toBe(0);
+    loaded.stop();
+    release({ data: emojiDocument });
+    await flush();
+
+    expect(calls(NOTIFICATIONS)).toBe(0);
+    expect(calls(UNREAD)).toBe(0);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    expect(loaded.emoji.emojiMuteDocumentReady()).toBe(true);
+    expect(loaded.emoji.emojiMutePreferenceConfirming()).toBe(false);
+    expect(loaded.availability.currentEmojiMuteBoot().availability).toBe('enabled');
+    expect(loaded.store.getState().getIn(['emojiMutes', 'availability'])).toBe('enabled');
+  });
+
+  it('does not read unread count when a notification refresh resolves after disconnect or dispose', async () => {
+    let release;
+
+    routes[EMOJI_MUTES] = { data: emojiDocument };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise(resolve => {
+        release = resolve;
+      }),
+    };
+    routes[UNREAD] = { data: { count: 4 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const disconnected = harness();
+
+    disconnected.availability.noteEmojiMuteEnabledLocally();
+    disconnected.emoji.installEmojiMutesForTests(emojiDocument);
+    reconnect(disconnected, disconnected.client);
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(UNREAD)).toBe(0);
+    disconnected.client.readyState = disconnected.WebSocketClient.CLOSED;
+    disconnected.client.onclose();
+    release({ data: [] });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(UNREAD)).toBe(0);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    expect(disconnected.emoji.emojiMuteDocumentReady()).toBe(true);
+    disconnected.stop();
+
+    let releaseDispose;
+
+    routes[NOTIFICATIONS] = {
+      pending: new Promise(resolve => {
+        releaseDispose = resolve;
+      }),
+    };
+    const disposed = harness();
+
+    disposed.availability.noteEmojiMuteEnabledLocally();
+    disposed.emoji.installEmojiMutesForTests(emojiDocument);
+    reconnect(disposed, disposed.client);
+    await flush();
+    const before = calls(NOTIFICATIONS);
+
+    expect(before).toBe(2);
+    disposed.stop();
+    releaseDispose({ data: [] });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(before);
+    expect(calls(UNREAD)).toBe(0);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+  });
+
+  it('does not add a notification read when an enabled reconnect sees a prior 429', async () => {
+    let rejectNotifications;
+
+    routes[EMOJI_MUTES] = { data: emojiDocument };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectNotifications = reject;
+      }),
+    };
+    routes[UNREAD] = { data: { count: 1 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const loaded = harness();
+
+    loaded.store.dispatch(loaded.expandNotifications());
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    loaded.availability.noteEmojiMuteEnabledLocally();
+    loaded.emoji.installEmojiMutesForTests(emojiDocument);
+    reconnect(loaded, loaded.client);
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(UNREAD)).toBe(0);
+    rejectNotifications({ response: { status: 429 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(UNREAD)).toBe(0);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    expect(loaded.emoji.emojiMuteDocumentReady()).toBe(true);
+    loaded.stop();
+  });
+
+  it('stops after an unread 429 and keeps the delivered notification list', async () => {
+    routes[EMOJI_MUTES] = { data: emojiDocument };
+    routes[NOTIFICATIONS] = { data: [] };
+    routes[UNREAD] = { error: { response: { status: 429 } } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const loaded = harness();
+
+    loaded.availability.noteEmojiMuteEnabledLocally();
+    loaded.emoji.installEmojiMutesForTests(emojiDocument);
+    reconnect(loaded, loaded.client);
+    await flush();
+
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(UNREAD)).toBe(1);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    expect(loaded.store.getState().getIn(['notifications', 'isLoading'])).toBe(false);
+    loaded.stop();
+  });
+
+  it('uses the reveal result when a document resolves as disabled and the notification read is limited', async () => {
+    let release;
+
+    routes[EMOJI_MUTES] = {
+      pending: new Promise(resolve => {
+        release = resolve;
+      }),
+    };
+    routes[NOTIFICATIONS] = { error: { response: { status: 429 } } };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const loaded = harness();
+
+    loaded.availability.noteEmojiMuteEnabledLocally();
+    reconnect(loaded, loaded.client);
+    expect(calls(EMOJI_MUTES)).toBe(1);
+    release({
+      data: {
+        revision: '2',
+        enabled: false,
+        explicit: true,
+        emoji_mutes: [],
+      },
+    });
+    await flush();
+
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(UNREAD)).toBe(0);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    expect(loaded.availability.currentEmojiMuteBoot().availability).toBe('disabled');
+    expect(loaded.emoji.emojiMutePreferenceConfirming()).toBe(false);
+    expect(loaded.store.getState().getIn(['emojiMutes', 'availability'])).toBe('disabled');
+    loaded.stop();
   });
 });

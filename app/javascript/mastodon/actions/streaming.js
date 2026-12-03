@@ -220,6 +220,13 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
       };
 
       done.current = () => isCurrentDisconnect(generation);
+      done.trackFlight = (cancel) => {
+        if (member.fallbackFlightCancel && member.fallbackFlightCancel !== cancel) {
+          member.fallbackFlightCancel();
+        }
+
+        member.fallbackFlightCancel = typeof cancel === 'function' ? cancel : null;
+      };
 
       try {
         options.fallback(dispatch, getState, done);
@@ -229,6 +236,11 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
     };
 
     const cancelReconnectRecovery = () => {
+      if (member.fallbackFlightCancel) {
+        member.fallbackFlightCancel();
+        member.fallbackFlightCancel = null;
+      }
+
       if (member.flightCancel) {
         member.flightCancel();
         member.flightCancel = null;
@@ -519,7 +531,7 @@ const refreshHomeTimelineAndNotification = (dispatch, getState, done) => {
   dispatch(resumeExternalFeedViews({ keys: ['home'], targets: [{ type: 'home' }] }));
   dispatch(expandHomeTimeline({ visibilities }, (error) => {
     continueIndependentFallback(done, error, () => {
-      dispatch(expandNotifications({}, (notifyError) => {
+      dispatch(expandNotifications({ followFlight: done }, (notifyError) => {
         continueIndependentFallback(done, notifyError, () => {
           dispatch(fetchAnnouncements((announceError) => {
             finishFallbackChain(done, announceError);

@@ -192,35 +192,47 @@ export const notificationFlightWaiterCount = () => (
   notificationFlight && !notificationFlight.settled ? notificationFlight.waiters.length : 0
 );
 
-// Replaces any previous waiter with the same key. The returned function removes it.
+// Replaces any previous waiter with the same key. The returned function
+// removes it from the flight it joined, even after a newer flight replaces it.
 export const followNotificationFlight = (key, waiter) => {
   if (!notificationFlight || notificationFlight.settled) {
     waiter(notificationFlight ? notificationFlight.error : undefined);
     return () => {};
   }
 
-  notificationFlight.waiters = notificationFlight.waiters.filter(entry => entry.key !== key);
+  const flight = notificationFlight;
+
+  flight.waiters = flight.waiters.filter(entry => entry.key !== key);
 
   const entry = { key, waiter };
 
-  notificationFlight.waiters.push(entry);
+  flight.waiters.push(entry);
 
   return () => {
-    if (!notificationFlight) {
-      return;
-    }
-
-    notificationFlight.waiters = notificationFlight.waiters.filter(item => item !== entry);
+    flight.waiters = flight.waiters.filter(item => item !== entry);
   };
 };
 
-export function expandNotifications({ maxId } = {}, done = noOp) {
+export function expandNotifications({ maxId, followFlight } = {}, done = noOp) {
   return (dispatch, getState) => {
     const notifications = getState().get('notifications');
     const isLoadingMore = !!maxId;
 
     if (notifications.get('isLoading')) {
-      followNotificationFlight(done, done);
+      // Manual reads keep the old contract: the caller is told the request is
+      // already in flight. Streaming passes its own generation and drops the
+      // waiter on disconnect, reconnect, and dispose.
+      if (followFlight && typeof followFlight.trackFlight === 'function') {
+        const cancel = followNotificationFlight(followFlight, (error) => {
+          followFlight.trackFlight(null);
+          done(error);
+        });
+
+        followFlight.trackFlight(cancel);
+        return;
+      }
+
+      done();
       return;
     }
 
@@ -267,10 +279,8 @@ export function expandNotifications({ maxId } = {}, done = noOp) {
       flight.error = failure;
       flight.settled = true;
 
-      if (notificationFlight === flight) {
-        notificationFlight = null;
-      }
-
+      // Leave the settled flight in place so a later follower still sees a 429.
+      // The next expand replaces it.
       const waiters = flight.waiters.splice(0, flight.waiters.length);
 
       done(failure);
@@ -287,6 +297,7 @@ export function openNotificationRecovery() {
     reported: false,
     cancelled: false,
     listener: null,
+    unlistenFlight: null,
     report(result) {
       if (this.reported || this.cancelled) {
         return;
@@ -317,6 +328,11 @@ export function openNotificationRecovery() {
     cancel() {
       this.cancelled = true;
       this.listener = null;
+
+      if (this.unlistenFlight) {
+        this.unlistenFlight();
+        this.unlistenFlight = null;
+      }
     },
   };
 }
