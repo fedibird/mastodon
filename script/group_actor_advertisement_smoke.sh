@@ -4,7 +4,9 @@ set -euo pipefail
 # `person-off` mode: the runbook's Person negative control. A Person Actor
 # is never advertised, so `off` (which requires type Group) cannot validate
 # it; `person-off` checks type Person with the same OFF absence guarantees.
-# Group `off` / `on` behaviour is unchanged.
+# Group type checks and `on` behaviour stay as before. OFF modes fail when
+# `@context` still contains a `fedibirdGroupProtocols` key in any form
+# (complete, partial, string, or null).
 usage() {
   echo "Usage: script/group_actor_advertisement_smoke.sh ACTOR_URL off|on|person-off" >&2
   echo "Optional: OUTPUT_DIR=/tmp/group-off BASELINE_JSON=/tmp/group-off/actor.json" >&2
