@@ -12,10 +12,10 @@ import {
   clearDeferredExternalReconnect,
 } from './timelines';
 import { getHomeVisibilities } from 'mastodon/selectors';
-import { updateNotifications, expandNotifications, whenNotificationsIdle } from './notifications';
+import { updateNotifications, expandNotifications, followNotificationFlight, openNotificationRecovery } from './notifications';
 import { updateConversations } from './conversations';
 import { updateEmojiReaction } from './interactions';
-import { applyRemoteEmojiMutePreference, emojiMuteReconnectOwnsNotificationRefresh, syncEmojiMutes } from './emoji_mutes';
+import { applyRemoteEmojiMutePreference, syncEmojiMutes } from './emoji_mutes';
 import {
   fetchAnnouncements,
   updateAnnouncements,
@@ -228,11 +228,29 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
       }
     };
 
-    // The old fallback series stays stopped. This is the new connected generation's
-    // one notifications read and one announcements read.
+    const cancelReconnectRecovery = () => {
+      if (member.flightCancel) {
+        member.flightCancel();
+        member.flightCancel = null;
+      }
+
+      if (member.recovery) {
+        member.recovery.cancel();
+        member.recovery = null;
+      }
+    };
+
+    // The old fallback series stays stopped. Emoji mute reports whether it
+    // actually refreshed notifications. This generation then does at most one
+    // independent read, and one announcements read, unless that result is 429.
     const recoverUserReconnectGaps = () => {
+      cancelReconnectRecovery();
+
       const serial = ++member.catchUpSerial;
       const current = () => member.state === 'connected' && member.catchUpSerial === serial;
+      const recovery = openNotificationRecovery();
+
+      member.recovery = recovery;
 
       const announcements = () => {
         if (!current()) {
@@ -246,44 +264,64 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
         }));
       };
 
-      if (emojiMuteReconnectOwnsNotificationRefresh()) {
-        announcements();
-        return;
-      }
-
-      const notificationState = getState().get('notifications');
-
-      if (!notificationState || typeof notificationState.get !== 'function') {
-        announcements();
-        return;
-      }
-
       const notifications = () => {
         if (!current()) {
           return;
         }
 
-        dispatch(expandNotifications({}, (error) => {
+        const notificationState = getState().get('notifications');
+
+        if (!notificationState || typeof notificationState.get !== 'function') {
+          announcements();
+          return;
+        }
+
+        member.flightCancel = followNotificationFlight(member, (error) => {
+          member.flightCancel = null;
+
           if (!current() || fallbackRateLimited(error)) {
             return;
           }
 
-          announcements();
-        }));
+          dispatch(expandNotifications({}, (nextError) => {
+            if (!current() || fallbackRateLimited(nextError)) {
+              return;
+            }
+
+            announcements();
+          }));
+        });
       };
 
-      if (notificationState.get('isLoading')) {
-        whenNotificationsIdle(getState, () => {
-          if (!current()) {
-            return;
-          }
+      recovery.listen((result) => {
+        if (!current()) {
+          return;
+        }
 
-          notifications();
-        });
-        return;
-      }
+        if (result === 'limited') {
+          return;
+        }
 
-      notifications();
+        if (result === 'success') {
+          announcements();
+          return;
+        }
+
+        notifications();
+      });
+
+      const sync = dispatch(syncEmojiMutes({
+        verify: true,
+        reconnect: true,
+        notificationRecovery: recovery,
+      }));
+      const settled = sync && typeof sync.then === 'function' ? sync : Promise.resolve();
+
+      settled.catch(() => {}).then(() => {
+        if (!recovery.reported && !recovery.cancelled) {
+          recovery.report('skipped');
+        }
+      }).catch(() => {});
     };
 
     const handlers = {
@@ -305,7 +343,12 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
         dispatch(connectTimeline(timelineId));
 
         if (channelName === 'user') {
-          dispatch(syncEmojiMutes({ verify: reconnecting, reconnect: reconnecting })).catch(() => {});
+          // A reconnect reports through the recovery below. A second sync here
+          // would confirm the preference early and start another notification read.
+          if (!reconnecting) {
+            dispatch(syncEmojiMutes({ verify: false, reconnect: false })).catch(() => {});
+          }
+
           dispatch(scheduleFiltersRefresh());
           dispatch(retryFilterReconciliation());
           dispatch(refreshExternalFeedCapability());
@@ -351,6 +394,7 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
         member.state = 'disconnected';
         member.generation += 1;
         member.catchUpSerial += 1;
+        cancelReconnectRecovery();
 
         if (!timelineHasConnectedMember(timelineId, member)) {
           clearDeferredExternalReconnect(timelineId);
@@ -372,6 +416,7 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
         member.state = 'disposed';
         member.generation += 1;
         member.catchUpSerial += 1;
+        cancelReconnectRecovery();
         clearTimer();
         untrackTimeline(timelineId, member);
 

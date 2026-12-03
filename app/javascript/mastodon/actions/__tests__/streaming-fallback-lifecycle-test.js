@@ -69,7 +69,6 @@ jest.mock('../../filter_reconciliation/scheduler', () => ({
 
 jest.mock('../emoji_mutes', () => ({
   applyRemoteEmojiMutePreference: () => () => Promise.resolve(),
-  emojiMuteReconnectOwnsNotificationRefresh: () => false,
   syncEmojiMutes: () => () => Promise.resolve(),
 }));
 
@@ -279,6 +278,7 @@ describe('streaming fallback lifecycle', () => {
     client.onclose();
     client.readyState = WebSocketClient.OPEN;
     client.onopen();
+    await flush();
 
     expect(count(HOME)).toBe(1);
     expect(count(NOTIFICATIONS)).toBe(1);
@@ -306,6 +306,7 @@ describe('streaming fallback lifecycle', () => {
     expect(count(HOME)).toBe(1);
     client.readyState = WebSocketClient.OPEN;
     client.onopen();
+    await flush();
     expect(count(HOME)).toBe(2);
     expect(count(NOTIFICATIONS)).toBe(1);
 
@@ -333,27 +334,28 @@ describe('streaming fallback lifecycle', () => {
     client.readyState = WebSocketClient.OPEN;
     client.onopen();
     client.onclose();
+    await flush();
     expect(count(HOME)).toBe(2);
-    expect(count(NOTIFICATIONS)).toBe(1);
+    expect(count(NOTIFICATIONS)).toBe(0);
 
     await resolveAt(0);
-    expect(count(NOTIFICATIONS)).toBe(1);
-    await resolveAt(2);
+    expect(count(NOTIFICATIONS)).toBe(0);
+    await resolveAt(1);
+    expect(count(NOTIFICATIONS)).toBe(0);
     expect(count(ANNOUNCEMENTS)).toBe(0);
     jest.advanceTimersByTime(1);
     expect(count(HOME)).toBe(3);
+    await resolveAt(2);
     expect(count(NOTIFICATIONS)).toBe(1);
-
-    await resolveAt(3);
-    expect(count(NOTIFICATIONS)).toBe(2);
     expect(count(ANNOUNCEMENTS)).toBe(0);
+    await resolveAt(3);
+    expect(count(ANNOUNCEMENTS)).toBe(1);
     await resolveAt(4);
-    await resolveAt(5);
     jest.advanceTimersByTime(19999);
     expect(count(HOME)).toBe(3);
     jest.advanceTimersByTime(1);
     expect(count(HOME)).toBe(4);
-    expect(count(NOTIFICATIONS)).toBe(2);
+    expect(count(NOTIFICATIONS)).toBe(1);
     stop();
   });
 

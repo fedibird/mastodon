@@ -183,22 +183,35 @@ export function notificationExcludeTypes(state) {
 }
 
 const noOp = () => {};
-const notificationIdleWaiters = [];
 
-const notifyNotificationsIdle = () => {
-  const waiters = notificationIdleWaiters.splice(0, notificationIdleWaiters.length);
+// The expandNotifications request that is actually on the wire. isLoading alone
+// is not ownership: callers follow this flight and see its completion error.
+let notificationFlight = null;
 
-  waiters.forEach(waiter => waiter());
-};
+export const notificationFlightWaiterCount = () => (
+  notificationFlight && !notificationFlight.settled ? notificationFlight.waiters.length : 0
+);
 
-// The in-flight notifications GET is the join. One later diff runs after it settles.
-export const whenNotificationsIdle = (getState, waiter) => {
-  if (!getState().getIn(['notifications', 'isLoading'])) {
-    waiter();
-    return;
+// Replaces any previous waiter with the same key. The returned function removes it.
+export const followNotificationFlight = (key, waiter) => {
+  if (!notificationFlight || notificationFlight.settled) {
+    waiter(notificationFlight ? notificationFlight.error : undefined);
+    return () => {};
   }
 
-  notificationIdleWaiters.push(waiter);
+  notificationFlight.waiters = notificationFlight.waiters.filter(entry => entry.key !== key);
+
+  const entry = { key, waiter };
+
+  notificationFlight.waiters.push(entry);
+
+  return () => {
+    if (!notificationFlight) {
+      return;
+    }
+
+    notificationFlight.waiters = notificationFlight.waiters.filter(item => item !== entry);
+  };
 };
 
 export function expandNotifications({ maxId } = {}, done = noOp) {
@@ -207,9 +220,13 @@ export function expandNotifications({ maxId } = {}, done = noOp) {
     const isLoadingMore = !!maxId;
 
     if (notifications.get('isLoading')) {
-      done();
+      followNotificationFlight(done, done);
       return;
     }
+
+    const flight = { error: null, settled: false, waiters: [] };
+
+    notificationFlight = flight;
 
     const params = {
       max_id: maxId,
@@ -247,11 +264,62 @@ export function expandNotifications({ maxId } = {}, done = noOp) {
       failure = error || true;
       dispatch(expandNotificationsFail(error, isLoadingMore));
     }).finally(() => {
+      flight.error = failure;
+      flight.settled = true;
+
+      if (notificationFlight === flight) {
+        notificationFlight = null;
+      }
+
+      const waiters = flight.waiters.splice(0, flight.waiters.length);
+
       done(failure);
-      notifyNotificationsIdle();
+      waiters.forEach(entry => entry.waiter(failure));
     });
   };
 };
+
+// One reconnect recovery. Emoji mute reports what its notification refresh
+// actually did; streaming does not guess from the settings value.
+export function openNotificationRecovery() {
+  return {
+    result: null,
+    reported: false,
+    cancelled: false,
+    listener: null,
+    report(result) {
+      if (this.reported || this.cancelled) {
+        return;
+      }
+
+      this.reported = true;
+      this.result = result;
+
+      if (this.listener) {
+        const listener = this.listener;
+
+        this.listener = null;
+        listener(result);
+      }
+    },
+    listen(listener) {
+      if (this.cancelled) {
+        return;
+      }
+
+      if (this.reported) {
+        listener(this.result);
+        return;
+      }
+
+      this.listener = listener;
+    },
+    cancel() {
+      this.cancelled = true;
+      this.listener = null;
+    },
+  };
+}
 
 export function expandNotificationsRequest(isLoadingMore) {
   return {

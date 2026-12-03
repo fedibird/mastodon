@@ -68,7 +68,6 @@ jest.mock('../../filter_reconciliation/scheduler', () => ({
 
 jest.mock('../emoji_mutes', () => ({
   applyRemoteEmojiMutePreference: () => () => Promise.resolve(),
-  emojiMuteReconnectOwnsNotificationRefresh: () => false,
   syncEmojiMutes: () => () => Promise.resolve(),
 }));
 
@@ -244,6 +243,7 @@ describe('streaming fallback with the timelines reducer', () => {
     jest.advanceTimersByTime(1);
     client.readyState = WebSocketClient.OPEN;
     client.onopen();
+    await flush();
     expect(count('/api/v1/timelines/home')).toBe(1);
 
     expect(count('/api/v1/notifications')).toBe(1);
@@ -350,11 +350,8 @@ describe('streaming fallback with the timelines reducer', () => {
     stopB();
   });
 
-  it('recovers notifications once on reconnect when emoji mute does not own that refresh', async () => {
+  it('recovers notifications once on reconnect when emoji mute does not refresh them', async () => {
     const { connectUserStream, WebSocketClient } = load();
-    const actualEmojiMutes = jest.requireActual('../emoji_mutes');
-
-    expect(actualEmojiMutes.emojiMuteReconnectOwnsNotificationRefresh()).toBe(false);
     const store = buildStore('ws://example.test', {
       home: { items: ['80'], pendingItems: [], isLoading: false, hasMore: true, online: false },
     });
@@ -376,6 +373,7 @@ describe('streaming fallback with the timelines reducer', () => {
     client.onclose();
     client.readyState = WebSocketClient.OPEN;
     client.onopen();
+    await flush();
     expect(count('/api/v1/timelines/home')).toBe(1);
     expect(count('/api/v1/notifications')).toBe(1);
     expect(count('/api/v1/announcements')).toBe(0);
@@ -398,6 +396,7 @@ describe('streaming fallback with the timelines reducer', () => {
     expect(store.getState().getIn(['notifications', 'isLoading'])).toBe(true);
     client.readyState = WebSocketClient.OPEN;
     client.onopen();
+    await flush();
     expect(count('/api/v1/notifications')).toBe(2);
     expect(count('/api/v1/announcements')).toBe(1);
     await resolveNext('/api/v1/notifications');
@@ -411,5 +410,51 @@ describe('streaming fallback with the timelines reducer', () => {
     jest.advanceTimersByTime(120000);
     expect(count('/api/v1/notifications')).toBe(beforeClose);
     expect(count('/api/v1/announcements')).toBe(2);
+  });
+
+  it('keeps a single notification waiter across 100 reconnects and stops after 429', async () => {
+    const { connectUserStream, WebSocketClient } = load();
+    const { notificationFlightWaiterCount } = require('../notifications');
+    const store = buildStore('ws://example.test', {
+      home: { items: ['80'], pendingItems: [], isLoading: false, hasMore: true, online: false },
+    });
+    const stop = store.dispatch(connectUserStream());
+    const client = openSocket(WebSocketClient);
+
+    client.readyState = WebSocketClient.CLOSED;
+    client.onclose();
+    jest.advanceTimersByTime(1);
+    pending.filter(item => item.path === '/api/v1/timelines/home').pop().resolve({ status: 200, data: [], headers: {} });
+    await flush();
+    expect(count('/api/v1/notifications')).toBe(1);
+    expect(store.getState().getIn(['notifications', 'isLoading'])).toBe(true);
+
+    for (let index = 0; index < 100; index += 1) {
+      client.readyState = WebSocketClient.OPEN;
+      client.onopen();
+      // eslint-disable-next-line no-await-in-loop
+      await flush();
+      expect(notificationFlightWaiterCount()).toBe(1);
+      client.readyState = WebSocketClient.CLOSED;
+      client.onclose();
+      expect(notificationFlightWaiterCount()).toBe(0);
+    }
+
+    client.readyState = WebSocketClient.OPEN;
+    client.onopen();
+    await flush();
+    expect(notificationFlightWaiterCount()).toBe(1);
+    expect(count('/api/v1/notifications')).toBe(1);
+
+    pending.filter(item => item.path === '/api/v1/notifications').pop().reject({ response: { status: 429 } });
+    await flush();
+
+    expect(count('/api/v1/notifications')).toBe(1);
+    expect(count('/api/v1/announcements')).toBe(0);
+    expect(notificationFlightWaiterCount()).toBe(0);
+
+    stop();
+    jest.advanceTimersByTime(120000);
+    expect(count('/api/v1/notifications')).toBe(1);
   });
 });

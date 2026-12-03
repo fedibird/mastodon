@@ -116,17 +116,29 @@ export function disableEmojiMuteFeature() {
   };
 }
 
-// An enabled reconnect refreshes the notification list itself. Streaming catch-up
-// must not add a second notifications GET on that path. Default OFF does not.
-export function emojiMuteReconnectOwnsNotificationRefresh() {
-  if (emojiMuteBypassEnabled() || emojiMuteTemporarilyIgnored()) {
-    return false;
+function notificationRefreshStatus(error) {
+  const status = error && error.response && error.response.status;
+
+  if (status === 429) {
+    return 'limited';
   }
 
-  return currentEmojiMuteBoot().availability === 'enabled';
+  if (error && error.superseded) {
+    return 'stale';
+  }
+
+  return 'error';
 }
 
-function applyAuthoritativeEmojiMutePreference(enabled, explicit) {
+function reportOwnedRecovery(recovery, result) {
+  if (!recovery || recovery.reported || recovery.cancelled) {
+    return;
+  }
+
+  recovery.report(result || 'skipped');
+}
+
+function applyAuthoritativeEmojiMutePreference(enabled, explicit, notificationRecovery) {
   return dispatch => {
     if (enabled === true) {
       if (currentEmojiMuteBoot().availability === 'enabled') {
@@ -137,13 +149,13 @@ function applyAuthoritativeEmojiMutePreference(enabled, explicit) {
         // The list that was already in flight can be an older OFF snapshot.
         // A forced GET does not join it, and does not reuse the bootstrap promise.
         cancelInFlightEmojiMuteRefresh();
-        return dispatch(syncEmojiMutes({ verify: true }));
+        return dispatch(syncEmojiMutes({ verify: true, notificationRecovery }));
       }
 
       cancelInFlightEmojiMuteRefresh();
       beginEmojiMuteEnabledFetch();
       dispatch({ type: EMOJI_MUTES_ENABLE });
-      return dispatch(syncEmojiMutes());
+      return dispatch(syncEmojiMutes({ notificationRecovery }));
     }
 
     if (enabled === false) {
@@ -163,7 +175,10 @@ function applyAuthoritativeEmojiMutePreference(enabled, explicit) {
         return Promise.resolve(null);
       }
 
-      return dispatch(revealEmojiMuteEffects(previousSignature));
+      return dispatch(revealEmojiMuteEffects(previousSignature)).then(status => {
+        reportOwnedRecovery(notificationRecovery, status);
+        return null;
+      });
     }
 
     return Promise.resolve(null);
@@ -189,6 +204,10 @@ export function applyRemoteEmojiMutePreference(options = {}) {
     };
 
     return loadEmojiMutePreference().then(data => {
+      if (options.notificationRecovery && options.notificationRecovery.cancelled) {
+        return null;
+      }
+
       if (!emojiMutePreferenceReadCurrent(generation)) {
         return null;
       }
@@ -202,8 +221,14 @@ export function applyRemoteEmojiMutePreference(options = {}) {
       }
 
       notePreferenceRevision(data.preference_revision);
-      return dispatch(applyAuthoritativeEmojiMutePreference(data.enabled, data.explicit === true));
-    }).catch(error => failConfirmation(error));
+      return dispatch(applyAuthoritativeEmojiMutePreference(data.enabled, data.explicit === true, options.notificationRecovery));
+    }).catch(error => {
+      if (options.notificationRecovery && !options.notificationRecovery.cancelled && emojiMutePreferenceReadCurrent(generation)) {
+        reportOwnedRecovery(options.notificationRecovery, notificationRefreshStatus(error));
+      }
+
+      return failConfirmation(error);
+    });
   };
 }
 
@@ -609,8 +634,10 @@ export function refreshEmojiMuteSurfaces(options = {}) {
     // this refresh starts. Such an unread_count response can still be stale.
     const acknowledgedReadId = getState().getIn(['markers', 'notifications'], null);
     const readNotAcknowledged = acknowledgedReadId !== null && compareId(readIdAtRequest, String(acknowledgedReadId)) > 0;
+    let notificationStatus = 'skipped';
     const notificationTask = options.skipNotifications ? Promise.resolve(null) : api(getState).get('/api/v1/notifications', { params }).then(response => {
       if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch() || !Array.isArray(response.data)) {
+        notificationStatus = 'stale';
         return null;
       }
 
@@ -644,11 +671,22 @@ export function refreshEmojiMuteSurfaces(options = {}) {
       return api(getState).get('/api/v1/notifications/unread_count', { params }).then(unreadResponse => {
         const count = unreadResponse && unreadResponse.data ? unreadResponse.data.count : undefined;
 
-        return deliver(typeof count === 'number' ? count : undefined);
-      }).catch(() => deliver(undefined));
-    }, () => null);
+        const delivered = deliver(typeof count === 'number' ? count : undefined);
 
-    return Promise.all([statusTask, notificationTask]).then(() => null);
+        notificationStatus = delivered ? 'success' : 'stale';
+        return delivered;
+      }).catch(() => {
+        const delivered = deliver(undefined);
+
+        notificationStatus = delivered ? 'success' : 'stale';
+        return delivered;
+      });
+    }, (error) => {
+      notificationStatus = notificationRefreshStatus(error);
+      return null;
+    });
+
+    return Promise.all([statusTask, notificationTask]).then(() => notificationStatus);
   };
 }
 
@@ -772,6 +810,16 @@ export function syncEmojiMutes(options = {}) {
   return (dispatch, getState) => {
     // Explicit recovery mode is scoped to this tab and account. Do not fetch
     // rules, or let a later streaming revision put the UI back into stale.
+    const reportRecovery = (result) => {
+      const recovery = options.notificationRecovery;
+
+      if (!recovery || recovery.reported || recovery.cancelled) {
+        return;
+      }
+
+      recovery.report(result);
+    };
+
     if (emojiMuteBypassEnabled()) {
       dispatch({
         type: EMOJI_MUTES_APPLY,
@@ -779,6 +827,7 @@ export function syncEmojiMutes(options = {}) {
         revision: '0',
         recovered: true,
       });
+      reportRecovery('skipped');
       return Promise.resolve([]);
     }
 
@@ -788,7 +837,13 @@ export function syncEmojiMutes(options = {}) {
       dispatch({ type: EMOJI_MUTES_CONFIRM });
       const generation = beginEmojiMutePreferenceRead();
 
-      return dispatch(applyRemoteEmojiMutePreference({ generation })).catch(error => {
+      return dispatch(applyRemoteEmojiMutePreference({
+        generation,
+        notificationRecovery: options.notificationRecovery,
+      })).then(value => {
+        reportRecovery('skipped');
+        return value;
+      }).catch(error => {
         if (!emojiMutePreferenceReadCurrent(generation) || !emojiMutePreferenceConfirmationCurrent(confirmation)) {
           return null;
         }
@@ -798,17 +853,20 @@ export function syncEmojiMutes(options = {}) {
           type: EMOJI_MUTES_FAIL,
           failure: classifyEmojiMuteFetchError(error),
         });
+        reportRecovery(notificationRefreshStatus(error));
         return null;
       });
     }
 
     if (currentEmojiMuteBoot().availability === 'disabled') {
       dispatch({ type: EMOJI_MUTES_DISABLE });
+      reportRecovery('skipped');
       return Promise.resolve([]);
     }
 
     if (emojiMuteTemporarilyIgnored()) {
       dispatch({ type: EMOJI_MUTES_IGNORE });
+      reportRecovery('skipped');
       return Promise.resolve([]);
     }
 
@@ -817,10 +875,12 @@ export function syncEmojiMutes(options = {}) {
     // notifications before the columns exist. A preference change that
     // already invalidated the request must start its own GET.
     if (initialDocumentStillCurrent() && plainInitialFollowUp(options)) {
+      reportRecovery('skipped');
       return initialDocumentSync;
     }
 
     const generation = ++documentSyncGeneration;
+    let refreshStatus = null;
     emojiMuteCurrentSyncPending = true;
     let syncReleased = false;
     const releaseSync = () => {
@@ -863,7 +923,10 @@ export function syncEmojiMutes(options = {}) {
           })(dispatch, getState).then(() => mutes);
         }
 
-        return dispatch(revealEmojiMuteEffects(previousSignature)).then(() => mutes);
+        return dispatch(revealEmojiMuteEffects(previousSignature)).then(() => {
+          refreshStatus = 'skipped';
+          return mutes;
+        });
       }
 
       // Ignore or a completed OFF happened while this GET was in flight.
@@ -919,14 +982,20 @@ export function syncEmojiMutes(options = {}) {
         return refreshEmojiMuteSurfaces({
           restoreWithheld: true,
           skipNotifications: true,
-        })(dispatch, getState).then(() => mutes);
+        })(dispatch, getState).then(status => {
+          refreshStatus = status;
+          return mutes;
+        });
       }
 
       return refreshEmojiMuteSurfaces({
         restoreStatuses: hideShrunk && !sameDocument,
         refetchLegacy: hideGrew && !sameDocument,
         restoreWithheld: true,
-      })(dispatch, getState);
+      })(dispatch, getState).then(status => {
+        refreshStatus = status;
+        return mutes;
+      });
     }).catch(error => {
       if (generation !== documentSyncGeneration) {
         // The component that started this request has its own counter. Mark
@@ -957,6 +1026,7 @@ export function syncEmojiMutes(options = {}) {
         dispatch({ type: EMOJI_MUTES_FAIL, failure: blocked || failure });
       }
 
+      reportRecovery(notificationRefreshStatus(error));
       throw error;
     });
     const settled = syncPromise.finally(() => {
@@ -969,6 +1039,8 @@ export function syncEmojiMutes(options = {}) {
       if (stillNewest) {
         dispatch({ type: EMOJI_MUTES_SYNC_SETTLED });
       }
+
+      reportRecovery(refreshStatus || 'skipped');
     });
 
     if (options.bootstrap === true && !options.changed && options.verify !== true && !options.reconnect) {
