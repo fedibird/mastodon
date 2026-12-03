@@ -116,6 +116,16 @@ export function disableEmojiMuteFeature() {
   };
 }
 
+// An enabled reconnect refreshes the notification list itself. Streaming catch-up
+// must not add a second notifications GET on that path. Default OFF does not.
+export function emojiMuteReconnectOwnsNotificationRefresh() {
+  if (emojiMuteBypassEnabled() || emojiMuteTemporarilyIgnored()) {
+    return false;
+  }
+
+  return currentEmojiMuteBoot().availability === 'enabled';
+}
+
 function applyAuthoritativeEmojiMutePreference(enabled, explicit) {
   return dispatch => {
     if (enabled === true) {

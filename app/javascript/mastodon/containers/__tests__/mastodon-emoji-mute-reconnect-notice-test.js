@@ -277,12 +277,22 @@ describe('emoji mute failure notice during streaming resync', () => {
     expect(projectedEmoji()).toContain('aria-label="◻"');
     expect(projectedEmoji()).toContain('href="https://example.test/keep"');
 
+    const settledGets = gets.length;
+
+    act(() => {
+      userStream().onConnect();
+    });
+
+    expect(gets).toHaveLength(settledGets);
+    expect(notice(view).getAttribute('data-rechecking')).not.toBe('true');
+
     let followed;
     act(() => {
+      userStream().onDisconnect();
       followed = userStream().onConnect();
     });
 
-    expect(gets).toHaveLength(2);
+    expect(gets).toHaveLength(settledGets + 1);
     expect(notice(view)).not.toBeNull();
     expect(notice(view).textContent).toContain('Couldn\'t load emoji mutes');
     expect(notice(view).getAttribute('data-rechecking')).toBe('true');
@@ -341,6 +351,13 @@ describe('emoji mute failure notice during streaming resync', () => {
     });
 
     expect(notice(view)).toBeNull();
+    const afterRecovery = gets.length;
+
+    act(() => {
+      userStream().onConnect();
+    });
+
+    expect(gets).toHaveLength(afterRecovery);
     expect(mockHarness.getState().getIn(['emojiMutes', 'phase'])).toBe('ready');
     expect(mockHarness.getState().getIn(['emojiMutes', 'failure'])).toBeNull();
     expect(mockHarness.getState().getIn(['emojiMutes', 'appliedRevision'])).toBe('4');

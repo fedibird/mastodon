@@ -183,6 +183,23 @@ export function notificationExcludeTypes(state) {
 }
 
 const noOp = () => {};
+const notificationIdleWaiters = [];
+
+const notifyNotificationsIdle = () => {
+  const waiters = notificationIdleWaiters.splice(0, notificationIdleWaiters.length);
+
+  waiters.forEach(waiter => waiter());
+};
+
+// The in-flight notifications GET is the join. One later diff runs after it settles.
+export const whenNotificationsIdle = (getState, waiter) => {
+  if (!getState().getIn(['notifications', 'isLoading'])) {
+    waiter();
+    return;
+  }
+
+  notificationIdleWaiters.push(waiter);
+};
 
 export function expandNotifications({ maxId } = {}, done = noOp) {
   return (dispatch, getState) => {
@@ -231,6 +248,7 @@ export function expandNotifications({ maxId } = {}, done = noOp) {
       dispatch(expandNotificationsFail(error, isLoadingMore));
     }).finally(() => {
       done(failure);
+      notifyNotificationsIdle();
     });
   };
 };

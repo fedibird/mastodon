@@ -12,10 +12,10 @@ import {
   clearDeferredExternalReconnect,
 } from './timelines';
 import { getHomeVisibilities } from 'mastodon/selectors';
-import { updateNotifications, expandNotifications } from './notifications';
+import { updateNotifications, expandNotifications, whenNotificationsIdle } from './notifications';
 import { updateConversations } from './conversations';
 import { updateEmojiReaction } from './interactions';
-import { applyRemoteEmojiMutePreference, syncEmojiMutes } from './emoji_mutes';
+import { applyRemoteEmojiMutePreference, emojiMuteReconnectOwnsNotificationRefresh, syncEmojiMutes } from './emoji_mutes';
 import {
   fetchAnnouncements,
   updateAnnouncements,
@@ -163,6 +163,7 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
       generation: 0,
       timer: null,
       activeGeneration: null,
+      catchUpSerial: 0,
     };
 
     trackTimeline(timelineId, member);
@@ -227,21 +228,73 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
       }
     };
 
-    return {
+    // The old fallback series stays stopped. This is the new connected generation's
+    // one notifications read and one announcements read.
+    const recoverUserReconnectGaps = () => {
+      const serial = ++member.catchUpSerial;
+      const current = () => member.state === 'connected' && member.catchUpSerial === serial;
+
+      const announcements = () => {
+        if (!current()) {
+          return;
+        }
+
+        dispatch(fetchAnnouncements((error) => {
+          if (!current() || fallbackRateLimited(error)) {
+            return;
+          }
+        }));
+      };
+
+      if (emojiMuteReconnectOwnsNotificationRefresh()) {
+        announcements();
+        return;
+      }
+
+      const notificationState = getState().get('notifications');
+
+      if (!notificationState || typeof notificationState.get !== 'function') {
+        announcements();
+        return;
+      }
+
+      const notifications = () => {
+        if (!current()) {
+          return;
+        }
+
+        dispatch(expandNotifications({}, (error) => {
+          if (!current() || fallbackRateLimited(error)) {
+            return;
+          }
+
+          announcements();
+        }));
+      };
+
+      if (notificationState.get('isLoading')) {
+        whenNotificationsIdle(getState, () => {
+          if (!current()) {
+            return;
+          }
+
+          notifications();
+        });
+        return;
+      }
+
+      notifications();
+    };
+
+    const handlers = {
       onConnect() {
         if (member.state === 'disposed') {
           return;
         }
 
-        // A repeated open is not a reconnect. Emoji-mute sync still joins an
-        // in-flight read; capability, reconcile, and catch-up do not restart.
+        // A repeated open while already connected is not a connection boundary.
         if (member.state === 'connected') {
           clearTimer();
-
-          if (channelName === 'user') {
-            dispatch(syncEmojiMutes({ verify: false, reconnect: false })).catch(() => {});
-          }
-
           return;
         }
 
@@ -281,6 +334,7 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
         if (reconnecting) {
           if (channelName === 'user') {
             dispatch(expandHomeTimeline({ visibilities: getHomeVisibilities(getState()), externalReconnect: true }));
+            recoverUserReconnectGaps(dispatch, getState);
           }
 
           if (channelName === 'list' && params.list) {
@@ -296,6 +350,7 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
 
         member.state = 'disconnected';
         member.generation += 1;
+        member.catchUpSerial += 1;
 
         if (!timelineHasConnectedMember(timelineId, member)) {
           clearDeferredExternalReconnect(timelineId);
@@ -316,6 +371,7 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
 
         member.state = 'disposed';
         member.generation += 1;
+        member.catchUpSerial += 1;
         clearTimer();
         untrackTimeline(timelineId, member);
 
@@ -395,6 +451,10 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
         }
       },
     };
+
+    member.release = () => handlers.onDispose();
+
+    return handlers;
   });
 
 /**
@@ -443,8 +503,19 @@ const refreshListTimeline = (listId) => (dispatch, getState, done) => {
 /**
  * @return {function(): void}
  */
-export const resetStreamingTimelineMembersForTests = () => {
-  timelineMembers.clear();
+// Disposes every live timeline subscription, including its fallback timer.
+export const disposeStreamingTimelineMembersForTests = () => {
+  const live = [];
+
+  timelineMembers.forEach(members => {
+    members.forEach(member => live.push(member));
+  });
+
+  live.forEach(member => {
+    if (member.state !== 'disposed' && typeof member.release === 'function') {
+      member.release();
+    }
+  });
 };
 
 export const connectUserStream = () =>

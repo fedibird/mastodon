@@ -69,6 +69,7 @@ jest.mock('../../filter_reconciliation/scheduler', () => ({
 
 jest.mock('../emoji_mutes', () => ({
   applyRemoteEmojiMutePreference: () => () => Promise.resolve(),
+  emojiMuteReconnectOwnsNotificationRefresh: () => false,
   syncEmojiMutes: () => () => Promise.resolve(),
 }));
 
@@ -269,7 +270,7 @@ describe('streaming fallback lifecycle', () => {
     stop();
   });
 
-  it('drops the timer when the socket returns before it fires', () => {
+  it('drops the old timer when the socket returns before it fires and catch-up is finite', async () => {
     const { connectUserStream, WebSocketClient, dispatch, actions } = harness();
     const boosts = require('../external_boosts');
     const stop = dispatch(connectUserStream());
@@ -278,11 +279,18 @@ describe('streaming fallback lifecycle', () => {
     client.onclose();
     client.readyState = WebSocketClient.OPEN;
     client.onopen();
+
+    expect(count(HOME)).toBe(1);
+    expect(count(NOTIFICATIONS)).toBe(1);
+    expect(count(ANNOUNCEMENTS)).toBe(0);
+    await resolveAt(1);
+    expect(count(ANNOUNCEMENTS)).toBe(1);
+    await resolveAt(2);
     jest.advanceTimersByTime(120000);
 
     expect(count(HOME)).toBe(1);
-    expect(count(NOTIFICATIONS)).toBe(0);
-    expect(count(ANNOUNCEMENTS)).toBe(0);
+    expect(count(NOTIFICATIONS)).toBe(1);
+    expect(count(ANNOUNCEMENTS)).toBe(1);
     expect(boosts.reconcileHeldExternalBoosts).toHaveBeenCalledTimes(1);
     expect(actions.filter(action => action.type === 'TIMELINE_EXPAND_REQUEST')).toHaveLength(1);
     stop();
@@ -299,13 +307,18 @@ describe('streaming fallback lifecycle', () => {
     client.readyState = WebSocketClient.OPEN;
     client.onopen();
     expect(count(HOME)).toBe(2);
+    expect(count(NOTIFICATIONS)).toBe(1);
 
     await resolveAt(0);
-    await resolveAt(1);
+    expect(count(NOTIFICATIONS)).toBe(1);
+    expect(count(ANNOUNCEMENTS)).toBe(0);
+    await resolveAt(2);
+    expect(count(ANNOUNCEMENTS)).toBe(1);
+    await resolveAt(3);
     jest.advanceTimersByTime(120000);
 
-    expect(count(NOTIFICATIONS)).toBe(0);
-    expect(count(ANNOUNCEMENTS)).toBe(0);
+    expect(count(NOTIFICATIONS)).toBe(1);
+    expect(count(ANNOUNCEMENTS)).toBe(1);
     expect(count(HOME)).toBe(2);
     stop();
   });
@@ -321,24 +334,26 @@ describe('streaming fallback lifecycle', () => {
     client.onopen();
     client.onclose();
     expect(count(HOME)).toBe(2);
+    expect(count(NOTIFICATIONS)).toBe(1);
 
     await resolveAt(0);
-    expect(count(NOTIFICATIONS)).toBe(0);
+    expect(count(NOTIFICATIONS)).toBe(1);
+    await resolveAt(2);
+    expect(count(ANNOUNCEMENTS)).toBe(0);
     jest.advanceTimersByTime(1);
     expect(count(HOME)).toBe(3);
-    expect(count(NOTIFICATIONS)).toBe(0);
-    expect(count(ANNOUNCEMENTS)).toBe(0);
-
-    await resolveAt(2);
     expect(count(NOTIFICATIONS)).toBe(1);
-    expect(count(ANNOUNCEMENTS)).toBe(0);
+
     await resolveAt(3);
+    expect(count(NOTIFICATIONS)).toBe(2);
+    expect(count(ANNOUNCEMENTS)).toBe(0);
     await resolveAt(4);
+    await resolveAt(5);
     jest.advanceTimersByTime(19999);
     expect(count(HOME)).toBe(3);
     jest.advanceTimersByTime(1);
     expect(count(HOME)).toBe(4);
-    expect(count(NOTIFICATIONS)).toBe(1);
+    expect(count(NOTIFICATIONS)).toBe(2);
     stop();
   });
 

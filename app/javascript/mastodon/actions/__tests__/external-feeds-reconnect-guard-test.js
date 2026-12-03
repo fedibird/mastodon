@@ -10,7 +10,7 @@ jest.mock('../../api', () => ({
 import { Map as ImmutableMap, fromJS } from 'immutable';
 
 import api from '../../api';
-import { connectTimelineStream } from '../streaming';
+import { connectTimelineStream, disposeStreamingTimelineMembersForTests } from '../streaming';
 import {
   closeExternalFeedView,
   discardExternalFeedSessionForTests,
@@ -111,6 +111,7 @@ describe('external feed reconnect guard', () => {
   });
 
   beforeEach(() => {
+    disposeStreamingTimelineMembersForTests();
     calls = [];
     api.mockImplementation(() => ({
       get: (path, config) => {
