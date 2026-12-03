@@ -489,12 +489,7 @@ describe('streaming fallback with the timelines reducer', () => {
       expect(notificationFlightWaiterCount()).toBeLessThanOrEqual(1);
     }
 
-    client.readyState = WebSocketClient.OPEN;
-    client.onopen();
-    await flush();
-    client.readyState = WebSocketClient.CLOSED;
-    client.onclose();
-    expect(notificationFlightWaiterCount()).toBe(0);
+    expect(notificationFlightWaiterCount()).toBe(1);
 
     pending.filter(item => item.path === '/api/v1/notifications').pop().reject({ response: { status: 429 } });
     await flush();

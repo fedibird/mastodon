@@ -552,7 +552,23 @@ describe('reconnect notification recovery with emoji mute', () => {
 
   it('stops after an unread 429 and keeps the delivered notification list', async () => {
     routes[EMOJI_MUTES] = { data: emojiDocument };
-    routes[NOTIFICATIONS] = { data: [] };
+    routes[NOTIFICATIONS] = {
+      data: [{
+        id: '9',
+        type: 'mention',
+        created_at: '2026-01-01T00:00:00.000Z',
+        account: {
+          id: '2',
+          acct: 'user',
+          username: 'user',
+          display_name: 'User',
+          emojis: [],
+          note: '',
+          followed_message: '',
+          url: 'https://example.test/@user',
+        },
+      }],
+    };
     routes[UNREAD] = { error: { response: { status: 429 } } };
     routes[ANNOUNCEMENTS] = { data: [] };
     routes[HOME] = { data: [] };
@@ -566,6 +582,8 @@ describe('reconnect notification recovery with emoji mute', () => {
     expect(calls(NOTIFICATIONS)).toBe(1);
     expect(calls(UNREAD)).toBe(1);
     expect(calls(ANNOUNCEMENTS)).toBe(0);
+    expect(mockGet.mock.calls.some(call => String(call[0]).indexOf('/api/v1/accounts/relationships') === 0)).toBe(false);
+    expect(loaded.store.getState().getIn(['notifications', 'items']).some(item => item.get('id') === '9')).toBe(true);
     expect(loaded.store.getState().getIn(['notifications', 'isLoading'])).toBe(false);
     loaded.stop();
   });

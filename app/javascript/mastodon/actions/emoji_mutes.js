@@ -638,7 +638,7 @@ export function refreshEmojiMuteSurfaces(options = {}) {
     let notificationStatus = 'skipped';
     const recovery = options.notificationRecovery;
     const recoveryCancelled = () => recovery && recovery.cancelled;
-    const deliverNotifications = (notifications, unread) => {
+    const deliverNotifications = (notifications, unread, deliverOptions = {}) => {
       if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch()) {
         return null;
       }
@@ -654,7 +654,11 @@ export function refreshEmojiMuteSurfaces(options = {}) {
         rules: currentEmojiMutes(),
         unread: readNotAcknowledged || readAdvanced || unreadReduced ? undefined : unread,
       });
-      rememberRelationships(dispatch, getState, notifications);
+
+      if (!deliverOptions.skipRelationships) {
+        rememberRelationships(dispatch, getState, notifications);
+      }
+
       rememberMarkers(dispatch, getState);
       return notifications;
     };
@@ -682,7 +686,7 @@ export function refreshEmojiMuteSurfaces(options = {}) {
         dispatch(importFetchedStatuses(notifications.map(item => item && item.status).filter(Boolean)));
 
         if (recoveryCancelled()) {
-          const delivered = deliverNotifications(notifications, undefined);
+          const delivered = deliverNotifications(notifications, undefined, { skipRelationships: true });
 
           notificationStatus = 'stale';
           return delivered;
@@ -695,15 +699,18 @@ export function refreshEmojiMuteSurfaces(options = {}) {
           notificationStatus = delivered ? 'success' : 'stale';
           return delivered;
         }).catch(error => {
-          const delivered = deliverNotifications(notifications, undefined);
           const limited = recovery && notificationRefreshStatus(error) === 'limited';
 
           if (limited) {
+            const delivered = deliverNotifications(notifications, undefined, { skipRelationships: true });
+
             notificationStatus = 'limited';
-          } else {
-            notificationStatus = delivered ? 'success' : 'stale';
+            return delivered;
           }
 
+          const delivered = deliverNotifications(notifications, undefined);
+
+          notificationStatus = delivered ? 'success' : 'stale';
           return delivered;
         });
       }, (error) => {
