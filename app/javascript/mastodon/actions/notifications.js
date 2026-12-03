@@ -214,6 +214,8 @@ export function expandNotifications({ maxId } = {}, done = noOp) {
 
     dispatch(expandNotificationsRequest(isLoadingMore));
 
+    let failure = null;
+
     api(getState).get('/api/v1/notifications', { params }).then(response => {
       const next = getLinks(response).refs.find(link => link.rel === 'next');
 
@@ -225,9 +227,10 @@ export function expandNotifications({ maxId } = {}, done = noOp) {
       fetchRelatedRelationships(dispatch, response.data);
       dispatch(submitMarkers());
     }).catch(error => {
+      failure = error || true;
       dispatch(expandNotificationsFail(error, isLoadingMore));
     }).finally(() => {
-      done();
+      done(failure);
     });
   };
 };

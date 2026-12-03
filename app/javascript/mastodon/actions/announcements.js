@@ -28,12 +28,15 @@ const noOp = () => {};
 export const fetchAnnouncements = (done = noOp) => (dispatch, getState) => {
   dispatch(fetchAnnouncementsRequest());
 
+  let failure = null;
+
   api(getState).get('/api/v1/announcements').then(response => {
     dispatch(fetchAnnouncementsSuccess(response.data.map(x => normalizeAnnouncement(x))));
   }).catch(error => {
+    failure = error || true;
     dispatch(fetchAnnouncementsFail(error));
   }).finally(() => {
-    done();
+    done(failure);
   });
 };
 

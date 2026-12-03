@@ -254,7 +254,7 @@ describe('preferences_changed delivery', () => {
     expect(client.closed).toBe(false);
     expect(client.sent).toContainEqual({ type: 'unsubscribe', stream: 'user:preferences' });
     expect(client.sent).not.toContainEqual({ type: 'unsubscribe', stream: 'user' });
-    expect(preferenceConnections).toEqual(['connect', 'disconnect']);
+    expect(preferenceConnections).toEqual(['connect']);
     expect(userConnections).toEqual(['connect']);
 
     client.onmessage({

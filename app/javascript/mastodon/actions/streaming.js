@@ -46,39 +46,174 @@ const { messages } = getLocale();
 const randomUpTo = max =>
   Math.floor(Math.random() * Math.floor(max));
 
+// One entry per live connectTimelineStream subscription. A column closing
+// must not flip the shared timeline offline while another column is up.
+const timelineMembers = new Map();
+
+/**
+ * @param {string} timelineId
+ * @param {{ state: string }} member
+ */
+const trackTimeline = (timelineId, member) => {
+  let members = timelineMembers.get(timelineId);
+
+  if (!members) {
+    members = new Set();
+    timelineMembers.set(timelineId, members);
+  }
+
+  members.add(member);
+};
+
+/**
+ * @param {string} timelineId
+ * @param {{ state: string }} member
+ */
+const untrackTimeline = (timelineId, member) => {
+  const members = timelineMembers.get(timelineId);
+
+  if (!members) {
+    return;
+  }
+
+  members.delete(member);
+
+  if (members.size === 0) {
+    timelineMembers.delete(timelineId);
+  }
+};
+
+/**
+ * @param {string} timelineId
+ * @param {{ state: string }} except
+ * @return {boolean}
+ */
+const timelineHasConnectedMember = (timelineId, except) => {
+  const members = timelineMembers.get(timelineId);
+
+  if (!members) {
+    return false;
+  }
+
+  let connected = false;
+
+  members.forEach(member => {
+    if (member !== except && member.state === 'connected') {
+      connected = true;
+    }
+  });
+
+  return connected;
+};
+
+/**
+ * @param {function(): void} done
+ * @return {boolean}
+ */
+const fallbackIsCurrent = done => typeof done.current !== 'function' || done.current();
+
+/**
+ * @param {function(): void} done
+ * @param {unknown} [error]
+ */
+const finishFallbackChain = (done, error) => {
+  if (typeof done === 'function') {
+    done(error);
+  }
+};
+
 /**
  * @param {string} timelineId
  * @param {string} channelName
  * @param {Object.<string, string>} params
  * @param {Object} options
- * @param {function(Function, Function): void} [options.fallback]
+ * @param {function(Function, Function, Function): void} [options.fallback]
  * @param {function(object): boolean} [options.accept]
  * @return {function(): void}
  */
 export const connectTimelineStream = (timelineId, channelName, params = {}, options = {}) =>
   connectStream(channelName, params, (dispatch, getState) => {
     const locale = getState().getIn(['meta', 'locale']);
+    const member = {
+      state: 'new',
+      generation: 0,
+      timer: null,
+      activeGeneration: null,
+    };
 
-    let pollingId;
-    let sawDisconnect = false;
+    trackTimeline(timelineId, member);
 
-    /**
-     * @param {function(Function, Function, Function): void} fallback
-     */
-    const useFallback = fallback => {
-      fallback(dispatch, getState, () => {
-        pollingId = setTimeout(() => useFallback(fallback), 20000 + randomUpTo(20000));
-      });
+    const isCurrentDisconnect = generation => member.state === 'disconnected' && member.generation === generation;
+
+    const clearTimer = () => {
+      if (member.timer !== null) {
+        clearTimeout(member.timer);
+        member.timer = null;
+      }
+    };
+
+    const scheduleFallback = (generation, delay) => {
+      if (!isCurrentDisconnect(generation) || member.timer !== null) {
+        return;
+      }
+
+      member.timer = setTimeout(() => {
+        member.timer = null;
+
+        if (!isCurrentDisconnect(generation)) {
+          return;
+        }
+
+        runFallback(generation);
+      }, delay);
+    };
+
+    const runFallback = generation => {
+      if (!isCurrentDisconnect(generation) || typeof options.fallback !== 'function' || member.activeGeneration === generation) {
+        return;
+      }
+
+      member.activeGeneration = generation;
+
+      let settled = false;
+      const done = () => {
+        if (settled) {
+          return;
+        }
+
+        settled = true;
+
+        if (member.activeGeneration === generation) {
+          member.activeGeneration = null;
+        }
+
+        if (!isCurrentDisconnect(generation)) {
+          return;
+        }
+
+        scheduleFallback(generation, 20000 + randomUpTo(20000));
+      };
+
+      done.current = () => isCurrentDisconnect(generation);
+
+      try {
+        options.fallback(dispatch, getState, done);
+      } catch (error) {
+        done();
+      }
     };
 
     return {
       onConnect() {
-        dispatch(connectTimeline(timelineId));
-        const reconnecting = sawDisconnect;
-
-        if (sawDisconnect) {
-          sawDisconnect = false;
+        if (member.state === 'disposed') {
+          return;
         }
+
+        const reconnecting = member.state === 'disconnected';
+
+        member.state = 'connected';
+        clearTimer();
+        dispatch(connectTimeline(timelineId));
 
         if (channelName === 'user') {
           dispatch(syncEmojiMutes({ verify: reconnecting, reconnect: reconnecting })).catch(() => {});
@@ -116,23 +251,44 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
             dispatch(expandListTimeline(params.list, { externalReconnect: true }));
           }
         }
-
-        if (pollingId) {
-          clearTimeout(pollingId);
-          pollingId = null;
-        }
       },
 
       onDisconnect() {
-        sawDisconnect = true;
+        if (member.state === 'disposed' || member.state === 'disconnected') {
+          return;
+        }
+
+        member.state = 'disconnected';
+        member.generation += 1;
         dispatch(disconnectTimeline(timelineId));
 
-        if (options.fallback) {
-          pollingId = setTimeout(() => useFallback(options.fallback), randomUpTo(40000));
+        if (typeof options.fallback === 'function') {
+          scheduleFallback(member.generation, randomUpTo(40000));
+        }
+      },
+
+      onDispose() {
+        if (member.state === 'disposed') {
+          return;
+        }
+
+        const wasConnected = member.state === 'connected';
+
+        member.state = 'disposed';
+        member.generation += 1;
+        clearTimer();
+        untrackTimeline(timelineId, member);
+
+        if (wasConnected && !timelineHasConnectedMember(timelineId, member)) {
+          dispatch(disconnectTimeline(timelineId));
         }
       },
 
       onReceive (data) {
+        if (member.state === 'disposed') {
+          return;
+        }
+
         switch(data.event) {
         case 'filters_changed':
           if (channelName === 'user') dispatch(scheduleFiltersRefresh());
@@ -202,22 +358,38 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
  * @param {function(): void} done
  */
 const refreshHomeTimelineAndNotification = (dispatch, getState, done) => {
+  if (!fallbackIsCurrent(done)) {
+    finishFallbackChain(done);
+    return;
+  }
+
   const visibilities = getHomeVisibilities(getState());
 
   // since_id cannot see an external id that landed behind the loaded top.
   // The loaded-range reconcile pages that interior with max_id.
   dispatch(resumeExternalFeedViews({ keys: ['home'], targets: [{ type: 'home' }] }));
-  dispatch(expandHomeTimeline({ visibilities }, () =>
-    dispatch(expandNotifications({}, () =>
-      dispatch(fetchAnnouncements(done))))));
+  dispatch(expandHomeTimeline({ visibilities }, (error) => {
+    if (error || !fallbackIsCurrent(done)) {
+      finishFallbackChain(done, error);
+      return;
+    }
+
+    dispatch(expandNotifications({}, (notifyError) => {
+      if (notifyError || !fallbackIsCurrent(done)) {
+        finishFallbackChain(done, notifyError);
+        return;
+      }
+
+      dispatch(fetchAnnouncements((announceError) => {
+        finishFallbackChain(done, announceError);
+      }));
+    }));
+  }));
 };
 
 const refreshListTimeline = (listId) => (dispatch, getState, done) => {
-  if (typeof getState !== 'function') {
-    if (typeof done === 'function') {
-      done();
-    }
-
+  if (typeof getState !== 'function' || !fallbackIsCurrent(done)) {
+    finishFallbackChain(done);
     return;
   }
 
@@ -225,7 +397,9 @@ const refreshListTimeline = (listId) => (dispatch, getState, done) => {
     keys: [`list:${listId}`],
     targets: [{ type: 'list', id: String(listId) }],
   }));
-  dispatch(expandListTimeline(listId, {}, done));
+  dispatch(expandListTimeline(listId, {}, (error) => {
+    finishFallbackChain(done, error);
+  }));
 };
 
 /**

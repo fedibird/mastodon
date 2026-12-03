@@ -405,8 +405,11 @@ export function expandTimeline(timelineId, path, params = {}, done = noOp, optio
 
     dispatch(expandTimelineRequest(timelineId, isLoadingMore));
 
+    let failure = null;
+
     api(getState).get(path, { params }).then(response => {
       if (isStaleSplitTimeline(getState(), timelineId)) {
+        failure = true;
         return;
       }
 
@@ -446,13 +449,15 @@ export function expandTimeline(timelineId, path, params = {}, done = noOp, optio
         dispatch(submitMarkers());
       }
     }).catch(error => {
+      failure = error || true;
+
       if (isStaleSplitTimeline(getState(), timelineId)) {
         return;
       }
 
       dispatch(expandTimelineFail(timelineId, error, isLoadingMore));
     }).finally(() => {
-      done();
+      done(failure);
       finishExternalReconnect(dispatch, getState, timelineId);
     });
   };
