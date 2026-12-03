@@ -139,8 +139,9 @@ const releaseSubscription = subscription => {
 
 const failSharedTransport = () => {
   const notified = {};
+  const current = subscriptions.slice();
 
-  subscriptions.forEach(subscription => {
+  current.forEach(subscription => {
     if (!subscription.attached) {
       return;
     }
@@ -157,7 +158,7 @@ const failSharedTransport = () => {
     delete subscriptionCounters[key];
   });
 
-  subscriptions.forEach(subscription => {
+  current.forEach(subscription => {
     subscription.attached = false;
 
     if (!subscription.disposed) {
@@ -198,14 +199,17 @@ export const subscriptionMatchesStream = (channelName, params, stream) => {
 
 const sharedCallbacks = {
   connected () {
-    subscriptions.forEach(subscription => attachSubscription(subscription));
+    subscriptions.slice().forEach(subscription => attachSubscription(subscription));
   },
 
   received (data) {
     const { stream } = data;
+    const deliveries = subscriptions.filter(subscription => (
+      !subscription.disposed && subscriptionMatchesStream(subscription.channelName, subscription.params, stream)
+    ));
 
-    subscriptions.forEach(subscription => {
-      if (!subscription.disposed && subscriptionMatchesStream(subscription.channelName, subscription.params, stream)) {
+    deliveries.forEach(subscription => {
+      if (!subscription.disposed) {
         subscription.onReceive(data);
       }
     });

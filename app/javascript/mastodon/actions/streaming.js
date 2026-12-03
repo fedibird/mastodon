@@ -9,6 +9,7 @@ import {
   expandListTimeline,
   connectTimeline,
   disconnectTimeline,
+  clearDeferredExternalReconnect,
 } from './timelines';
 import { getHomeVisibilities } from 'mastodon/selectors';
 import { updateNotifications, expandNotifications } from './notifications';
@@ -122,6 +123,29 @@ const finishFallbackChain = (done, error) => {
   }
 };
 
+const fallbackStatus = (error) => {
+  if (!error || typeof error !== 'object') {
+    return null;
+  }
+
+  const status = error.response && error.response.status;
+
+  return typeof status === 'number' ? status : null;
+};
+
+// 429 ends this series. A later poll is the single retry; reset headers stay in P1-D.
+// Other HTTP failures leave the generation free to fetch the next independent endpoint.
+const fallbackRateLimited = error => fallbackStatus(error) === 429;
+
+const continueIndependentFallback = (done, error, next) => {
+  if (!fallbackIsCurrent(done) || fallbackRateLimited(error)) {
+    finishFallbackChain(done, error);
+    return;
+  }
+
+  next();
+};
+
 /**
  * @param {string} timelineId
  * @param {string} channelName
@@ -209,6 +233,18 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
           return;
         }
 
+        // A repeated open is not a reconnect. Emoji-mute sync still joins an
+        // in-flight read; capability, reconcile, and catch-up do not restart.
+        if (member.state === 'connected') {
+          clearTimer();
+
+          if (channelName === 'user') {
+            dispatch(syncEmojiMutes({ verify: false, reconnect: false })).catch(() => {});
+          }
+
+          return;
+        }
+
         const reconnecting = member.state === 'disconnected';
 
         member.state = 'connected';
@@ -260,7 +296,11 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
 
         member.state = 'disconnected';
         member.generation += 1;
-        dispatch(disconnectTimeline(timelineId));
+
+        if (!timelineHasConnectedMember(timelineId, member)) {
+          clearDeferredExternalReconnect(timelineId);
+          dispatch(disconnectTimeline(timelineId));
+        }
 
         if (typeof options.fallback === 'function') {
           scheduleFallback(member.generation, randomUpTo(40000));
@@ -279,8 +319,12 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
         clearTimer();
         untrackTimeline(timelineId, member);
 
-        if (wasConnected && !timelineHasConnectedMember(timelineId, member)) {
-          dispatch(disconnectTimeline(timelineId));
+        if (!timelineHasConnectedMember(timelineId, member)) {
+          clearDeferredExternalReconnect(timelineId);
+
+          if (wasConnected) {
+            dispatch(disconnectTimeline(timelineId));
+          }
         }
       },
 
@@ -369,21 +413,15 @@ const refreshHomeTimelineAndNotification = (dispatch, getState, done) => {
   // The loaded-range reconcile pages that interior with max_id.
   dispatch(resumeExternalFeedViews({ keys: ['home'], targets: [{ type: 'home' }] }));
   dispatch(expandHomeTimeline({ visibilities }, (error) => {
-    if (error || !fallbackIsCurrent(done)) {
-      finishFallbackChain(done, error);
-      return;
-    }
-
-    dispatch(expandNotifications({}, (notifyError) => {
-      if (notifyError || !fallbackIsCurrent(done)) {
-        finishFallbackChain(done, notifyError);
-        return;
-      }
-
-      dispatch(fetchAnnouncements((announceError) => {
-        finishFallbackChain(done, announceError);
+    continueIndependentFallback(done, error, () => {
+      dispatch(expandNotifications({}, (notifyError) => {
+        continueIndependentFallback(done, notifyError, () => {
+          dispatch(fetchAnnouncements((announceError) => {
+            finishFallbackChain(done, announceError);
+          }));
+        });
       }));
-    }));
+    });
   }));
 };
 
@@ -405,6 +443,10 @@ const refreshListTimeline = (listId) => (dispatch, getState, done) => {
 /**
  * @return {function(): void}
  */
+export const resetStreamingTimelineMembersForTests = () => {
+  timelineMembers.clear();
+};
+
 export const connectUserStream = () =>
   connectTimelineStream('home', 'user', {}, { fallback: refreshHomeTimelineAndNotification });
 

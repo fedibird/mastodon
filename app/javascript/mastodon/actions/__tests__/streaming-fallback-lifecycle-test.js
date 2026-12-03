@@ -172,6 +172,8 @@ describe('streaming fallback lifecycle', () => {
 
   const count = (path) => mockGet.mock.calls.filter(call => call[0] === path).length;
 
+  // getState is fixed, so TIMELINE_EXPAND_REQUEST does not set isLoading.
+  // Deferred reconnect catch-up is covered with the real timelines reducer.
   const harness = (baseUrl = 'ws://example.test') => {
     const streaming = load();
     const WebSocketClient = require('@gamestdio/websocket').default;
@@ -357,7 +359,31 @@ describe('streaming fallback lifecycle', () => {
     expect(count(ANNOUNCEMENTS)).toBe(0);
   });
 
-  it('stops the home chain at a failed stage and retries once', async () => {
+  it('keeps notifications and announcements after a home 500, with one later timer', async () => {
+    const { connectUserStream, WebSocketClient, dispatch } = harness();
+    const stop = dispatch(connectUserStream());
+    const client = openSocket(WebSocketClient);
+    const failure = Object.assign(new Error('unavailable'), { response: { status: 500 } });
+
+    client.onclose();
+    jest.advanceTimersByTime(1);
+    await rejectAt(0, failure);
+
+    expect(count(HOME)).toBe(1);
+    expect(count(NOTIFICATIONS)).toBe(1);
+    expect(count(ANNOUNCEMENTS)).toBe(0);
+    await resolveAt(1);
+    expect(count(ANNOUNCEMENTS)).toBe(1);
+    await resolveAt(2);
+    jest.advanceTimersByTime(19999);
+    expect(count(HOME)).toBe(1);
+    jest.advanceTimersByTime(1);
+    expect(count(HOME)).toBe(2);
+    expect(count(NOTIFICATIONS)).toBe(1);
+    stop();
+  });
+
+  it('stops the home chain at a 429 and retries once', async () => {
     const { connectUserStream, WebSocketClient, dispatch } = harness();
     const stop = dispatch(connectUserStream());
     const client = openSocket(WebSocketClient);
@@ -380,9 +406,10 @@ describe('streaming fallback lifecycle', () => {
     stop();
   });
 
-  it('does not fetch announcements after notifications fail or the socket returns', async () => {
+  it('continues to announcements after a notification 500 and stops that stage on 429', async () => {
     const { connectUserStream, WebSocketClient, dispatch } = harness();
-    const failure = new Error('offline');
+    const failure = Object.assign(new Error('unavailable'), { response: { status: 500 } });
+    const limited = Object.assign(new Error('limited'), { response: { status: 429 } });
 
     const failed = dispatch(connectUserStream());
     const failedClient = openSocket(WebSocketClient);
@@ -391,10 +418,29 @@ describe('streaming fallback lifecycle', () => {
     jest.advanceTimersByTime(1);
     await resolveAt(0);
     await rejectAt(1, failure);
+    expect(count(ANNOUNCEMENTS)).toBe(1);
+    await resolveAt(2);
+    jest.advanceTimersByTime(19999);
+    expect(count(HOME)).toBe(1);
+    jest.advanceTimersByTime(1);
+    expect(count(HOME)).toBe(2);
+    failed();
+
+    pending = [];
+    mockGet.mockClear();
+    const limitedStream = dispatch(connectUserStream());
+    const limitedClient = openSocket(WebSocketClient);
+
+    limitedClient.onclose();
+    jest.advanceTimersByTime(1);
+    await resolveAt(0);
+    await rejectAt(1, limited);
     jest.advanceTimersByTime(1);
     expect(count(ANNOUNCEMENTS)).toBe(0);
     expect(count(HOME)).toBe(1);
-    failed();
+    jest.advanceTimersByTime(20000);
+    expect(count(HOME)).toBe(2);
+    limitedStream();
 
     pending = [];
     mockGet.mockClear();
@@ -498,6 +544,41 @@ describe('streaming fallback lifecycle', () => {
     expect(actions.filter(action => action.type === 'RECONCILE_OPEN')).toHaveLength(1);
     expect(feeds.resumeExternalFeedViews).not.toHaveBeenCalled();
     expect(count(HOME)).toBe(0);
+    stop();
+  });
+
+  it('does not repeat capability or reconcile when an event source opens twice', () => {
+    const instances = [];
+
+    function EventSource(url) {
+      this.url = url;
+      this.listeners = {};
+      this.closed = false;
+      instances.push(this);
+    }
+
+    EventSource.prototype.addEventListener = function addEventListener() {};
+    EventSource.prototype.close = function close() {
+      this.closed = true;
+    };
+    global.EventSource = EventSource;
+
+    const { connectUserStream, dispatch, actions } = harness('https://example.test');
+    const stop = dispatch(connectUserStream());
+    const source = instances[0];
+
+    source.onopen();
+    source.onopen();
+    jest.advanceTimersByTime(120000);
+
+    expect(actions.filter(action => action.type === 'CAPABILITY')).toHaveLength(1);
+    expect(actions.filter(action => action.type === 'RECONCILE_OPEN')).toHaveLength(1);
+    expect(actions.filter(action => action.type === 'RECONCILE_BOOSTS')).toHaveLength(0);
+    expect(count(HOME)).toBe(0);
+    source.onerror();
+    source.onopen();
+    expect(actions.filter(action => action.type === 'CAPABILITY')).toHaveLength(2);
+    expect(actions.filter(action => action.type === 'RECONCILE_BOOSTS')).toHaveLength(1);
     stop();
   });
 

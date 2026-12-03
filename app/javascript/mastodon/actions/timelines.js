@@ -352,6 +352,12 @@ const restartExternalReconnect = (dispatch, getState, timelineId) => {
   }
 };
 
+// A closed subscription must not leave a deferred catch-up behind. The
+// streaming owner calls this when nobody is still connected to the timeline.
+export const clearDeferredExternalReconnect = (timelineId) => {
+  deferredExternalReconnects.delete(timelineId);
+};
+
 const finishExternalReconnect = (dispatch, getState, timelineId) => {
   if (!deferredExternalReconnects.has(timelineId)) {
     return;

@@ -57,6 +57,7 @@ jest.mock('mastodon/actions/timelines', () => ({
   expandListTimeline: () => ({ type: 'TEST_TIMELINE' }),
   connectTimeline: () => ({ type: 'TEST_TIMELINE' }),
   disconnectTimeline: () => ({ type: 'TEST_TIMELINE' }),
+  clearDeferredExternalReconnect: () => {},
 }));
 
 jest.mock('mastodon/actions/filters', () => ({

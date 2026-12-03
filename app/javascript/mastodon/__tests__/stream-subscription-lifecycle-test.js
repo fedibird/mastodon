@@ -234,6 +234,58 @@ describe('shared socket subscription lifecycle', () => {
     expect(client.sent.filter(frame => frame.type === 'unsubscribe')).toHaveLength(100);
   });
 
+  it('delivers one frame to the subscriptions that are still live when one disposes during receive', () => {
+    const { connectStream, WebSocketClient, log, dispatch } = open();
+    let stopA;
+    let stopB;
+
+    stopA = dispatch(connectStream('user', {}, () => ({
+      onConnect() {},
+      onDisconnect() {},
+      onReceive() {
+        stopA();
+      },
+    })));
+    stopB = dispatch(connectStream('user', {}, handlersFor(log, 'b')));
+    const client = WebSocketClient.clients[0];
+
+    client.readyState = WebSocketClient.OPEN;
+    client.onopen();
+    client.onmessage({
+      data: JSON.stringify({ stream: ['user'], event: 'update', payload: '{"id":"1"}' }),
+    });
+
+    expect(log.filter(entry => entry === 'b:receive:update')).toEqual(['b:receive:update']);
+    expect(frames(client, 'unsubscribe', 'user')).toHaveLength(0);
+    stopB();
+  });
+
+  it('does not deliver a frame to a subscription removed by an earlier receiver', () => {
+    const { connectStream, WebSocketClient, log, dispatch } = open();
+    let stopB;
+
+    const stopA = dispatch(connectStream('user', {}, () => ({
+      onConnect() {},
+      onDisconnect() {},
+      onReceive() {
+        stopB();
+      },
+    })));
+    stopB = dispatch(connectStream('user', {}, handlersFor(log, 'b')));
+    const client = WebSocketClient.clients[0];
+
+    client.readyState = WebSocketClient.OPEN;
+    client.onopen();
+    client.onmessage({
+      data: JSON.stringify({ stream: ['user'], event: 'update', payload: '{"id":"1"}' }),
+    });
+
+    expect(log.filter(entry => entry === 'b:receive:update')).toHaveLength(0);
+    expect(log).toContain('b:dispose');
+    expect(frames(client, 'unsubscribe', 'user')).toHaveLength(0);
+    stopA();
+  });
+
   it('reuses one socket across 100 short disconnect and reconnect cycles', () => {
     const { connectStream, WebSocketClient, log, dispatch } = open();
     const stop = dispatch(connectStream('user', {}, handlersFor(log, 'user')));
