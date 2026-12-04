@@ -13,7 +13,7 @@ import { fetchRelationshipsSuccess } from './accounts';
 import { normalizeFilterResult } from './importer/normalizer';
 import { me } from '../initial_state';
 import { receiveExternalLinkBoostChanged } from './external_boosts';
-import { noteExternalStatusStream, receiveExternalFeedChanged, reconcileExternalFeedView, resumeExternalFeedViews } from './external_feeds';
+import { noteExternalFeedOutage, noteExternalStatusStream, receiveExternalFeedChanged, reconcileExternalFeedView, resumeExternalFeedViews } from './external_feeds';
 import { isExternalStatus } from '../external_feeds/reconcile';
 import {
   MIX_STREAM_READY,
@@ -650,6 +650,7 @@ export function openMixStream(columnKey, mix) {
               return;
             }
 
+            noteExternalFeedOutage({ keys: [`mix:${columnKey}`] });
             dispatch({
               type: MIX_STREAM_DISCONNECT,
               columnKey,

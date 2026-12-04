@@ -13,7 +13,9 @@ import { plainMix } from '../mix/definition';
 import { sourceKey } from '../mix/source';
 import { normalizePage, previousStatusesForImport, resolveRequest, statusesForSharedImport, visibilityConstraints } from '../mix/adapter';
 import { classifyStreamStatus } from '../mix/stream_adapters';
-import { externalFeedSession } from '../external_feeds/session';
+import { externalFeedSession, nextFeedOwner } from '../external_feeds/session';
+
+export { nextFeedOwner };
 import { applyExternalFeedControl } from '../external_player/session';
 import {
   BATCHES_PER_CYCLE,
@@ -105,12 +107,17 @@ const findMix = (state, mixId) => (
 );
 
 const scheduleRetry = (dispatch, key, token) => {
-  if (retries.has(key)) {
+  if (!externalFeedSession.isOpen(key, token) || retries.has(key)) {
     return;
   }
 
   const timer = setTimeout(() => {
     retries.delete(key);
+
+    if (!externalFeedSession.isOpen(key, token)) {
+      return;
+    }
+
     dispatch(runExternalReconcile(key, token));
   }, 2000);
 
@@ -128,10 +135,11 @@ const clearRetry = (key) => {
 
 export function openExternalFeedView (key, meta) {
   return (dispatch) => {
-    const joining = externalFeedSession.ownerCount(key) > 0;
+    const existing = externalFeedSession.openViews().find(view => view.key === key);
     const token = externalFeedSession.open(key, meta);
+    const joined = !!(existing && existing.token === token);
 
-    if (!joining) {
+    if (!joined) {
       clearRetry(key);
       dispatch(runExternalReconcile(key, token));
     }
@@ -140,15 +148,19 @@ export function openExternalFeedView (key, meta) {
   };
 }
 
-export function closeExternalFeedView (key, token) {
+export function closeExternalFeedView (key, token, owner) {
   return () => {
-    const result = externalFeedSession.close(key, token);
+    const result = externalFeedSession.close(key, token, owner);
 
-    // A token that belongs to a replaced view must not clear the live retry.
+    // A token or lease that does not own the live view must not clear its retry.
     if (result === 'closed') {
       clearRetry(key);
     }
   };
+}
+
+export function noteExternalFeedOutage (spec) {
+  externalFeedSession.noteOutage(spec || {});
 }
 
 export function invalidateExternalFeedView (key) {
@@ -383,8 +395,8 @@ function runExternalReconcile (key, token) {
         return;
       }
 
-      if (outcome.settled && outcome.passEpoch !== undefined) {
-        externalFeedSession.noteSettled(key, token, outcome.passEpoch);
+      if (outcome.settled && outcome.stamp) {
+        externalFeedSession.noteSettled(key, token, outcome.stamp);
       }
 
       if (finished.again) {
@@ -456,6 +468,16 @@ const markIds = (checked, ids) => {
   (ids || []).forEach(id => checked.add(String(id)));
 };
 
+const retainBodyChecked = (progress, keepIds) => {
+  const keep = new Set((keepIds || []).map(id => String(id)));
+
+  progress.bodyChecked.forEach(id => {
+    if (!keep.has(id)) {
+      progress.bodyChecked.delete(id);
+    }
+  });
+};
+
 const mixConstraints = (getState) => ({
   externalFeedsPermitted: permittedNow(getState()),
 });
@@ -515,6 +537,10 @@ async function reconcileTimeline (dispatch, getState, spec) {
       progress.membershipChecked.delete(id);
     }
   });
+
+  const bodyKeep = progress.membershipPlan.filter(id => heldNow.has(id) && getState().getIn(['statuses', id, 'visibility']) === 'external');
+
+  retainBodyChecked(progress, bodyKeep);
 
   const todo = progress.membershipPlan.filter(id => heldNow.has(id) && !progress.membershipChecked.has(id));
   const membership = budgetChunks(todo, MEMBERSHIP_BATCH, BATCHES_PER_CYCLE);
@@ -600,7 +626,11 @@ async function reconcileTimeline (dispatch, getState, spec) {
     retry = true;
   }
 
-  return { retry, settled: !retry, passEpoch: snapshot.passEpoch };
+  return {
+    retry,
+    settled: !retry,
+    stamp: `${snapshot.token}:${snapshot.membershipEpoch}:${snapshot.capabilityEpoch}:${snapshot.passEpoch}`,
+  };
 }
 
 async function refreshBodies (dispatch, getState, client, ids, snapshot, key, progress, allowedIds) {
@@ -618,14 +648,6 @@ async function refreshBodies (dispatch, getState, client, ids, snapshot, key, pr
 
     return getState().getIn(['statuses', id, 'visibility']) === 'external';
   });
-  const heldExternal = new Set(externalIds.map(id => String(id)));
-
-  current.bodyChecked.forEach(id => {
-    if (!heldExternal.has(id)) {
-      current.bodyChecked.delete(id);
-    }
-  });
-
   const plan = budgetChunks(uncheckedIds(externalIds, current.bodyChecked), BODY_BATCH, BATCHES_PER_CYCLE);
   let retry = plan.remaining;
 
@@ -679,7 +701,8 @@ function timelineRanges (state, timeline) {
   if (split) {
     ranges.push({
       side: 'history',
-      scope: 'history',
+      scope: `history:${split}`,
+      splitId: split,
       timeline: split,
       items: listOf(state.getIn(['timelines', split, 'items'])),
       exhausted: state.getIn(['timelines', split, 'hasMore']) === false,
@@ -689,7 +712,19 @@ function timelineRanges (state, timeline) {
   return ranges;
 }
 
+const timelineSplitCurrent = (getState, spec, range) => {
+  if (!range || range.side !== 'history') {
+    return true;
+  }
+
+  return getState().getIn(['timelines', spec.timeline, 'splitTimelineId']) === range.splitId;
+};
+
 async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snapshot, progress, range, pages) {
+  if (!timelineSplitCurrent(getState, spec, range)) {
+    return { pages, retry: true, stop: false };
+  }
+
   if (getState().getIn(['timelines', range.timeline, 'hasMore']) !== false) {
     return { pages, retry: false, stop: false };
   }
@@ -720,8 +755,8 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
   const gate = stillCurrent(getState, snapshot, spec.key);
   const live = gate && externalFeedSession.progress(spec.key, spec.token);
 
-  if (!gate || !live) {
-    return { pages, retry: false, stop: true };
+  if (!gate || !live || !timelineSplitCurrent(getState, spec, range)) {
+    return { pages, retry: false, stop: !gate || !live };
   }
 
   const statuses = Array.isArray(response.data) ? response.data : (response.data && response.data.statuses) || [];
@@ -769,6 +804,11 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
       retry = true;
     }
 
+    if (!timelineSplitCurrent(getState, spec, range)) {
+      retry = true;
+      continue;
+    }
+
     const entry = ensureHistoryEntry(progress.history, range.scope);
 
     if (!entry.frozen) {
@@ -779,6 +819,11 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
 
     for (let taskIndex = 0; taskIndex < tasks.length; taskIndex += 1) {
       const task = tasks[taskIndex];
+
+      if (!timelineSplitCurrent(getState, spec, range)) {
+        retry = true;
+        break;
+      }
 
       if (pages >= HISTORY_PAGES_PER_CYCLE) {
         retry = true;
@@ -804,6 +849,11 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
 
       if (!gate || !live) {
         return { stop: true, retry: false };
+      }
+
+      if (!timelineSplitCurrent(getState, spec, range)) {
+        retry = true;
+        break;
       }
 
       const statuses = Array.isArray(response.data) ? response.data : (response.data && response.data.statuses) || [];
@@ -844,18 +894,34 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
 const mixSourceTag = (sourceKeyValue, id) => `${sourceKeyValue}\n${id}`;
 
 function mixRanges (state, columnKey, keyForSource) {
+  const splitId = state.getIn(['mix_timelines', columnKey, 'split', 'id']);
   const ranges = [{
     side: 'live',
+    scope: `${keyForSource}:live`,
+    splitId: null,
     items: listOf(state.getIn(['mix_timelines', columnKey, 'sources', keyForSource, 'ids'])),
   }];
   const history = state.getIn(['mix_timelines', columnKey, 'split', 'history', 'sources', keyForSource, 'ids']);
 
   if (history) {
-    ranges.push({ side: 'history', items: listOf(history) });
+    ranges.push({
+      side: 'history',
+      scope: splitId ? `${keyForSource}:history:${splitId}` : `${keyForSource}:history:none`,
+      splitId: splitId || null,
+      items: listOf(history),
+    });
   }
 
   return ranges;
 }
+
+const mixSplitCurrent = (getState, columnKey, range) => {
+  if (!range || range.side !== 'history') {
+    return true;
+  }
+
+  return getState().getIn(['mix_timelines', columnKey, 'split', 'id']) === range.splitId;
+};
 
 function mixColumnCurrent (getState, columnKey, snapshot) {
   const columnNow = getState().getIn(['mix_timelines', columnKey]);
@@ -887,6 +953,36 @@ async function reconcileMix (dispatch, getState, key, token) {
 
   let retry = false;
   let pages = 0;
+  const bodyKeep = [];
+
+  plain.sources.forEach(source => {
+    if (source.type !== 'home' && source.type !== 'list') {
+      return;
+    }
+
+    const keyForSource = sourceKey(source);
+    const ids = mixHeldIds(getState(), columnKey, keyForSource);
+
+    if (!progress.membershipPlans) {
+      progress.membershipPlans = {};
+    }
+
+    if (!progress.membershipPlans[keyForSource]) {
+      progress.membershipPlans[keyForSource] = ids.map(id => String(id));
+      mixRanges(getState(), columnKey, keyForSource).forEach(range => {
+        freezeHistoryScope(ensureHistoryEntry(progress.history, range.scope), range.items);
+      });
+    }
+
+    const held = new Set(ids.map(id => String(id)));
+
+    progress.membershipPlans[keyForSource].forEach(id => {
+      if (held.has(id) && getState().getIn(['statuses', id, 'visibility']) === 'external') {
+        bodyKeep.push(id);
+      }
+    });
+  });
+  retainBodyChecked(progress, bodyKeep);
 
   for (let index = 0; index < plain.sources.length; index += 1) {
     const source = plain.sources[index];
@@ -915,7 +1011,7 @@ async function reconcileMix (dispatch, getState, key, token) {
     if (!progress.membershipPlans[keyForSource]) {
       progress.membershipPlans[keyForSource] = ids.map(id => String(id));
       mixRanges(getState(), columnKey, keyForSource).forEach(range => {
-        freezeHistoryScope(ensureHistoryEntry(progress.history, `${keyForSource}:${range.side}`), range.items);
+        freezeHistoryScope(ensureHistoryEntry(progress.history, range.scope), range.items);
       });
     }
 
@@ -1037,7 +1133,11 @@ async function reconcileMix (dispatch, getState, key, token) {
     }
   }
 
-  return { retry, settled: !retry, passEpoch: opened.passEpoch };
+  return {
+    retry,
+    settled: !retry,
+    stamp: `${opened.token}:${opened.membershipEpoch}:${opened.capabilityEpoch}:${opened.passEpoch}`,
+  };
 }
 
 const mixPaneSource = (getState, columnKey, keyForSource, side) => (
@@ -1116,15 +1216,16 @@ async function loadExhaustedMixTail (dispatch, getState, client, columnKey, sour
       continue;
     }
 
-    const splitId = range.side === 'history'
-      ? getState().getIn(['mix_timelines', columnKey, 'split', 'id'])
-      : null;
-
-    if (range.side === 'history' && !splitId) {
+    if (range.side === 'history' && !range.splitId) {
       continue;
     }
 
-    const scope = `${keyForSource}:${range.side}`;
+    if (!mixSplitCurrent(getState, columnKey, range)) {
+      retry = true;
+      continue;
+    }
+
+    const scope = range.scope;
     const entry = ensureHistoryEntry(progress.history, scope);
     const cursorId = pendingExhaustedCursor(entry, tail.oldest);
 
@@ -1158,9 +1259,8 @@ async function loadExhaustedMixTail (dispatch, getState, client, columnKey, sour
       return { retry: false, stop: true };
     }
 
-    if (range.side === 'history' && getState().getIn(['mix_timelines', columnKey, 'split', 'id']) !== splitId) {
-      const liveEntry = ensureHistoryEntry(live.history, scope);
-      liveEntry.exhausted = { done: true, cursor: null, edge: tail.oldest };
+    if (!mixSplitCurrent(getState, columnKey, range)) {
+      retry = true;
       continue;
     }
 
@@ -1184,7 +1284,7 @@ async function loadExhaustedMixTail (dispatch, getState, client, columnKey, sour
       : listOf(getState().getIn(['mix_timelines', columnKey, 'sources', keyForSource, 'ids']));
     const placed = placeReconcileIds(items, gated.map(status => status.id), { extendExhaustedTail: true });
 
-    storeMixPage(dispatch, getState, snapshot, page, gated, placed, columnKey, keyForSource, range.side, splitId, false);
+    storeMixPage(dispatch, getState, snapshot, page, gated, placed, columnKey, keyForSource, range.side, range.splitId, false);
 
     const liveEntry = ensureHistoryEntry(live.history, scope);
 
@@ -1212,7 +1312,13 @@ async function fillMixSource (dispatch, getState, client, columnKey, source, key
 
   for (let rangeIndex = 0; rangeIndex < ranges.length; rangeIndex += 1) {
     const range = ranges[rangeIndex];
-    const scope = `${keyForSource}:${range.side}`;
+
+    if (!mixSplitCurrent(getState, columnKey, range)) {
+      retry = true;
+      continue;
+    }
+
+    const scope = range.scope;
     const entry = ensureHistoryEntry(progress.history, scope);
 
     if (!entry.frozen) {
@@ -1235,9 +1341,6 @@ async function fillMixSource (dispatch, getState, client, columnKey, source, key
         return { stop: false, retry: false };
       }
 
-      const splitId = range.side === 'history'
-        ? getState().getIn(['mix_timelines', columnKey, 'split', 'id'])
-        : null;
       const response = await client.get(request.path, { params: { ...request.params, limit: HISTORY_PAGE_SIZE } });
 
       if (!response || response.status === 206 || responsePreservesDisplayed(response.status)) {
@@ -1252,6 +1355,11 @@ async function fillMixSource (dispatch, getState, client, columnKey, source, key
 
       if (!live) {
         return { stop: true, retry: false };
+      }
+
+      if (!mixSplitCurrent(getState, columnKey, range)) {
+        retry = true;
+        break;
       }
 
       const page = normalizePage({
@@ -1281,7 +1389,7 @@ async function fillMixSource (dispatch, getState, client, columnKey, source, key
       const exhausted = paneExhausted(paneState) && tail && task.oldest && String(tail.oldest) === String(task.oldest);
       const placed = placeReconcileIds(items, gated.map(status => status.id), { seed: task.kind === 'empty', extendExhaustedTail: exhausted });
 
-      storeMixPage(dispatch, getState, snapshot, page, gated, placed, columnKey, keyForSource, range.side, splitId, task.kind === 'empty');
+      storeMixPage(dispatch, getState, snapshot, page, gated, placed, columnKey, keyForSource, range.side, range.splitId, task.kind === 'empty');
 
       const liveEntry = ensureHistoryEntry(live.history, scope);
       const committed = commitHistoryPage(liveEntry, task, page.statuses, HISTORY_PAGE_SIZE);
@@ -1323,6 +1431,11 @@ export function bindExternalFeedVisibility () {
         hiddenAt = 0;
         dispatch(refreshExternalFeedCapability());
         dispatch(reconcileHeldExternalBoosts({ begin: true }));
+
+        if (hiddenFor >= SOFT_REAUDIT_INTERVAL_MS) {
+          noteExternalFeedOutage();
+        }
+
         dispatch(resumeExternalFeedViews({
           cause: hiddenFor >= SOFT_REAUDIT_INTERVAL_MS ? 'recheck' : 'soft',
         }));

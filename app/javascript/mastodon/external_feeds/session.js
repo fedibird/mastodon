@@ -1,4 +1,22 @@
-import { SOFT_REAUDIT_INTERVAL_MS, targetsOverlap } from './reconcile';
+import { SOFT_REAUDIT_INTERVAL_MS, sameTarget, targetsOverlap } from './reconcile';
+
+let ownerSeq = 0;
+
+export const nextFeedOwner = () => {
+  ownerSeq += 1;
+  return `feed-owner-${ownerSeq}`;
+};
+
+const sameTargetList = (left, right) => {
+  const first = left || [];
+  const second = right || [];
+
+  if (first.length !== second.length) {
+    return false;
+  }
+
+  return first.every(item => second.some(other => sameTarget(item, other)));
+};
 
 // One browser session. A closed or replaced view keeps its token so a late
 // response can see that it no longer matches. Status epochs move when a
@@ -50,15 +68,34 @@ export const createExternalFeedSession = () => {
     return view;
   };
 
+  const stampFor = (view) => `${view.token}:${view.membershipEpoch}:${capabilityEpoch}:${view.passEpoch}`;
+
+  // A hard boundary drops the previous completion so a later soft trigger
+  // cannot treat the wiped plan as already finished.
+  const abandonSettlement = (view) => {
+    view.passOpen = true;
+    view.lastCompletedAt = 0;
+    view.passIntent = 'hard';
+  };
+
   return {
     open (key, meta = {}) {
+      const owner = meta.owner || nextFeedOwner();
+      const targets = meta.targets || [];
       const existing = current(key);
 
-      // Another column of the same home, list, or mix keeps the open audit.
-      // Closing one owner must not drop the view the other column still holds.
-      if (existing) {
-        existing.owners += 1;
+      // Same key and the same targets share one audit. Each column keeps its
+      // own lease, so closing one twice cannot release the other.
+      if (existing && sameTargetList(existing.targets, targets)) {
+        existing.leases.add(owner);
         return existing.token;
+      }
+
+      if (existing) {
+        existing.closed = true;
+        existing.epoch += 1;
+        existing.membershipEpoch += 1;
+        existing.leases = new Set();
       }
 
       bumpFeed(key);
@@ -71,8 +108,8 @@ export const createExternalFeedSession = () => {
         membershipEpoch: 0,
         passEpoch: 0,
         closed: false,
-        owners: 1,
-        targets: meta.targets || [],
+        leases: new Set([owner]),
+        targets,
         running: false,
         rerun: false,
         progress: null,
@@ -81,6 +118,8 @@ export const createExternalFeedSession = () => {
         disconnectAudit: false,
         lastCompletedAt: 0,
         settledPasses: 0,
+        pendingOutage: 0,
+        recheckOutage: null,
       };
 
       views.set(key, view);
@@ -90,25 +129,41 @@ export const createExternalFeedSession = () => {
     ownerCount (key) {
       const view = current(key);
 
-      return view ? view.owners : 0;
+      return view && view.leases ? view.leases.size : 0;
     },
 
-    close (key, token) {
+    close (key, token, owner) {
       const view = views.get(key);
 
-      if (!view || view.closed || view.token !== token) {
+      if (!view || view.closed || view.token !== token || !view.leases) {
         return false;
       }
 
-      view.owners = Math.max(0, (view.owners || 1) - 1);
+      let lease = owner;
 
-      if (view.owners > 0) {
+      if (!lease) {
+        if (view.leases.size !== 1) {
+          return false;
+        }
+
+        lease = Array.from(view.leases)[0];
+      }
+
+      if (!view.leases.has(lease)) {
+        return 'absent';
+      }
+
+      view.leases.delete(lease);
+
+      if (view.leases.size > 0) {
         return 'held';
       }
 
       view.closed = true;
       view.epoch += 1;
       view.membershipEpoch += 1;
+      view.running = false;
+      view.rerun = false;
       return 'closed';
     },
 
@@ -121,6 +176,7 @@ export const createExternalFeedSession = () => {
 
       view.epoch += 1;
       view.membershipEpoch += 1;
+      abandonSettlement(view);
     },
 
     // A hard pass boundary. Budget retries of the pass that is already running
@@ -168,8 +224,12 @@ export const createExternalFeedSession = () => {
 
       if (cause === 'recheck') {
         view.disconnectAudit = false;
+        const outage = view.pendingOutage || 0;
 
-        if (view.passIntent === 'recheck' && view.passOpen) {
+        // Same outage: user, list, and Mix can all report one reconnect.
+        // A later disconnect advances pendingOutage, so that reconnect is not
+        // absorbed into the pass that already checked the first half.
+        if (view.passIntent === 'recheck' && view.passOpen && view.recheckOutage === outage) {
           if (view.running) {
             view.rerun = true;
           }
@@ -178,6 +238,7 @@ export const createExternalFeedSession = () => {
         }
 
         view.passIntent = 'recheck';
+        view.recheckOutage = outage;
         return bump();
       }
 
@@ -218,10 +279,14 @@ export const createExternalFeedSession = () => {
       return 'skip';
     },
 
-    noteSettled (key, token, passEpoch) {
+    noteSettled (key, token, stamp) {
       const view = views.get(key);
 
-      if (!view || view.closed || view.token !== token || view.passEpoch !== passEpoch) {
+      if (!view || view.closed || view.token !== token || !view.passOpen) {
+        return false;
+      }
+
+      if (stamp !== stampFor(view)) {
         return false;
       }
 
@@ -230,6 +295,36 @@ export const createExternalFeedSession = () => {
       view.lastCompletedAt = Date.now();
       view.settledPasses = (view.settledPasses || 0) + 1;
       return true;
+    },
+
+    // One disconnect, or one long-hidden return, for the views that will be
+    // rechecked. Repeating it without a new call does not create an outage.
+    noteOutage (spec = {}) {
+      const keys = new Set(spec.keys || []);
+
+      if (!spec.keys && !spec.targets) {
+        views.forEach(view => {
+          if (!view.closed) {
+            keys.add(view.key);
+          }
+        });
+      } else if (spec.targets) {
+        views.forEach(view => {
+          if (!view.closed && targetsOverlap(view.targets, spec.targets)) {
+            keys.add(view.key);
+          }
+        });
+      }
+
+      keys.forEach(key => {
+        const view = current(key);
+
+        if (!view) {
+          return;
+        }
+
+        view.pendingOutage = (view.pendingOutage || 0) + 1;
+      });
     },
 
     noteControl (parsed) {
@@ -241,6 +336,7 @@ export const createExternalFeedSession = () => {
         }
 
         view.membershipEpoch += 1;
+        abandonSettlement(view);
       });
 
       targets.forEach(target => bumpFeed(feedKeyForTarget(target)));
@@ -311,7 +407,14 @@ export const createExternalFeedSession = () => {
         statusEpochs: extra.statusEpochs || {},
         streamClock,
         settledPasses: view.settledPasses || 0,
+        stamp: stampFor(view),
       };
+    },
+
+    isOpen (key, token) {
+      const view = views.get(key);
+
+      return !disposed && !!view && !view.closed && view.token === token;
     },
 
     // Checked ids and history cursors belong to one view token and one
@@ -402,7 +505,13 @@ export const createExternalFeedSession = () => {
       }
 
       view.running = false;
-      const again = view.rerun && !view.closed && !disposed;
+
+      if (view.closed || disposed) {
+        view.rerun = false;
+        return { again: false, current: false };
+      }
+
+      const again = view.rerun === true;
 
       view.rerun = false;
       return { again, current: true };

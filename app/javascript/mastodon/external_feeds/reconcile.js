@@ -494,6 +494,31 @@ const firstHole = (covered, floor, cap) => {
   return null;
 };
 
+const pieceFor = (segment, frozen) => {
+  const cap = compareId(segment.newest, frozen.upper) < 0 ? segment.newest : frozen.upper;
+  const floor = newerId(segment.oldest, frozen.lower) ? segment.oldest : frozen.lower;
+  const single = frozen.single === true || !segment.ids || segment.ids.length < 2;
+
+  if (!cap || !floor || compareId(floor, cap) > 0) {
+    return null;
+  }
+
+  if (!single && compareId(floor, cap) >= 0) {
+    return null;
+  }
+
+  return {
+    cap,
+    floor,
+    single,
+    oldest: segment.oldest,
+  };
+};
+
+const singleDone = (entry, cap) => !!(entry.singles && entry.singles.has(String(cap)));
+
+// A joined segment can cover several frozen spans. Each span is audited on its
+// own. The gap the user filled between them is not part of this pass.
 const taskForSegment = (entry, segment) => {
   if (!segment || segment.skip) {
     return null;
@@ -505,30 +530,32 @@ const taskForSegment = (entry, segment) => {
     return wantsSeed ? { kind: 'empty', oldest: null } : null;
   }
 
-  const frozen = (entry.frozen || []).find(item => rangesOverlap(segment, item));
+  const pieces = (entry.frozen || [])
+    .filter(item => rangesOverlap(segment, item))
+    .map(item => pieceFor(segment, item))
+    .filter(Boolean);
 
-  if (!frozen) {
-    return null;
-  }
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index];
 
-  const cap = compareId(segment.newest, frozen.upper) < 0 ? segment.newest : frozen.upper;
-  const floor = newerId(segment.oldest, frozen.lower) ? segment.oldest : frozen.lower;
+    if (piece.single) {
+      if (singleDone(entry, piece.cap)) {
+        continue;
+      }
 
-  if (frozen.single || !segment.ids || segment.ids.length < 2) {
-    if (entry.singleId && compareId(entry.singleId, cap) >= 0) {
-      return null;
+      return { kind: 'single', cursor: piece.cap, bound: piece.floor, oldest: piece.oldest };
     }
 
-    return { kind: 'single', cursor: cap, bound: floor, oldest: segment.oldest };
+    const hole = firstHole(entry.covered, piece.floor, piece.cap);
+
+    if (!hole) {
+      continue;
+    }
+
+    return { kind: 'walk', cursor: hole.cursor, bound: hole.bound, oldest: piece.oldest };
   }
 
-  const hole = firstHole(entry.covered, floor, cap);
-
-  if (!hole) {
-    return null;
-  }
-
-  return { kind: 'walk', cursor: hole.cursor, bound: hole.bound, oldest: segment.oldest };
+  return null;
 };
 
 // One page per loaded segment. The caller retries the same pass for the next hole.
@@ -553,7 +580,11 @@ export const commitHistoryPage = (entry, task, statuses, pageSize) => {
   }
 
   if (task.kind === 'single') {
-    entry.singleId = task.cursor;
+    if (!entry.singles) {
+      entry.singles = new Set();
+    }
+
+    entry.singles.add(String(task.cursor));
     return { retry: false, expandSeed: false };
   }
 
@@ -610,11 +641,8 @@ export const pendingExhaustedCursor = (entry, oldest) => {
     return null;
   }
 
-  if (newerId(String(oldest), entry.exhausted.cursor)) {
-    entry.exhausted.cursor = String(oldest);
-    entry.exhausted.edge = String(oldest);
-  }
-
+  // A newer loaded tail must not pull the cursor back. A full page that was
+  // not inserted (filter, stream clock, trim) still advanced this cursor.
   return entry.exhausted.cursor;
 };
 

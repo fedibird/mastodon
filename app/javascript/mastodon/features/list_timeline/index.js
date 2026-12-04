@@ -11,7 +11,7 @@ import { EmojiMutedPlain } from '../../components/emoji_muted_html';
 import { addColumn, removeColumn, moveColumn } from '../../actions/columns';
 import { FormattedMessage, defineMessages, injectIntl } from 'react-intl';
 import { connectListStream } from '../../actions/streaming';
-import { closeExternalFeedView, openExternalFeedView, resumeExternalFeedViews } from '../../actions/external_feeds';
+import { closeExternalFeedView, nextFeedOwner, openExternalFeedView, resumeExternalFeedViews } from '../../actions/external_feeds';
 import { expandListTimeline } from '../../actions/timelines';
 import { expandWindowedHistory } from '../../actions/windowed_history';
 import { listHistoryContract } from '../../windowed_history/sources';
@@ -113,8 +113,10 @@ class ListTimeline extends React.PureComponent {
   }
 
   bindExternalFeed (id) {
+    this.externalFeedOwner = this.externalFeedOwner || nextFeedOwner();
     this.externalFeedKey = `list:${id}`;
     this.externalFeedToken = this.props.dispatch(openExternalFeedView(this.externalFeedKey, {
+      owner: this.externalFeedOwner,
       targets: [{ type: 'list', id: String(id) }],
     }));
   }
@@ -141,7 +143,7 @@ class ListTimeline extends React.PureComponent {
       }
 
       if (this.externalFeedToken) {
-        dispatch(closeExternalFeedView(this.externalFeedKey, this.externalFeedToken));
+        dispatch(closeExternalFeedView(this.externalFeedKey, this.externalFeedToken, this.externalFeedOwner));
         this.externalFeedToken = null;
       }
 
@@ -163,7 +165,7 @@ class ListTimeline extends React.PureComponent {
 
   componentWillUnmount () {
     if (this.externalFeedToken) {
-      this.props.dispatch(closeExternalFeedView(this.externalFeedKey, this.externalFeedToken));
+      this.props.dispatch(closeExternalFeedView(this.externalFeedKey, this.externalFeedToken, this.externalFeedOwner));
       this.externalFeedToken = null;
     }
 

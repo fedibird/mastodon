@@ -42,6 +42,7 @@ jest.mock('../../../actions/streaming', () => ({
 }));
 
 jest.mock('../../../actions/external_feeds', () => ({
+  nextFeedOwner: () => 'feed-owner',
   openExternalFeedView: () => () => 'feed-token',
   closeExternalFeedView: () => () => {},
   resumeExternalFeedViews: () => () => {},

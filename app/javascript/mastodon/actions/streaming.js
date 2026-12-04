@@ -32,6 +32,7 @@ import {
   bindExternalFeedVisibility,
   noteExternalStatusStream,
   receiveExternalFeedChanged,
+  noteExternalFeedOutage,
   reconcileExternalFeedView,
   reconcileOpenExternalViews,
   refreshExternalFeedCapability,
@@ -412,6 +413,12 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
         if (!timelineHasConnectedMember(timelineId, member)) {
           clearDeferredExternalReconnect(timelineId);
           dispatch(disconnectTimeline(timelineId));
+        }
+
+        if (channelName === 'user') {
+          noteExternalFeedOutage();
+        } else if (channelName === 'list' && params.list) {
+          noteExternalFeedOutage({ keys: [`list:${params.list}`] });
         }
 
         if (typeof options.fallback === 'function') {

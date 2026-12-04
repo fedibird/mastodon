@@ -201,6 +201,31 @@ describe('external feed reconcile', () => {
     commitHistoryPage(entry, first[0], [], 40);
     expect(nextHistoryTasks(entry, ['500', '300', '200', '100'])).toEqual([]);
   });
+
+  it('audits every frozen span after a gap is joined and each singleton separately', () => {
+    const history = {};
+    const entry = ensureHistoryEntry(history, 'live');
+
+    entry.frozen = [
+      { upper: '300', lower: '200', empty: false, single: false },
+      { upper: '100', lower: '50', empty: false, single: false },
+    ];
+    entry.covered = [{ lower: '200', upper: '300' }];
+
+    const joined = nextHistoryTasks(entry, ['300', '200', '100', '50']);
+
+    expect(joined.map(task => task.cursor)).toEqual(['100']);
+
+    const singles = ensureHistoryEntry({}, 'singles');
+
+    singles.frozen = [
+      { upper: '40', lower: '40', empty: false, single: true },
+      { upper: '10', lower: '10', empty: false, single: true },
+    ];
+    commitHistoryPage(singles, nextHistoryTasks(singles, ['40', null, '10'])[0], [], 40);
+
+    expect(nextHistoryTasks(singles, ['40', null, '10']).map(task => task.cursor)).toEqual(['10']);
+  });
 });
 
 describe('external feed pass policy', () => {
@@ -217,7 +242,7 @@ describe('external feed pass policy', () => {
     const token = session.open('list:4', { targets: [{ type: 'list', id: '4' }] });
 
     expect(session.requestPass('list:4', 'soft')).toBe('start');
-    session.noteSettled('list:4', token, session.snapshot('list:4', token, {}).passEpoch);
+    session.noteSettled('list:4', token, session.snapshot('list:4', token, {}).stamp);
     const settledEpoch = session.snapshot('list:4', token, {}).passEpoch;
 
     expect(session.requestPass('list:4', 'soft')).toBe('skip');
@@ -227,7 +252,7 @@ describe('external feed pass policy', () => {
     const fallbackEpoch = session.snapshot('list:4', token, {}).passEpoch;
 
     expect(fallbackEpoch).toBe(settledEpoch + 1);
-    session.noteSettled('list:4', token, fallbackEpoch);
+    session.noteSettled('list:4', token, session.snapshot('list:4', token, {}).stamp);
     expect(session.requestPass('list:4', 'fallback')).toBe('skip');
 
     expect(session.requestPass('list:4', 'recheck')).toBe('start');
@@ -235,20 +260,28 @@ describe('external feed pass policy', () => {
 
     expect(session.requestPass('list:4', 'recheck')).toBe('start');
     expect(session.snapshot('list:4', token, {}).passEpoch).toBe(reconnectEpoch);
-    session.noteSettled('list:4', token, reconnectEpoch);
+    session.noteSettled('list:4', token, session.snapshot('list:4', token, {}).stamp);
+    session.noteOutage({ keys: ['list:4'] });
+    expect(session.requestPass('list:4', 'recheck')).toBe('start');
+    expect(session.snapshot('list:4', token, {}).passEpoch).toBe(reconnectEpoch + 1);
+    session.noteSettled('list:4', token, session.snapshot('list:4', token, {}).stamp);
 
     now += 119000;
     expect(session.requestPass('list:4', 'soft')).toBe('skip');
     now += 1000;
     expect(session.requestPass('list:4', 'soft')).toBe('start');
 
-    const second = session.open('list:4', { targets: [{ type: 'list', id: '4' }] });
+    const ownerA = 'column-a';
+    const ownerB = 'column-b';
+    const shared = session.open('home', { owner: ownerA, targets: [{ type: 'home' }] });
 
-    expect(second).toBe(token);
-    expect(session.close('list:4', token)).toBe('held');
-    expect(session.snapshot('list:4', token, {})).not.toBeNull();
-    expect(session.close('list:4', token)).toBe('closed');
-    expect(session.snapshot('list:4', token, {})).toBeNull();
+    expect(session.open('home', { owner: ownerB, targets: [{ type: 'home' }] })).toBe(shared);
+    expect(session.close('home', shared, ownerA)).toBe('held');
+    expect(session.close('home', shared, ownerA)).toBe('absent');
+    expect(session.snapshot('home', shared, {})).not.toBeNull();
+    expect(session.close('home', shared, ownerB)).toBe('closed');
+    expect(session.snapshot('home', shared, {})).toBeNull();
+    expect(session.open('home', { owner: ownerA, targets: [{ type: 'list', id: '9' }] })).not.toBe(shared);
   });
 
   it('does not let a soft or fallback burst bump a running pass', () => {
