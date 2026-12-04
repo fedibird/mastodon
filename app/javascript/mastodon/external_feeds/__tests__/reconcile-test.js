@@ -6,7 +6,11 @@ import { List as ImmutableList, Map as ImmutableMap } from 'immutable';
 
 import {
   budgetChunks,
+  commitHistoryPage,
+  ensureHistoryEntry,
+  freezeHistoryScope,
   nextHistoryCursor,
+  nextHistoryTasks,
   parseControl,
   placeReconcileIds,
   planMembership,
@@ -176,5 +180,89 @@ describe('external feed reconcile', () => {
     expect(next.getIn(['col', 'sources', 'list', 'ids']).toArray()).toEqual(['2', '3']);
     expect(next.getIn(['col', 'pendingStatusIds']).toArray()).toEqual(['2']);
     expect(next.getIn(['col', 'deletedStatusIds']).toArray()).toEqual([]);
+  });
+
+  it('keeps a walked span when the head id changes and continues below the cursor', () => {
+    const history = {};
+    const entry = ensureHistoryEntry(history, 'live');
+    const items = ['300', '200', '100'];
+
+    freezeHistoryScope(entry, items);
+    const first = nextHistoryTasks(entry, items);
+
+    expect(first).toEqual([{ kind: 'walk', cursor: '300', bound: '100', oldest: '100' }]);
+    commitHistoryPage(entry, first[0], [{ id: '250' }, { id: '200' }], 2);
+
+    const continued = nextHistoryTasks(entry, ['400', '300', '250', '200', '100']);
+
+    expect(continued.map(task => task.cursor)).toEqual(['200']);
+    expect(continued.map(task => task.cursor)).not.toContain('400');
+
+    commitHistoryPage(entry, first[0], [], 40);
+    expect(nextHistoryTasks(entry, ['500', '300', '200', '100'])).toEqual([]);
+  });
+});
+
+describe('external feed pass policy', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('coalesces soft resumes and still rechecks on reconnect, the first fallback, and the 120s interval', () => {
+    jest.useFakeTimers();
+    let now = 1_000_000;
+
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const session = createExternalFeedSession();
+    const token = session.open('list:4', { targets: [{ type: 'list', id: '4' }] });
+
+    expect(session.requestPass('list:4', 'soft')).toBe('start');
+    session.noteSettled('list:4', token, session.snapshot('list:4', token, {}).passEpoch);
+    const settledEpoch = session.snapshot('list:4', token, {}).passEpoch;
+
+    expect(session.requestPass('list:4', 'soft')).toBe('skip');
+    expect(session.snapshot('list:4', token, {}).passEpoch).toBe(settledEpoch);
+
+    expect(session.requestPass('list:4', 'fallback')).toBe('start');
+    const fallbackEpoch = session.snapshot('list:4', token, {}).passEpoch;
+
+    expect(fallbackEpoch).toBe(settledEpoch + 1);
+    session.noteSettled('list:4', token, fallbackEpoch);
+    expect(session.requestPass('list:4', 'fallback')).toBe('skip');
+
+    expect(session.requestPass('list:4', 'recheck')).toBe('start');
+    const reconnectEpoch = session.snapshot('list:4', token, {}).passEpoch;
+
+    expect(session.requestPass('list:4', 'recheck')).toBe('start');
+    expect(session.snapshot('list:4', token, {}).passEpoch).toBe(reconnectEpoch);
+    session.noteSettled('list:4', token, reconnectEpoch);
+
+    now += 119000;
+    expect(session.requestPass('list:4', 'soft')).toBe('skip');
+    now += 1000;
+    expect(session.requestPass('list:4', 'soft')).toBe('start');
+
+    const second = session.open('list:4', { targets: [{ type: 'list', id: '4' }] });
+
+    expect(second).toBe(token);
+    expect(session.close('list:4', token)).toBe('held');
+    expect(session.snapshot('list:4', token, {})).not.toBeNull();
+    expect(session.close('list:4', token)).toBe('closed');
+    expect(session.snapshot('list:4', token, {})).toBeNull();
+  });
+
+  it('does not let a soft or fallback burst bump a running pass', () => {
+    const session = createExternalFeedSession();
+    const token = session.open('home', { targets: [{ type: 'home' }] });
+
+    expect(session.claim('home', token)).toBe(true);
+
+    for (let index = 0; index < 100; index += 1) {
+      expect(session.requestPass('home', 'soft')).toBe('queued');
+      expect(session.requestPass('home', 'fallback')).toBe('queued');
+    }
+
+    expect(session.snapshot('home', token, {}).passEpoch).toBe(0);
+    expect(session.finish('home', token)).toEqual({ again: false, current: true });
   });
 });

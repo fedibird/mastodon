@@ -367,7 +367,7 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
 
           if (reconnecting) {
             dispatch(reconcileHeldExternalBoosts({ begin: true, force: true }));
-            dispatch(resumeExternalFeedViews());
+            dispatch(resumeExternalFeedViews({ cause: 'recheck' }));
           } else {
             dispatch(reconcileOpenExternalViews());
           }
@@ -378,6 +378,7 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
         if (channelName === 'list' && params.list) {
           if (reconnecting) {
             dispatch(resumeExternalFeedViews({
+              cause: 'recheck',
               keys: [`list:${params.list}`],
               targets: [{ type: 'list', id: String(params.list) }],
             }));
@@ -528,7 +529,7 @@ const refreshHomeTimelineAndNotification = (dispatch, getState, done) => {
 
   // since_id cannot see an external id that landed behind the loaded top.
   // The loaded-range reconcile pages that interior with max_id.
-  dispatch(resumeExternalFeedViews({ keys: ['home'], targets: [{ type: 'home' }] }));
+  dispatch(resumeExternalFeedViews({ cause: 'fallback', keys: ['home'], targets: [{ type: 'home' }] }));
   dispatch(expandHomeTimeline({ visibilities }, (error) => {
     continueIndependentFallback(done, error, () => {
       dispatch(expandNotifications({ followFlight: done }, (notifyError) => {
@@ -549,6 +550,7 @@ const refreshListTimeline = (listId) => (dispatch, getState, done) => {
   }
 
   dispatch(resumeExternalFeedViews({
+    cause: 'fallback',
     keys: [`list:${listId}`],
     targets: [{ type: 'list', id: String(listId) }],
   }));

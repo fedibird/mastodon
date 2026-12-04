@@ -639,7 +639,7 @@ export function openMixStream(columnKey, mix) {
 
             if (wasDown && after && after.getIn(['live', stream.key, 'syncState']) === 'connected') {
               dispatch(reconcileMixSource(columnKey, stream.key));
-              dispatch(resumeExternalFeedViews({ keys: [`mix:${columnKey}`] }));
+              dispatch(resumeExternalFeedViews({ cause: 'recheck', keys: [`mix:${columnKey}`] }));
             } else {
               dispatch(reconcileExternalFeedView(`mix:${columnKey}`));
             }

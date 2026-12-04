@@ -1,4 +1,4 @@
-import { targetsOverlap } from './reconcile';
+import { SOFT_REAUDIT_INTERVAL_MS, targetsOverlap } from './reconcile';
 
 // One browser session. A closed or replaced view keeps its token so a late
 // response can see that it no longer matches. Status epochs move when a
@@ -52,8 +52,18 @@ export const createExternalFeedSession = () => {
 
   return {
     open (key, meta = {}) {
+      const existing = current(key);
+
+      // Another column of the same home, list, or mix keeps the open audit.
+      // Closing one owner must not drop the view the other column still holds.
+      if (existing) {
+        existing.owners += 1;
+        return existing.token;
+      }
+
       bumpFeed(key);
       tokenSeq += 1;
+
       const view = {
         key,
         token: tokenSeq,
@@ -61,27 +71,45 @@ export const createExternalFeedSession = () => {
         membershipEpoch: 0,
         passEpoch: 0,
         closed: false,
+        owners: 1,
         targets: meta.targets || [],
         running: false,
         rerun: false,
         progress: null,
+        passOpen: true,
+        passIntent: 'open',
+        disconnectAudit: false,
+        lastCompletedAt: 0,
+        settledPasses: 0,
       };
 
       views.set(key, view);
       return view.token;
     },
 
+    ownerCount (key) {
+      const view = current(key);
+
+      return view ? view.owners : 0;
+    },
+
     close (key, token) {
       const view = views.get(key);
 
-      if (!view || view.token !== token) {
+      if (!view || view.closed || view.token !== token) {
         return false;
+      }
+
+      view.owners = Math.max(0, (view.owners || 1) - 1);
+
+      if (view.owners > 0) {
+        return 'held';
       }
 
       view.closed = true;
       view.epoch += 1;
       view.membershipEpoch += 1;
-      return true;
+      return 'closed';
     },
 
     invalidate (key) {
@@ -95,8 +123,8 @@ export const createExternalFeedSession = () => {
       view.membershipEpoch += 1;
     },
 
-    // A reconnect or a tab return starts a new pass. Budget retries of the
-    // pass that is already running keep the checked ids.
+    // A hard pass boundary. Budget retries of the pass that is already running
+    // do not call this. Soft resumes do not either.
     beginPass (key) {
       const view = current(key);
 
@@ -105,6 +133,102 @@ export const createExternalFeedSession = () => {
       }
 
       view.passEpoch += 1;
+      view.passOpen = true;
+      view.passIntent = 'audit';
+      view.lastCompletedAt = 0;
+      return true;
+    },
+
+    // cause `recheck` is a true reconnect or a long-hidden tab. It starts a new
+    // pass immediately. `fallback` is a disconnect poll: the first one starts
+    // the audit, later ones only continue it, and a settled pass waits
+    // SOFT_REAUDIT_INTERVAL_MS. `soft` is a short tab return or a column
+    // refresh and uses that same interval. None of these add a timer.
+    requestPass (key, cause) {
+      const view = current(key);
+
+      if (!view) {
+        return 'absent';
+      }
+
+      const now = Date.now();
+      const age = view.lastCompletedAt > 0 ? now - view.lastCompletedAt : Infinity;
+      const bump = () => {
+        view.passEpoch += 1;
+        view.passOpen = true;
+        view.lastCompletedAt = 0;
+
+        if (view.running) {
+          view.rerun = true;
+          return 'queued';
+        }
+
+        return 'start';
+      };
+
+      if (cause === 'recheck') {
+        view.disconnectAudit = false;
+
+        if (view.passIntent === 'recheck' && view.passOpen) {
+          if (view.running) {
+            view.rerun = true;
+          }
+
+          return view.running ? 'queued' : 'start';
+        }
+
+        view.passIntent = 'recheck';
+        return bump();
+      }
+
+      if (cause === 'fallback') {
+        const first = !view.disconnectAudit;
+
+        view.disconnectAudit = true;
+
+        if (view.running) {
+          return 'queued';
+        }
+
+        if (view.passOpen) {
+          return 'start';
+        }
+
+        if (first || age >= SOFT_REAUDIT_INTERVAL_MS) {
+          view.passIntent = 'audit';
+          return bump();
+        }
+
+        return 'skip';
+      }
+
+      if (view.running) {
+        return 'queued';
+      }
+
+      if (view.passOpen) {
+        return 'start';
+      }
+
+      if (age >= SOFT_REAUDIT_INTERVAL_MS) {
+        view.passIntent = 'audit';
+        return bump();
+      }
+
+      return 'skip';
+    },
+
+    noteSettled (key, token, passEpoch) {
+      const view = views.get(key);
+
+      if (!view || view.closed || view.token !== token || view.passEpoch !== passEpoch) {
+        return false;
+      }
+
+      view.passOpen = false;
+      view.passIntent = null;
+      view.lastCompletedAt = Date.now();
+      view.settledPasses = (view.settledPasses || 0) + 1;
       return true;
     },
 
@@ -186,6 +310,7 @@ export const createExternalFeedSession = () => {
         definitionFingerprint: extra.definitionFingerprint,
         statusEpochs: extra.statusEpochs || {},
         streamClock,
+        settledPasses: view.settledPasses || 0,
       };
     },
 
@@ -273,14 +398,14 @@ export const createExternalFeedSession = () => {
       const view = views.get(key);
 
       if (!view || view.token !== token) {
-        return false;
+        return { again: false, current: false };
       }
 
       view.running = false;
       const again = view.rerun && !view.closed && !disposed;
 
       view.rerun = false;
-      return again;
+      return { again, current: true };
     },
 
     dispose () {
