@@ -1,7 +1,7 @@
 import api from 'mastodon/api';
 import compareId from 'mastodon/compare_id';
 import { importFetchedAccounts, importFetchedStatuses } from './importer';
-import { NOTIFICATIONS_FEED_MERGE, notificationExcludeTypes } from './notifications';
+import { NOTIFICATIONS_FEED_MERGE, followRecoveryNotificationFlight, notificationExcludeTypes } from './notifications';
 import { submitMarkers } from './markers';
 import { fetchRelationships } from './accounts';
 import {
@@ -74,7 +74,7 @@ function cancelInFlightEmojiMuteRefresh() {
   }
 }
 
-function revealEmojiMuteEffects(previousSignature) {
+function revealEmojiMuteEffects(previousSignature, notificationRecovery) {
   return (dispatch, getState) => {
     cancelInFlightEmojiMuteRefresh();
     const hideShrunk = hideSignatureShrunk(previousSignature, hideReactionSignature([]));
@@ -91,6 +91,7 @@ function revealEmojiMuteEffects(previousSignature) {
     return refreshEmojiMuteSurfaces({
       restoreStatuses: hideShrunk,
       restoreWithheld: true,
+      notificationRecovery,
     })(dispatch, getState);
   };
 }
@@ -116,7 +117,29 @@ export function disableEmojiMuteFeature() {
   };
 }
 
-function applyAuthoritativeEmojiMutePreference(enabled, explicit) {
+function notificationRefreshStatus(error) {
+  const status = error && error.response && error.response.status;
+
+  if (status === 429) {
+    return 'limited';
+  }
+
+  if (error && error.superseded) {
+    return 'stale';
+  }
+
+  return 'error';
+}
+
+function reportOwnedRecovery(recovery, result) {
+  if (!recovery || recovery.reported || recovery.cancelled) {
+    return;
+  }
+
+  recovery.report(result || 'skipped');
+}
+
+function applyAuthoritativeEmojiMutePreference(enabled, explicit, notificationRecovery) {
   return dispatch => {
     if (enabled === true) {
       if (currentEmojiMuteBoot().availability === 'enabled') {
@@ -127,13 +150,13 @@ function applyAuthoritativeEmojiMutePreference(enabled, explicit) {
         // The list that was already in flight can be an older OFF snapshot.
         // A forced GET does not join it, and does not reuse the bootstrap promise.
         cancelInFlightEmojiMuteRefresh();
-        return dispatch(syncEmojiMutes({ verify: true }));
+        return dispatch(syncEmojiMutes({ verify: true, notificationRecovery }));
       }
 
       cancelInFlightEmojiMuteRefresh();
       beginEmojiMuteEnabledFetch();
       dispatch({ type: EMOJI_MUTES_ENABLE });
-      return dispatch(syncEmojiMutes());
+      return dispatch(syncEmojiMutes({ notificationRecovery }));
     }
 
     if (enabled === false) {
@@ -153,7 +176,10 @@ function applyAuthoritativeEmojiMutePreference(enabled, explicit) {
         return Promise.resolve(null);
       }
 
-      return dispatch(revealEmojiMuteEffects(previousSignature));
+      return dispatch(revealEmojiMuteEffects(previousSignature, notificationRecovery)).then(status => {
+        reportOwnedRecovery(notificationRecovery, status);
+        return null;
+      });
     }
 
     return Promise.resolve(null);
@@ -179,6 +205,10 @@ export function applyRemoteEmojiMutePreference(options = {}) {
     };
 
     return loadEmojiMutePreference().then(data => {
+      // A cancelled recovery still applies the saved preference and ends this
+      // confirmation. It must not release a newer confirmation: that read has
+      // a newer generation and returns below. Notification HTTP is skipped
+      // later, at each request.
       if (!emojiMutePreferenceReadCurrent(generation)) {
         return null;
       }
@@ -192,8 +222,14 @@ export function applyRemoteEmojiMutePreference(options = {}) {
       }
 
       notePreferenceRevision(data.preference_revision);
-      return dispatch(applyAuthoritativeEmojiMutePreference(data.enabled, data.explicit === true));
-    }).catch(error => failConfirmation(error));
+      return dispatch(applyAuthoritativeEmojiMutePreference(data.enabled, data.explicit === true, options.notificationRecovery));
+    }).catch(error => {
+      if (options.notificationRecovery && !options.notificationRecovery.cancelled && emojiMutePreferenceReadCurrent(generation)) {
+        reportOwnedRecovery(options.notificationRecovery, notificationRefreshStatus(error));
+      }
+
+      return failConfirmation(error);
+    });
   };
 }
 
@@ -599,46 +635,130 @@ export function refreshEmojiMuteSurfaces(options = {}) {
     // this refresh starts. Such an unread_count response can still be stale.
     const acknowledgedReadId = getState().getIn(['markers', 'notifications'], null);
     const readNotAcknowledged = acknowledgedReadId !== null && compareId(readIdAtRequest, String(acknowledgedReadId)) > 0;
-    const notificationTask = options.skipNotifications ? Promise.resolve(null) : api(getState).get('/api/v1/notifications', { params }).then(response => {
-      if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch() || !Array.isArray(response.data)) {
+    let notificationStatus = 'skipped';
+    const recovery = options.notificationRecovery;
+    const recoveryCancelled = () => recovery && recovery.cancelled;
+    const deliverNotifications = (notifications, unread, deliverOptions = {}) => {
+      if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch()) {
         return null;
       }
 
-      const notifications = response.data;
+      // The server count might have been computed before the user read
+      // notifications while these requests were in flight.
+      const latestState = getState();
+      const readAdvanced = compareId(latestState.getIn(['notifications', 'lastReadId'], '0'), readIdAtRequest) > 0;
+      const unreadReduced = latestState.getIn(['notifications', 'unread'], 0) < unreadAtRequest;
+      dispatch({
+        type: NOTIFICATIONS_FEED_MERGE,
+        notifications,
+        rules: currentEmojiMutes(),
+        unread: readNotAcknowledged || readAdvanced || unreadReduced ? undefined : unread,
+      });
 
-      dispatch(importFetchedAccounts(notifications.map(item => item && item.account).filter(Boolean)));
-      dispatch(importFetchedAccounts(notifications.map(item => item && item.report && item.report.target_account).filter(Boolean)));
-      dispatch(importFetchedStatuses(notifications.map(item => item && item.status).filter(Boolean)));
+      if (!deliverOptions.skipRelationships && !recoveryCancelled()) {
+        rememberRelationships(dispatch, getState, notifications);
+      }
 
-      const deliver = unread => {
-        if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch()) {
+      rememberMarkers(dispatch, getState);
+      return notifications;
+    };
+    const fetchNotificationSurfaces = (priorError) => {
+      if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch() || recoveryCancelled()) {
+        notificationStatus = 'stale';
+        return Promise.resolve(null);
+      }
+
+      if (recovery && notificationRefreshStatus(priorError) === 'limited') {
+        notificationStatus = 'limited';
+        return Promise.resolve(null);
+      }
+
+      return api(getState).get('/api/v1/notifications', { params }).then(response => {
+        if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch() || !Array.isArray(response.data)) {
+          notificationStatus = 'stale';
           return null;
         }
 
-        // The server count might have been computed before the user read
-        // notifications while these requests were in flight.
-        const latestState = getState();
-        const readAdvanced = compareId(latestState.getIn(['notifications', 'lastReadId'], '0'), readIdAtRequest) > 0;
-        const unreadReduced = latestState.getIn(['notifications', 'unread'], 0) < unreadAtRequest;
-        dispatch({
-          type: NOTIFICATIONS_FEED_MERGE,
-          notifications,
-          rules: currentEmojiMutes(),
-          unread: readNotAcknowledged || readAdvanced || unreadReduced ? undefined : unread,
+        const notifications = response.data;
+
+        dispatch(importFetchedAccounts(notifications.map(item => item && item.account).filter(Boolean)));
+        dispatch(importFetchedAccounts(notifications.map(item => item && item.report && item.report.target_account).filter(Boolean)));
+        dispatch(importFetchedStatuses(notifications.map(item => item && item.status).filter(Boolean)));
+
+        if (recoveryCancelled()) {
+          const delivered = deliverNotifications(notifications, undefined, { skipRelationships: true });
+
+          notificationStatus = 'stale';
+          return delivered;
+        }
+
+        return api(getState).get('/api/v1/notifications/unread_count', { params }).then(unreadResponse => {
+          const count = unreadResponse && unreadResponse.data ? unreadResponse.data.count : undefined;
+          const delivered = deliverNotifications(notifications, typeof count === 'number' ? count : undefined);
+
+          notificationStatus = delivered ? 'success' : 'stale';
+          return delivered;
+        }).catch(error => {
+          const limited = recovery && notificationRefreshStatus(error) === 'limited';
+
+          if (limited) {
+            const delivered = deliverNotifications(notifications, undefined, { skipRelationships: true });
+
+            notificationStatus = 'limited';
+            return delivered;
+          }
+
+          const delivered = deliverNotifications(notifications, undefined);
+
+          notificationStatus = delivered ? 'success' : 'stale';
+          return delivered;
         });
-        rememberRelationships(dispatch, getState, notifications);
-        rememberMarkers(dispatch, getState);
-        return notifications;
-      };
+      }, (error) => {
+        notificationStatus = notificationRefreshStatus(error);
+        return null;
+      });
+    };
+    let notificationTask;
 
-      return api(getState).get('/api/v1/notifications/unread_count', { params }).then(unreadResponse => {
-        const count = unreadResponse && unreadResponse.data ? unreadResponse.data.count : undefined;
+    if (options.skipNotifications) {
+      notificationTask = Promise.resolve(null);
+    } else if (recoveryCancelled()) {
+      notificationStatus = 'stale';
+      notificationTask = Promise.resolve(null);
+    } else if (recovery) {
+      notificationTask = new Promise(resolve => {
+        let settled = false;
+        const settle = (task) => {
+          if (settled) {
+            return;
+          }
 
-        return deliver(typeof count === 'number' ? count : undefined);
-      }).catch(() => deliver(undefined));
-    }, () => null);
+          settled = true;
+          resolve(task);
+        };
+        const cancel = followRecoveryNotificationFlight(recovery, (error) => {
+          recovery.unlistenFlight = null;
 
-    return Promise.all([statusTask, notificationTask]).then(() => null);
+          if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch()) {
+            notificationStatus = 'stale';
+            settle(Promise.resolve(null));
+            return;
+          }
+
+          settle(fetchNotificationSurfaces(error));
+        }, recovery.watchedFlight);
+
+        recovery.unlistenFlight = () => {
+          cancel();
+          notificationStatus = 'stale';
+          settle(Promise.resolve(null));
+        };
+      });
+    } else {
+      notificationTask = fetchNotificationSurfaces();
+    }
+
+    return Promise.all([statusTask, notificationTask]).then(() => notificationStatus);
   };
 }
 
@@ -762,6 +882,16 @@ export function syncEmojiMutes(options = {}) {
   return (dispatch, getState) => {
     // Explicit recovery mode is scoped to this tab and account. Do not fetch
     // rules, or let a later streaming revision put the UI back into stale.
+    const reportRecovery = (result) => {
+      const recovery = options.notificationRecovery;
+
+      if (!recovery || recovery.reported || recovery.cancelled) {
+        return;
+      }
+
+      recovery.report(result);
+    };
+
     if (emojiMuteBypassEnabled()) {
       dispatch({
         type: EMOJI_MUTES_APPLY,
@@ -769,6 +899,7 @@ export function syncEmojiMutes(options = {}) {
         revision: '0',
         recovered: true,
       });
+      reportRecovery('skipped');
       return Promise.resolve([]);
     }
 
@@ -778,7 +909,13 @@ export function syncEmojiMutes(options = {}) {
       dispatch({ type: EMOJI_MUTES_CONFIRM });
       const generation = beginEmojiMutePreferenceRead();
 
-      return dispatch(applyRemoteEmojiMutePreference({ generation })).catch(error => {
+      return dispatch(applyRemoteEmojiMutePreference({
+        generation,
+        notificationRecovery: options.notificationRecovery,
+      })).then(value => {
+        reportRecovery('skipped');
+        return value;
+      }).catch(error => {
         if (!emojiMutePreferenceReadCurrent(generation) || !emojiMutePreferenceConfirmationCurrent(confirmation)) {
           return null;
         }
@@ -788,17 +925,20 @@ export function syncEmojiMutes(options = {}) {
           type: EMOJI_MUTES_FAIL,
           failure: classifyEmojiMuteFetchError(error),
         });
+        reportRecovery(notificationRefreshStatus(error));
         return null;
       });
     }
 
     if (currentEmojiMuteBoot().availability === 'disabled') {
       dispatch({ type: EMOJI_MUTES_DISABLE });
+      reportRecovery('skipped');
       return Promise.resolve([]);
     }
 
     if (emojiMuteTemporarilyIgnored()) {
       dispatch({ type: EMOJI_MUTES_IGNORE });
+      reportRecovery('skipped');
       return Promise.resolve([]);
     }
 
@@ -807,10 +947,12 @@ export function syncEmojiMutes(options = {}) {
     // notifications before the columns exist. A preference change that
     // already invalidated the request must start its own GET.
     if (initialDocumentStillCurrent() && plainInitialFollowUp(options)) {
+      reportRecovery('skipped');
       return initialDocumentSync;
     }
 
     const generation = ++documentSyncGeneration;
+    let refreshStatus = null;
     emojiMuteCurrentSyncPending = true;
     let syncReleased = false;
     const releaseSync = () => {
@@ -853,7 +995,10 @@ export function syncEmojiMutes(options = {}) {
           })(dispatch, getState).then(() => mutes);
         }
 
-        return dispatch(revealEmojiMuteEffects(previousSignature)).then(() => mutes);
+        return dispatch(revealEmojiMuteEffects(previousSignature, options.notificationRecovery)).then(status => {
+          refreshStatus = status || 'skipped';
+          return mutes;
+        });
       }
 
       // Ignore or a completed OFF happened while this GET was in flight.
@@ -909,14 +1054,22 @@ export function syncEmojiMutes(options = {}) {
         return refreshEmojiMuteSurfaces({
           restoreWithheld: true,
           skipNotifications: true,
-        })(dispatch, getState).then(() => mutes);
+        })(dispatch, getState).then(status => {
+          refreshStatus = status;
+          return mutes;
+        });
       }
 
       return refreshEmojiMuteSurfaces({
         restoreStatuses: hideShrunk && !sameDocument,
         refetchLegacy: hideGrew && !sameDocument,
         restoreWithheld: true,
-      })(dispatch, getState);
+        skipNotifications: !!(options.notificationRecovery && options.notificationRecovery.cancelled),
+        notificationRecovery: options.notificationRecovery,
+      })(dispatch, getState).then(status => {
+        refreshStatus = status;
+        return mutes;
+      });
     }).catch(error => {
       if (generation !== documentSyncGeneration) {
         // The component that started this request has its own counter. Mark
@@ -947,6 +1100,7 @@ export function syncEmojiMutes(options = {}) {
         dispatch({ type: EMOJI_MUTES_FAIL, failure: blocked || failure });
       }
 
+      reportRecovery(notificationRefreshStatus(error));
       throw error;
     });
     const settled = syncPromise.finally(() => {
@@ -959,6 +1113,8 @@ export function syncEmojiMutes(options = {}) {
       if (stillNewest) {
         dispatch({ type: EMOJI_MUTES_SYNC_SETTLED });
       }
+
+      reportRecovery(refreshStatus || 'skipped');
     });
 
     if (options.bootstrap === true && !options.changed && options.verify !== true && !options.reconnect) {

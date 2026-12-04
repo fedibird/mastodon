@@ -352,6 +352,12 @@ const restartExternalReconnect = (dispatch, getState, timelineId) => {
   }
 };
 
+// A closed subscription must not leave a deferred catch-up behind. The
+// streaming owner calls this when nobody is still connected to the timeline.
+export const clearDeferredExternalReconnect = (timelineId) => {
+  deferredExternalReconnects.delete(timelineId);
+};
+
 const finishExternalReconnect = (dispatch, getState, timelineId) => {
   if (!deferredExternalReconnects.has(timelineId)) {
     return;
@@ -405,8 +411,11 @@ export function expandTimeline(timelineId, path, params = {}, done = noOp, optio
 
     dispatch(expandTimelineRequest(timelineId, isLoadingMore));
 
+    let failure = null;
+
     api(getState).get(path, { params }).then(response => {
       if (isStaleSplitTimeline(getState(), timelineId)) {
+        failure = true;
         return;
       }
 
@@ -446,13 +455,15 @@ export function expandTimeline(timelineId, path, params = {}, done = noOp, optio
         dispatch(submitMarkers());
       }
     }).catch(error => {
+      failure = error || true;
+
       if (isStaleSplitTimeline(getState(), timelineId)) {
         return;
       }
 
       dispatch(expandTimelineFail(timelineId, error, isLoadingMore));
     }).finally(() => {
-      done();
+      done(failure);
       finishExternalReconnect(dispatch, getState, timelineId);
     });
   };

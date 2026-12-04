@@ -9,9 +9,10 @@ import {
   expandListTimeline,
   connectTimeline,
   disconnectTimeline,
+  clearDeferredExternalReconnect,
 } from './timelines';
 import { getHomeVisibilities } from 'mastodon/selectors';
-import { updateNotifications, expandNotifications } from './notifications';
+import { updateNotifications, expandNotifications, openNotificationRecovery, followRecoveryNotificationFlight } from './notifications';
 import { updateConversations } from './conversations';
 import { updateEmojiReaction } from './interactions';
 import { applyRemoteEmojiMutePreference, syncEmojiMutes } from './emoji_mutes';
@@ -46,42 +47,320 @@ const { messages } = getLocale();
 const randomUpTo = max =>
   Math.floor(Math.random() * Math.floor(max));
 
+// One entry per live connectTimelineStream subscription. A column closing
+// must not flip the shared timeline offline while another column is up.
+const timelineMembers = new Map();
+
+/**
+ * @param {string} timelineId
+ * @param {{ state: string }} member
+ */
+const trackTimeline = (timelineId, member) => {
+  let members = timelineMembers.get(timelineId);
+
+  if (!members) {
+    members = new Set();
+    timelineMembers.set(timelineId, members);
+  }
+
+  members.add(member);
+};
+
+/**
+ * @param {string} timelineId
+ * @param {{ state: string }} member
+ */
+const untrackTimeline = (timelineId, member) => {
+  const members = timelineMembers.get(timelineId);
+
+  if (!members) {
+    return;
+  }
+
+  members.delete(member);
+
+  if (members.size === 0) {
+    timelineMembers.delete(timelineId);
+  }
+};
+
+/**
+ * @param {string} timelineId
+ * @param {{ state: string }} except
+ * @return {boolean}
+ */
+const timelineHasConnectedMember = (timelineId, except) => {
+  const members = timelineMembers.get(timelineId);
+
+  if (!members) {
+    return false;
+  }
+
+  let connected = false;
+
+  members.forEach(member => {
+    if (member !== except && member.state === 'connected') {
+      connected = true;
+    }
+  });
+
+  return connected;
+};
+
+/**
+ * @param {function(): void} done
+ * @return {boolean}
+ */
+const fallbackIsCurrent = done => typeof done.current !== 'function' || done.current();
+
+/**
+ * @param {function(): void} done
+ * @param {unknown} [error]
+ */
+const finishFallbackChain = (done, error) => {
+  if (typeof done === 'function') {
+    done(error);
+  }
+};
+
+const fallbackStatus = (error) => {
+  if (!error || typeof error !== 'object') {
+    return null;
+  }
+
+  const status = error.response && error.response.status;
+
+  return typeof status === 'number' ? status : null;
+};
+
+// 429 ends this series. A later poll is the single retry; reset headers stay in P1-D.
+// Other HTTP failures leave the generation free to fetch the next independent endpoint.
+const fallbackRateLimited = error => fallbackStatus(error) === 429;
+
+const continueIndependentFallback = (done, error, next) => {
+  if (!fallbackIsCurrent(done) || fallbackRateLimited(error)) {
+    finishFallbackChain(done, error);
+    return;
+  }
+
+  next();
+};
+
 /**
  * @param {string} timelineId
  * @param {string} channelName
  * @param {Object.<string, string>} params
  * @param {Object} options
- * @param {function(Function, Function): void} [options.fallback]
+ * @param {function(Function, Function, Function): void} [options.fallback]
  * @param {function(object): boolean} [options.accept]
  * @return {function(): void}
  */
 export const connectTimelineStream = (timelineId, channelName, params = {}, options = {}) =>
   connectStream(channelName, params, (dispatch, getState) => {
     const locale = getState().getIn(['meta', 'locale']);
-
-    let pollingId;
-    let sawDisconnect = false;
-
-    /**
-     * @param {function(Function, Function, Function): void} fallback
-     */
-    const useFallback = fallback => {
-      fallback(dispatch, getState, () => {
-        pollingId = setTimeout(() => useFallback(fallback), 20000 + randomUpTo(20000));
-      });
+    const member = {
+      state: 'new',
+      generation: 0,
+      timer: null,
+      activeGeneration: null,
+      catchUpSerial: 0,
     };
 
-    return {
-      onConnect() {
-        dispatch(connectTimeline(timelineId));
-        const reconnecting = sawDisconnect;
+    trackTimeline(timelineId, member);
 
-        if (sawDisconnect) {
-          sawDisconnect = false;
+    const isCurrentDisconnect = generation => member.state === 'disconnected' && member.generation === generation;
+
+    const clearTimer = () => {
+      if (member.timer !== null) {
+        clearTimeout(member.timer);
+        member.timer = null;
+      }
+    };
+
+    const scheduleFallback = (generation, delay) => {
+      if (!isCurrentDisconnect(generation) || member.timer !== null) {
+        return;
+      }
+
+      member.timer = setTimeout(() => {
+        member.timer = null;
+
+        if (!isCurrentDisconnect(generation)) {
+          return;
         }
 
+        runFallback(generation);
+      }, delay);
+    };
+
+    const runFallback = generation => {
+      if (!isCurrentDisconnect(generation) || typeof options.fallback !== 'function' || member.activeGeneration === generation) {
+        return;
+      }
+
+      member.activeGeneration = generation;
+
+      let settled = false;
+      const done = () => {
+        if (settled) {
+          return;
+        }
+
+        settled = true;
+
+        if (member.activeGeneration === generation) {
+          member.activeGeneration = null;
+        }
+
+        if (!isCurrentDisconnect(generation)) {
+          return;
+        }
+
+        scheduleFallback(generation, 20000 + randomUpTo(20000));
+      };
+
+      done.current = () => isCurrentDisconnect(generation);
+      done.trackFlight = (cancel) => {
+        if (member.fallbackFlightCancel && member.fallbackFlightCancel !== cancel) {
+          member.fallbackFlightCancel();
+        }
+
+        member.fallbackFlightCancel = typeof cancel === 'function' ? cancel : null;
+      };
+
+      try {
+        options.fallback(dispatch, getState, done);
+      } catch (error) {
+        done();
+      }
+    };
+
+    const cancelReconnectRecovery = () => {
+      if (member.fallbackFlightCancel) {
+        member.fallbackFlightCancel();
+        member.fallbackFlightCancel = null;
+      }
+
+      if (member.flightCancel) {
+        member.flightCancel();
+        member.flightCancel = null;
+      }
+
+      if (member.recovery) {
+        member.recovery.cancel();
+        member.recovery = null;
+      }
+    };
+
+    // The old fallback series stays stopped. Emoji mute reports whether it
+    // actually refreshed notifications. This generation then does at most one
+    // independent read, and one announcements read, unless that result is 429.
+    const recoverUserReconnectGaps = () => {
+      cancelReconnectRecovery();
+
+      const serial = ++member.catchUpSerial;
+      const current = () => member.state === 'connected' && member.catchUpSerial === serial;
+      const recovery = openNotificationRecovery();
+
+      member.recovery = recovery;
+
+      const announcements = () => {
+        if (!current()) {
+          return;
+        }
+
+        dispatch(fetchAnnouncements((error) => {
+          if (!current() || fallbackRateLimited(error)) {
+            return;
+          }
+        }));
+      };
+
+      const notifications = () => {
+        if (!current()) {
+          return;
+        }
+
+        const notificationState = getState().get('notifications');
+
+        if (!notificationState || typeof notificationState.get !== 'function') {
+          announcements();
+          return;
+        }
+
+        member.flightCancel = followRecoveryNotificationFlight(member, (error) => {
+          member.flightCancel = null;
+
+          if (!current() || fallbackRateLimited(error)) {
+            return;
+          }
+
+          dispatch(expandNotifications({}, (nextError) => {
+            if (!current() || fallbackRateLimited(nextError)) {
+              return;
+            }
+
+            announcements();
+          }));
+        }, recovery.watchedFlight);
+      };
+
+      recovery.listen((result) => {
+        if (!current()) {
+          return;
+        }
+
+        if (result === 'limited') {
+          return;
+        }
+
+        if (result === 'success') {
+          announcements();
+          return;
+        }
+
+        notifications();
+      });
+
+      const sync = dispatch(syncEmojiMutes({
+        verify: true,
+        reconnect: true,
+        notificationRecovery: recovery,
+      }));
+      const settled = sync && typeof sync.then === 'function' ? sync : Promise.resolve();
+
+      settled.catch(() => {}).then(() => {
+        if (!recovery.reported && !recovery.cancelled) {
+          recovery.report('skipped');
+        }
+      }).catch(() => {});
+    };
+
+    const handlers = {
+      onConnect() {
+        if (member.state === 'disposed') {
+          return;
+        }
+
+        // A repeated open while already connected is not a connection boundary.
+        if (member.state === 'connected') {
+          clearTimer();
+          return;
+        }
+
+        const reconnecting = member.state === 'disconnected';
+
+        member.state = 'connected';
+        clearTimer();
+        dispatch(connectTimeline(timelineId));
+
         if (channelName === 'user') {
-          dispatch(syncEmojiMutes({ verify: reconnecting, reconnect: reconnecting })).catch(() => {});
+          // A reconnect reports through the recovery below. A second sync here
+          // would confirm the preference early and start another notification read.
+          if (!reconnecting) {
+            dispatch(syncEmojiMutes({ verify: false, reconnect: false })).catch(() => {});
+          }
+
           dispatch(scheduleFiltersRefresh());
           dispatch(retryFilterReconciliation());
           dispatch(refreshExternalFeedCapability());
@@ -110,29 +389,63 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
         if (reconnecting) {
           if (channelName === 'user') {
             dispatch(expandHomeTimeline({ visibilities: getHomeVisibilities(getState()), externalReconnect: true }));
+            recoverUserReconnectGaps(dispatch, getState);
           }
 
           if (channelName === 'list' && params.list) {
             dispatch(expandListTimeline(params.list, { externalReconnect: true }));
           }
         }
-
-        if (pollingId) {
-          clearTimeout(pollingId);
-          pollingId = null;
-        }
       },
 
       onDisconnect() {
-        sawDisconnect = true;
-        dispatch(disconnectTimeline(timelineId));
+        if (member.state === 'disposed' || member.state === 'disconnected') {
+          return;
+        }
 
-        if (options.fallback) {
-          pollingId = setTimeout(() => useFallback(options.fallback), randomUpTo(40000));
+        member.state = 'disconnected';
+        member.generation += 1;
+        member.catchUpSerial += 1;
+        cancelReconnectRecovery();
+
+        if (!timelineHasConnectedMember(timelineId, member)) {
+          clearDeferredExternalReconnect(timelineId);
+          dispatch(disconnectTimeline(timelineId));
+        }
+
+        if (typeof options.fallback === 'function') {
+          scheduleFallback(member.generation, randomUpTo(40000));
+        }
+      },
+
+      onDispose() {
+        if (member.state === 'disposed') {
+          return;
+        }
+
+        const wasConnected = member.state === 'connected';
+
+        member.state = 'disposed';
+        member.generation += 1;
+        member.catchUpSerial += 1;
+        cancelReconnectRecovery();
+        clearTimer();
+        untrackTimeline(timelineId, member);
+
+        if (!timelineHasConnectedMember(timelineId, member)) {
+          clearDeferredExternalReconnect(timelineId);
+
+          if (wasConnected) {
+            dispatch(disconnectTimeline(timelineId));
+          }
         }
       },
 
       onReceive (data) {
+        if (member.state === 'disposed') {
+          return;
+        }
+
         switch(data.event) {
         case 'filters_changed':
           if (channelName === 'user') dispatch(scheduleFiltersRefresh());
@@ -195,6 +508,10 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
         }
       },
     };
+
+    member.release = () => handlers.onDispose();
+
+    return handlers;
   });
 
 /**
@@ -202,22 +519,32 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
  * @param {function(): void} done
  */
 const refreshHomeTimelineAndNotification = (dispatch, getState, done) => {
+  if (!fallbackIsCurrent(done)) {
+    finishFallbackChain(done);
+    return;
+  }
+
   const visibilities = getHomeVisibilities(getState());
 
   // since_id cannot see an external id that landed behind the loaded top.
   // The loaded-range reconcile pages that interior with max_id.
   dispatch(resumeExternalFeedViews({ keys: ['home'], targets: [{ type: 'home' }] }));
-  dispatch(expandHomeTimeline({ visibilities }, () =>
-    dispatch(expandNotifications({}, () =>
-      dispatch(fetchAnnouncements(done))))));
+  dispatch(expandHomeTimeline({ visibilities }, (error) => {
+    continueIndependentFallback(done, error, () => {
+      dispatch(expandNotifications({ followFlight: done }, (notifyError) => {
+        continueIndependentFallback(done, notifyError, () => {
+          dispatch(fetchAnnouncements((announceError) => {
+            finishFallbackChain(done, announceError);
+          }));
+        });
+      }));
+    });
+  }));
 };
 
 const refreshListTimeline = (listId) => (dispatch, getState, done) => {
-  if (typeof getState !== 'function') {
-    if (typeof done === 'function') {
-      done();
-    }
-
+  if (typeof getState !== 'function' || !fallbackIsCurrent(done)) {
+    finishFallbackChain(done);
     return;
   }
 
@@ -225,12 +552,29 @@ const refreshListTimeline = (listId) => (dispatch, getState, done) => {
     keys: [`list:${listId}`],
     targets: [{ type: 'list', id: String(listId) }],
   }));
-  dispatch(expandListTimeline(listId, {}, done));
+  dispatch(expandListTimeline(listId, {}, (error) => {
+    finishFallbackChain(done, error);
+  }));
 };
 
 /**
  * @return {function(): void}
  */
+// Disposes every live timeline subscription, including its fallback timer.
+export const disposeStreamingTimelineMembersForTests = () => {
+  const live = [];
+
+  timelineMembers.forEach(members => {
+    members.forEach(member => live.push(member));
+  });
+
+  live.forEach(member => {
+    if (member.state !== 'disposed' && typeof member.release === 'function') {
+      member.release();
+    }
+  });
+};
+
 export const connectUserStream = () =>
   connectTimelineStream('home', 'user', {}, { fallback: refreshHomeTimelineAndNotification });
 
