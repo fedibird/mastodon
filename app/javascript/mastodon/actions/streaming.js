@@ -12,7 +12,7 @@ import {
   clearDeferredExternalReconnect,
 } from './timelines';
 import { getHomeVisibilities } from 'mastodon/selectors';
-import { updateNotifications, expandNotifications, followNotificationFlight, openNotificationRecovery } from './notifications';
+import { updateNotifications, expandNotifications, openNotificationRecovery, followRecoveryNotificationFlight } from './notifications';
 import { updateConversations } from './conversations';
 import { updateEmojiReaction } from './interactions';
 import { applyRemoteEmojiMutePreference, syncEmojiMutes } from './emoji_mutes';
@@ -288,7 +288,7 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
           return;
         }
 
-        member.flightCancel = followNotificationFlight(member, (error) => {
+        member.flightCancel = followRecoveryNotificationFlight(member, (error) => {
           member.flightCancel = null;
 
           if (!current() || fallbackRateLimited(error)) {
@@ -302,7 +302,7 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
 
             announcements();
           }));
-        }, recovery.watchedFlight || undefined);
+        }, recovery.watchedFlight);
       };
 
       recovery.listen((result) => {

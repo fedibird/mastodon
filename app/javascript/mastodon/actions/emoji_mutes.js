@@ -1,7 +1,7 @@
 import api from 'mastodon/api';
 import compareId from 'mastodon/compare_id';
 import { importFetchedAccounts, importFetchedStatuses } from './importer';
-import { NOTIFICATIONS_FEED_MERGE, followNotificationFlight, notificationExcludeTypes } from './notifications';
+import { NOTIFICATIONS_FEED_MERGE, followRecoveryNotificationFlight, notificationExcludeTypes } from './notifications';
 import { submitMarkers } from './markers';
 import { fetchRelationships } from './accounts';
 import {
@@ -736,7 +736,7 @@ export function refreshEmojiMuteSurfaces(options = {}) {
           settled = true;
           resolve(task);
         };
-        const cancel = followNotificationFlight(recovery, (error) => {
+        const cancel = followRecoveryNotificationFlight(recovery, (error) => {
           recovery.unlistenFlight = null;
 
           if (!surfaceRefreshCurrent(generation) || notificationEpoch !== emojiMuteNotificationFetchEpoch()) {
@@ -746,7 +746,7 @@ export function refreshEmojiMuteSurfaces(options = {}) {
           }
 
           settle(fetchNotificationSurfaces(error));
-        }, recovery.watchedFlight || undefined);
+        }, recovery.watchedFlight);
 
         recovery.unlistenFlight = () => {
           cancel();

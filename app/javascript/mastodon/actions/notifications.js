@@ -215,6 +215,48 @@ export const followNotificationFlight = (key, waiter, watched) => {
   };
 };
 
+const notificationLimited = (error) => !!(error && error.response && error.response.status === 429);
+
+// A 429 from the read that was already running at reconnect stays with this
+// recovery. Any other finished read does not: the recovery then follows the
+// read that is on the wire now, at most once more.
+export function notificationRecoveryFlight(watched) {
+  if (watched && (!watched.settled || notificationLimited(watched.error))) {
+    return watched;
+  }
+
+  return undefined;
+}
+
+export function followRecoveryNotificationFlight(key, waiter, watched) {
+  let cancel = () => {};
+  let ticket = 0;
+
+  const listen = (target, allowHop) => {
+    const mine = ++ticket;
+    const remove = followNotificationFlight(key, (error) => {
+      const live = notificationFlight && !notificationFlight.settled ? notificationFlight : null;
+
+      if (!notificationLimited(error) && allowHop && live && live !== target) {
+        listen(undefined, false);
+        return;
+      }
+
+      waiter(error);
+    }, target);
+
+    if (mine === ticket) {
+      cancel = remove;
+    }
+  };
+
+  const selected = notificationRecoveryFlight(watched);
+
+  listen(selected, !!(selected && !selected.settled));
+
+  return () => cancel();
+}
+
 export function expandNotifications({ maxId, followFlight } = {}, done = noOp) {
   return (dispatch, getState) => {
     const notifications = getState().get('notifications');

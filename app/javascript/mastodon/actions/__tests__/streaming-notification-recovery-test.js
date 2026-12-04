@@ -985,4 +985,196 @@ describe('reconnect notification recovery with emoji mute', () => {
     expect(failed.store.getState().getIn(['notifications', 'items']).some(item => item.get('id') === '9')).toBe(true);
     failed.stop();
   });
+
+  it('follows the later notification read when the reconnect read already succeeded', async () => {
+    let releaseDocument;
+    let releaseFirst;
+    let rejectSecond;
+
+    routes[EMOJI_MUTES] = {
+      pending: new Promise(resolve => {
+        releaseDocument = resolve;
+      }),
+    };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise(resolve => {
+        releaseFirst = resolve;
+      }),
+    };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const limited = harness();
+
+    limited.availability.noteEmojiMuteEnabledLocally();
+    limited.store.dispatch(limited.expandNotifications());
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    reconnect(limited, limited.client);
+    releaseFirst({ data: [] });
+    await flush();
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectSecond = reject;
+      }),
+    };
+    limited.store.dispatch(limited.expandNotifications());
+    expect(calls(NOTIFICATIONS)).toBe(2);
+    releaseDocument({ data: emojiDocument });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(2);
+    rejectSecond({ response: { status: 429 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(2);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    limited.stop();
+
+    releaseDocument = null;
+    releaseFirst = null;
+    rejectSecond = null;
+    routes[EMOJI_MUTES] = {
+      pending: new Promise(resolve => {
+        releaseDocument = resolve;
+      }),
+    };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise(resolve => {
+        releaseFirst = resolve;
+      }),
+    };
+    const recovered = harness();
+
+    recovered.availability.noteEmojiMuteEnabledLocally();
+    recovered.store.dispatch(recovered.expandNotifications());
+    reconnect(recovered, recovered.client);
+    releaseFirst({ data: [] });
+    await flush();
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectSecond = reject;
+      }),
+    };
+    recovered.store.dispatch(recovered.expandNotifications());
+    releaseDocument({ data: emojiDocument });
+    await flush();
+    routes[NOTIFICATIONS] = { data: [] };
+    rejectSecond({ response: { status: 500 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(5);
+    expect(calls(ANNOUNCEMENTS)).toBe(1);
+    recovered.stop();
+  });
+
+  it('does not treat a newer notification read as success after the watched read settles', async () => {
+    let releaseFirst;
+    let rejectSecond;
+    const firstRead = new Promise(resolve => {
+      releaseFirst = resolve;
+    });
+
+    routes[EMOJI_MUTES] = { data: emojiDocument };
+    routes[NOTIFICATIONS] = { pending: firstRead };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const loaded = harness();
+    const { notificationFlightWaiterCount } = require('../notifications');
+
+    loaded.availability.noteEmojiMuteEnabledLocally();
+    loaded.emoji.installEmojiMutesForTests(emojiDocument);
+    loaded.store.dispatch(loaded.expandNotifications());
+    reconnect(loaded, loaded.client);
+    await flush();
+    expect(notificationFlightWaiterCount()).toBe(1);
+    firstRead.then(() => {
+      routes[NOTIFICATIONS] = {
+        pending: new Promise((resolve, reject) => {
+          rejectSecond = reject;
+        }),
+      };
+      loaded.store.dispatch(loaded.expandNotifications());
+    }).catch(() => {});
+    releaseFirst({ data: [] });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(2);
+    rejectSecond({ response: { status: 429 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(2);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    loaded.stop();
+  });
+
+  it('follows the later notification read through the disabled streaming recovery', async () => {
+    let rejectPreference;
+    let releaseFirst;
+    let rejectSecond;
+
+    routes[PREFERENCE] = {
+      pending: new Promise((resolve, reject) => {
+        rejectPreference = reject;
+      }),
+    };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise(resolve => {
+        releaseFirst = resolve;
+      }),
+    };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const limited = harness();
+
+    limited.store.dispatch(limited.expandNotifications());
+    reconnect(limited, limited.client);
+    releaseFirst({ data: [] });
+    await flush();
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectSecond = reject;
+      }),
+    };
+    limited.store.dispatch(limited.expandNotifications());
+    expect(calls(NOTIFICATIONS)).toBe(2);
+    rejectPreference({ response: { status: 500 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(2);
+    rejectSecond({ response: { status: 429 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(2);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    limited.stop();
+
+    rejectPreference = null;
+    releaseFirst = null;
+    rejectSecond = null;
+    routes[PREFERENCE] = {
+      pending: new Promise((resolve, reject) => {
+        rejectPreference = reject;
+      }),
+    };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise(resolve => {
+        releaseFirst = resolve;
+      }),
+    };
+    const recovered = harness();
+
+    recovered.store.dispatch(recovered.expandNotifications());
+    reconnect(recovered, recovered.client);
+    releaseFirst({ data: [] });
+    await flush();
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectSecond = reject;
+      }),
+    };
+    recovered.store.dispatch(recovered.expandNotifications());
+    rejectPreference({ response: { status: 500 } });
+    await flush();
+    routes[NOTIFICATIONS] = { data: [] };
+    rejectSecond({ response: { status: 500 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(5);
+    expect(calls(ANNOUNCEMENTS)).toBe(1);
+    recovered.stop();
+  });
 });
