@@ -113,6 +113,22 @@ const emojiDocument = {
   emoji_mutes: [],
 };
 
+const mentionNotification = {
+  id: '9',
+  type: 'mention',
+  created_at: '2026-01-01T00:00:00.000Z',
+  account: {
+    id: '2',
+    acct: 'user',
+    username: 'user',
+    display_name: 'User',
+    emojis: [],
+    note: '',
+    followed_message: '',
+    url: 'https://example.test/@user',
+  },
+};
+
 const flush = async () => {
   for (let index = 0; index < 30; index += 1) {
     // eslint-disable-next-line no-await-in-loop
@@ -553,21 +569,7 @@ describe('reconnect notification recovery with emoji mute', () => {
   it('stops after an unread 429 and keeps the delivered notification list', async () => {
     routes[EMOJI_MUTES] = { data: emojiDocument };
     routes[NOTIFICATIONS] = {
-      data: [{
-        id: '9',
-        type: 'mention',
-        created_at: '2026-01-01T00:00:00.000Z',
-        account: {
-          id: '2',
-          acct: 'user',
-          username: 'user',
-          display_name: 'User',
-          emojis: [],
-          note: '',
-          followed_message: '',
-          url: 'https://example.test/@user',
-        },
-      }],
+      data: [mentionNotification],
     };
     routes[UNREAD] = { error: { response: { status: 429 } } };
     routes[ANNOUNCEMENTS] = { data: [] };
@@ -809,5 +811,178 @@ describe('reconnect notification recovery with emoji mute', () => {
     releaseDocument({ data: emojiDocument });
     await flush();
     loaded.stop();
+  });
+
+  const relationshipCalls = () => mockGet.mock.calls.filter(call => String(call[0]).indexOf('/api/v1/accounts/relationships') === 0).length;
+
+  it('joins a notification read that starts during an enabled sync', async () => {
+    let releaseDocument;
+    let rejectNotes;
+
+    routes[EMOJI_MUTES] = {
+      pending: new Promise(resolve => {
+        releaseDocument = resolve;
+      }),
+    };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectNotes = reject;
+      }),
+    };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const limited = harness();
+
+    limited.availability.noteEmojiMuteEnabledLocally();
+    reconnect(limited, limited.client);
+    expect(calls(EMOJI_MUTES)).toBe(1);
+    expect(calls(NOTIFICATIONS)).toBe(0);
+    limited.store.dispatch(limited.expandNotifications());
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    releaseDocument({ data: emojiDocument });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    rejectNotes({ response: { status: 429 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    limited.stop();
+
+    releaseDocument = null;
+    rejectNotes = null;
+    routes[EMOJI_MUTES] = {
+      pending: new Promise(resolve => {
+        releaseDocument = resolve;
+      }),
+    };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectNotes = reject;
+      }),
+    };
+    const recovered = harness();
+
+    recovered.availability.noteEmojiMuteEnabledLocally();
+    reconnect(recovered, recovered.client);
+    recovered.store.dispatch(recovered.expandNotifications());
+    releaseDocument({ data: emojiDocument });
+    await flush();
+    routes[NOTIFICATIONS] = { data: [] };
+    rejectNotes({ response: { status: 500 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(3);
+    expect(calls(ANNOUNCEMENTS)).toBe(1);
+    recovered.stop();
+  });
+
+  it('joins a notification read that starts during a disabled sync', async () => {
+    let releasePreference;
+    let rejectNotes;
+
+    routes[PREFERENCE] = {
+      pending: new Promise(resolve => {
+        releasePreference = resolve;
+      }),
+    };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectNotes = reject;
+      }),
+    };
+    routes[UNREAD] = { data: { count: 0 } };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const limited = harness();
+
+    reconnect(limited, limited.client);
+    expect(calls(PREFERENCE)).toBe(1);
+    limited.store.dispatch(limited.expandNotifications());
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    releasePreference({ data: preference(false) });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    rejectNotes({ response: { status: 429 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    limited.stop();
+
+    releasePreference = null;
+    rejectNotes = null;
+    routes[PREFERENCE] = {
+      pending: new Promise(resolve => {
+        releasePreference = resolve;
+      }),
+    };
+    routes[NOTIFICATIONS] = {
+      pending: new Promise((resolve, reject) => {
+        rejectNotes = reject;
+      }),
+    };
+    const recovered = harness();
+
+    reconnect(recovered, recovered.client);
+    recovered.store.dispatch(recovered.expandNotifications());
+    releasePreference({ data: preference(false) });
+    await flush();
+    routes[NOTIFICATIONS] = { data: [] };
+    routes[UNREAD] = { data: { count: 0 } };
+    rejectNotes({ response: { status: 500 } });
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(3);
+    expect(calls(ANNOUNCEMENTS)).toBe(1);
+    recovered.stop();
+  });
+
+  it('does not fetch relationships when unread settles after disconnect', async () => {
+    let releaseSuccess;
+    let rejectFailure;
+
+    routes[EMOJI_MUTES] = { data: emojiDocument };
+    routes[NOTIFICATIONS] = { data: [mentionNotification] };
+    routes[UNREAD] = {
+      pending: new Promise(resolve => {
+        releaseSuccess = resolve;
+      }),
+    };
+    routes[ANNOUNCEMENTS] = { data: [] };
+    routes[HOME] = { data: [] };
+    const disconnected = harness();
+
+    disconnected.availability.noteEmojiMuteEnabledLocally();
+    disconnected.emoji.installEmojiMutesForTests(emojiDocument);
+    reconnect(disconnected, disconnected.client);
+    await flush();
+    expect(calls(NOTIFICATIONS)).toBe(1);
+    expect(calls(UNREAD)).toBe(1);
+    disconnected.client.readyState = disconnected.WebSocketClient.CLOSED;
+    disconnected.client.onclose();
+    releaseSuccess({ data: { count: 1 } });
+    await flush();
+    expect(relationshipCalls()).toBe(0);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    expect(disconnected.store.getState().getIn(['notifications', 'items']).some(item => item.get('id') === '9')).toBe(true);
+    disconnected.stop();
+
+    routes[UNREAD] = {
+      pending: new Promise((resolve, reject) => {
+        rejectFailure = reject;
+      }),
+    };
+    const failed = harness();
+
+    failed.availability.noteEmojiMuteEnabledLocally();
+    failed.emoji.installEmojiMutesForTests(emojiDocument);
+    reconnect(failed, failed.client);
+    await flush();
+    failed.client.readyState = failed.WebSocketClient.CLOSED;
+    failed.client.onclose();
+    rejectFailure({ response: { status: 500 } });
+    await flush();
+    expect(relationshipCalls()).toBe(0);
+    expect(calls(ANNOUNCEMENTS)).toBe(0);
+    expect(failed.store.getState().getIn(['notifications', 'items']).some(item => item.get('id') === '9')).toBe(true);
+    failed.stop();
   });
 });

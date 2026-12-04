@@ -302,7 +302,7 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
 
             announcements();
           }));
-        }, recovery.watchedFlight);
+        }, recovery.watchedFlight || undefined);
       };
 
       recovery.listen((result) => {

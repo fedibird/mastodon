@@ -655,7 +655,7 @@ export function refreshEmojiMuteSurfaces(options = {}) {
         unread: readNotAcknowledged || readAdvanced || unreadReduced ? undefined : unread,
       });
 
-      if (!deliverOptions.skipRelationships) {
+      if (!deliverOptions.skipRelationships && !recoveryCancelled()) {
         rememberRelationships(dispatch, getState, notifications);
       }
 
@@ -746,7 +746,7 @@ export function refreshEmojiMuteSurfaces(options = {}) {
           }
 
           settle(fetchNotificationSurfaces(error));
-        }, recovery.watchedFlight);
+        }, recovery.watchedFlight || undefined);
 
         recovery.unlistenFlight = () => {
           cancel();
