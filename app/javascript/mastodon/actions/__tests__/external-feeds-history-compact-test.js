@@ -1313,7 +1313,10 @@ describe('normal home and list history compact pages', () => {
         filtered: [{ filter: hideDefinition, status_matches: ['85'] }],
       }),
     ]));
-    const ruledGeneration = publishFilters(ruled, [hideDefinition, warnFilter]);
+    const ruledGeneration = publishFilters(ruled, [{
+      ...hideDefinition,
+      statuses: [{ id: 'fs85', status_id: '85' }],
+    }, warnFilter]);
 
     finishMatch(ruled, ruledGeneration, 1, { 30: [] });
     state = ruled.read();
@@ -1350,6 +1353,87 @@ describe('normal home and list history compact pages', () => {
     state = stale.read();
     expect(state.getIn(['filterMatches', 'entries', '30'])).toBeUndefined();
     expect(view(state, '85').get('matched_filters')).toEqual(ImmutableList(['Careful']));
+  });
+
+  it('keeps a status-id rule only when it names this boost and the definition still lists it', () => {
+    const select = makeGetStatus();
+    const view = (state, id) => select(state, { id, contextType: 'home' });
+    const open = (filtered, filters, matches = { 30: [] }) => {
+      const box = harness({ key: 'list:4', items: [], permitted: false });
+
+      box.dispatch(importFetchedStatuses([
+        status('30', { account: account('3'), content: '<p>NEW</p>', filtered: [], poll }),
+        status('85', { account: account('8'), content: '<p>boost</p>', reblog: '30', filtered }),
+      ]));
+      const generation = publishFilters(box, filters);
+
+      finishMatch(box, generation, 1, matches);
+
+      return box.read();
+    };
+    const wrapperRule = {
+      ...hideDefinition,
+      statuses: [{ id: 'fs85', status_id: '85' }],
+    };
+    const hidden = open(
+      [{ filter: '9', status_matches: ['85'] }],
+      [wrapperRule, warnFilter],
+    );
+
+    expect(view(hidden, '85')).toBeNull();
+
+    const originalOnly = open(
+      [{ filter: '9', status_matches: ['30'] }],
+      [wrapperRule, warnFilter],
+    );
+
+    expect(view(originalOnly, '85')).not.toBeNull();
+    expect(view(originalOnly, '85').get('matched_filters')).toEqual(false);
+
+    const removedRule = {
+      ...hideDefinition,
+      statuses: [{ id: 'fs99', status_id: '99' }],
+    };
+    const dropped = open(
+      [{ filter: '9', status_matches: ['85'] }],
+      [removedRule, warnFilter],
+    );
+
+    expect(dropped.getIn(['filters', '9', 'keywords']).size).toBe(1);
+    expect(view(dropped, '85')).not.toBeNull();
+    expect(dropped.getIn(['statuses', '85', 'filtered', 0, 'status_matches']).toArray()).toEqual(['85']);
+
+    const both = open(
+      [{ filter: '9', status_matches: ['30', '85'] }],
+      [wrapperRule, warnFilter],
+    );
+
+    expect(view(both, '85')).toBeNull();
+
+    const compatible = { ...hideDefinition };
+
+    delete compatible.statuses;
+    const legacy = open(
+      [{ filter: '9', status_matches: ['85'] }],
+      [compatible, warnFilter],
+    );
+
+    expect(legacy.getIn(['filters', '9']).has('statuses')).toBe(false);
+    expect(view(legacy, '85')).toBeNull();
+
+    const warnRule = {
+      ...warnFilter,
+      keywords: [{ keyword: 'boost', whole_word: false }],
+      statuses: [{ id: 'fs-warn', status_id: '85' }],
+    };
+    const duplicate = open(
+      [{ filter: warnRule, status_matches: ['85'] }],
+      [warnRule],
+      { 30: ['warn1'] },
+    );
+
+    expect(view(duplicate, '85')).not.toBeNull();
+    expect(view(duplicate, '85').get('matched_filters').toArray()).toEqual(['Careful']);
   });
 
   it('does not clear a hide when only the filter target changes, and does clear a matching target', async () => {

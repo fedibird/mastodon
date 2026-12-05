@@ -140,10 +140,48 @@ export const makeGetStatus = () => {
         if (ownOverlay) {
           filterResults = ownOverlay;
         } else if (reblogOverlay) {
-          const statusRules = (statusBase.get('filtered') || ImmutableList()).filter(result => {
-            const matches = result && result.get && result.get('status_matches');
+          const wrapperId = String(statusBase.get('id'));
+          const filterIdOf = (result) => {
+            const filter = result && result.get && result.get('filter');
 
-            return !!(matches && matches.size);
+            if (filter && filter.get) {
+              return String(filter.get('id') || '');
+            }
+
+            return filter === undefined || filter === null ? '' : String(filter);
+          };
+          const listed = (value) => value && value.some;
+          const covered = new Set(reblogOverlay.map(filterIdOf).toArray());
+          const statusRules = (statusBase.get('filtered') || ImmutableList()).filter(result => {
+            const filterId = filterIdOf(result);
+
+            if (!filterId || covered.has(filterId) || !listed(result.get('status_matches'))) {
+              return false;
+            }
+
+            if (!result.get('status_matches').some(id => String(id) === wrapperId)) {
+              return false;
+            }
+
+            const definition = filters.get(filterId);
+
+            if (!definition || !definition.get) {
+              return false;
+            }
+
+            // A full definition lists every status rule. A wrapper id that is
+            // no longer listed is a stale page result. A payload without
+            // `statuses` keeps a match that names this wrapper.
+            if (definition.has('statuses')) {
+              const rules = definition.get('statuses');
+
+              if (!listed(rules) || !rules.some(rule => rule && rule.get && String(rule.get('status_id')) === wrapperId)) {
+                return false;
+              }
+            }
+
+            covered.add(filterId);
+            return true;
           });
 
           filterResults = reblogOverlay.concat(statusRules);

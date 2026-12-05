@@ -182,6 +182,55 @@ describe('makeGetStatus FilterResult pipeline', () => {
     expect(select(stale, props).get('matched_filters').toJS()).toEqual(['spoiler']);
   });
 
+  it('ignores an original-post status id and a wrapper rule the definition no longer lists', () => {
+    const select = makeGetStatus();
+    const props = { id: 's1', contextType: 'home' };
+    const hide = {
+      id: '9',
+      title: 'Spam',
+      context: ['home'],
+      filter_action: 'hide',
+      expires_at: null,
+      keywords: [{ keyword: 'kept', whole_word: false }],
+      statuses: [{ id: 'fs1', status_id: 's1' }],
+    };
+    const reblogAccount = { id: 'author' };
+    const stateFor = (statusMatches, definition) => buildState({
+      filters: { 1: warnFilter, 9: definition },
+      status: baseStatus({
+        filtered: [{ filter: '9', status_matches: statusMatches }],
+        reblog: 's2',
+      }),
+      reblog: {
+        id: 's2',
+        account: reblogAccount.id,
+        reblog: null,
+        quote_id: null,
+        filtered: [{ filter: '1' }],
+      },
+      account: otherAccount,
+      reblogAccount,
+    }).set('filterMatches', fromJS({
+      generation: 2,
+      entries: { s2: { resultGeneration: 2, filterIds: [] } },
+    }));
+
+    expect(select(stateFor(['s1'], hide), props)).toBeNull();
+    expect(select(stateFor(['s2'], hide), props)).not.toBeNull();
+    expect(select(stateFor(['s2', 's1'], hide), props)).toBeNull();
+    expect(select(stateFor(['s1'], { ...hide, statuses: [{ id: 'fs-other', status_id: 'other' }] }), props)).not.toBeNull();
+
+    const shared = stateFor(['s1'], {
+      ...warnFilter,
+      statuses: [{ id: 'fs-warn', status_id: 's1' }],
+    }).setIn(['statuses', 's1', 'filtered'], fromJS([{ filter: '1', status_matches: ['s1'] }]))
+      .setIn(['filterMatches', 'entries', 's2', 'filterIds'], fromJS(['1']));
+    const warned = select(shared, props);
+
+    expect(warned).not.toBeNull();
+    expect(warned.get('matched_filters').toArray()).toEqual(['spoiler']);
+  });
+
   it('uses the reblog FilterResult when the outer status is a reblog', () => {
     const reblogAccount = { id: 'author' };
     const state = buildState({
