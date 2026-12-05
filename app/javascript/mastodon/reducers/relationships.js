@@ -128,7 +128,7 @@ export default function relationships(state = initialState, action) {
     return bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, -1, ['blocking']);
   case ACCOUNT_MUTE_SUCCESS:
   case ACCOUNT_UNMUTE_SUCCESS:
-    return bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, 0, ['muting']);
+    return bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, 0, ['muting', 'muting_notifications']);
   case ACCOUNT_NOTIFICATIONS_SUCCESS:
   case ACCOUNT_PIN_SUCCESS:
   case ACCOUNT_UNPIN_SUCCESS:

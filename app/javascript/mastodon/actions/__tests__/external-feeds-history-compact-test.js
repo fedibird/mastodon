@@ -2217,6 +2217,104 @@ describe('normal home and list history compact pages', () => {
     expect(keptMute.read().getIn(['statuses', '90', 'content'])).toBe('<p>kept</p>');
   });
 
+  it('keeps a mute saved by another history page and clears a quote without its body', async () => {
+    let releaseHome;
+    const home = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path !== '/api/v1/timelines/home') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          releaseHome = () => resolve({
+            status: 200,
+            data: {
+              statuses: [
+                compactStatus('150', '9', { content: '<p>hidden</p>' }),
+                compactStatus('140', '4', { content: '<p>live</p>' }),
+              ],
+              accounts: [account('9'), account('4')],
+              relationships: [wireRelationship('9', { muting: false })],
+            },
+          });
+        });
+      },
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    home.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    home.dispatch({
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [wireRelationship('9', { muting: true, muting_notifications: true })],
+    });
+    releaseHome();
+    await settle();
+    expect(home.read().getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '140', '100']);
+    expect(home.read().getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(home.read().getIn(['relationships', '9', 'muting_notifications'])).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    const remute = harness({
+      key: 'list:4',
+      items: ['100', '80'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { muting: true, muting_notifications: true })],
+      }),
+    });
+    const remutePage = deferHistory({
+      statuses: [compactStatus('90', '9', { content: '<p>author</p>' })],
+      accounts: [account('9')],
+      relationships: [wireRelationship('9', { muting: true, muting_notifications: false })],
+    });
+
+    remute.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    remute.dispatch({
+      type: ACCOUNT_MUTE_SUCCESS,
+      relationship: wireRelationship('9', { muting: true, muting_notifications: true }),
+      statuses: ImmutableMap(),
+    });
+    remutePage.release();
+    await settle();
+    expect(remute.read().getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(remute.read().getIn(['relationships', '9', 'muting_notifications'])).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    const omitted = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
+
+    omitted.dispatch(importFetchedStatuses([
+      status('30', { account: account('3'), content: '<p>NEW</p>', quote_muted: true, poll }),
+    ]));
+    mockApi(() => ({
+      status: 200,
+      data: {
+        statuses: [compactStatus('85', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' })],
+        accounts: [account('8'), account('3')],
+        relationships: [wireRelationship('3')],
+      },
+    }));
+    omitted.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    const omittedState = omitted.read();
+    const parent = shownStatus(omittedState, '85');
+
+    expect(omittedState.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '80']);
+    expect(omittedState.getIn(['statuses', '30', 'quote_muted'])).toBe(false);
+    expect(omittedState.getIn(['statuses', '30', 'content'])).toBe('<p>NEW</p>');
+    expect(quoteMasked(omittedState, parent)).toBe(false);
+  });
+
   it('drops a late body when the stream clock moves and does not import it from the page', async () => {
     let release;
     const run = harness({

@@ -618,8 +618,9 @@ const relationshipsKeepingLocalChanges = (current, snapshot, incoming) => {
       const previousValue = before && before.get ? plainRelationshipValue(before.get(key)) : undefined;
 
       const existedAtRequest = before && before.get;
+      const writtenByAnotherHistory = !existedAtRequest && protectedFields.size === 0;
 
-      if (protectedFields.has(key) || (existedAtRequest && relationshipValuesDiffer(previousValue, currentValue)) || merged[key] === undefined) {
+      if (protectedFields.has(key) || writtenByAnotherHistory || (existedAtRequest && relationshipValuesDiffer(previousValue, currentValue)) || merged[key] === undefined) {
         merged[key] = currentValue;
       }
     });
@@ -875,6 +876,16 @@ const quoteMuteFromRelationship = (relationships, stored) => {
   return QUOTE_MASK_FLAGS.some(key => relationship.get(key) === true);
 };
 
+const quoteMuteAnnotation = (stored, relationships) => {
+  const quoteMute = quoteMuteFromRelationship(relationships, stored);
+
+  if (quoteMute === null || !stored || !stored.get || stored.get('quote_muted') === quoteMute) {
+    return null;
+  }
+
+  return { id: String(stored.get('id')), quote_muted: quoteMute };
+};
+
 const pageFiltered = (body) => {
   if (pageHasOwn(body, 'filtered')) {
     return body.filtered || [];
@@ -1033,7 +1044,10 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
 
       const storedCandidate = referencedById.get(id) || primaryById.get(id);
       const storedBody = protectStatusBodies(storedCandidate ? [storedCandidate] : [], movedSince)[0];
-      const annotation = storedBody && storedAnnotation(state, stored, storedBody, filtersAtRequest, resolvedRelationships && resolvedRelationships.map);
+      const relationships = resolvedRelationships && resolvedRelationships.map;
+      const annotation = storedBody
+        ? storedAnnotation(state, stored, storedBody, filtersAtRequest, relationships)
+        : quoteMuteAnnotation(stored, relationships);
 
       if (annotation) {
         annotations.push(annotation);
