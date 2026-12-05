@@ -150,12 +150,20 @@ const clearReplacedHistoryStamps = (previous, next, relationships, local) => {
     const key = String(relationship.id);
     const before = previous.get(key);
     const after = next.get(key);
-    let fetched = next.getIn([HISTORY_TOUCH, key, 'fetched']) || ImmutableMap();
-    let localFields = next.getIn([HISTORY_TOUCH, key, 'localFields']) || ImmutableMap();
+    const hadStamp = previous.getIn([HISTORY_TOUCH, key, 'fetched']) || previous.getIn([HISTORY_TOUCH, key, 'localFields']);
+
+    // A plain fetch for an account with no history metadata must not create
+    // empty maps.
+    if (!hadStamp && !local) {
+      return;
+    }
 
     if (!after || !after.get) {
       return;
     }
+
+    let fetched = next.getIn([HISTORY_TOUCH, key, 'fetched']) || ImmutableMap();
+    let localFields = next.getIn([HISTORY_TOUCH, key, 'localFields']) || ImmutableMap();
 
     const changed = (field) => !immutableIs(before && before.get ? before.get(field) : undefined, after.get(field));
 
@@ -165,9 +173,15 @@ const clearReplacedHistoryStamps = (previous, next, relationships, local) => {
       }
     });
 
+    ['blocking', 'muting', 'blocked_by', 'domain_blocking'].forEach(field => {
+      localFields = localFields.delete(field);
+    });
+
     if (local) {
       after.keySeq().forEach(field => {
-        localFields = localFields.set(field, true);
+        if (field !== 'blocking' && field !== 'muting' && field !== 'blocked_by' && field !== 'domain_blocking') {
+          localFields = localFields.set(field, true);
+        }
       });
     } else {
       localFields.keySeq().forEach(field => {
@@ -221,9 +235,27 @@ const keepPendingRelationshipFields = (previous, next, relationships) => {
     }
 
     pending.forEach((count, field) => {
-      // A block request leaves blocking false. Copying that false would undo
-      // a page that already confirmed blocking true.
-      if (count > 0 && before.has(field) && !(field === 'blocking' && blockingIntent === 'block')) {
+      if (!(count > 0)) {
+        return;
+      }
+
+      // Pending block keeps a confirmed true and still accepts an explicit true.
+      if (field === 'blocking' && blockingIntent === 'block') {
+        if (before.get(field) === true) {
+          next = next.setIn([key, field], true);
+        }
+
+        return;
+      }
+
+      // A notification toggle owns the field even when the row has no key yet.
+      if ((field === 'notifying' || field === 'notifying_reblogs') && !before.has(field)) {
+        next = next.deleteIn([key, field]);
+
+        return;
+      }
+
+      if (before.has(field)) {
         next = next.setIn([key, field], before.get(field));
       }
     });

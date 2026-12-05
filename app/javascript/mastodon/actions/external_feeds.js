@@ -588,6 +588,8 @@ const protectedRelationshipFields = (snapshot, current, id) => {
     const beforeRevision = beforeFields.get(field) || 0;
     const pendingBlock = field === 'blocking' && pendingCount > 0 && now.get('blockingIntent') === 'block' && nowRevision === beforeRevision;
 
+    // A pending block does not freeze an unconfirmed false. Confirmed true is
+    // kept in the merge, where the current value is known.
     if (!pendingBlock && (pendingCount > 0 || nowRevision !== beforeRevision)) {
       fields.add(field);
     }
@@ -652,11 +654,32 @@ const relationshipsKeepingLocalChanges = (current, snapshot, incoming, requestSe
         // the page fill the fields that action does not own.
         const createdByUnknownFetch = !existedAtRequest && !protectedFields.has(key) && fetchedAt === 0 && !localField;
         const changedExisting = existedAtRequest && relationshipValuesDiffer(previousValue, currentValue) && !explainedByEarlierHistory;
-        const keep = protectedFields.has(key) || laterHistory || createdByUnknownFetch || changedExisting || merged[key] === undefined;
+        const confirmedColdVisibility = !existedAtRequest && (key === 'blocking' || key === 'muting' || key === 'blocked_by' || key === 'domain_blocking') && currentValue === true;
+        let keep = protectedFields.has(key) || laterHistory || createdByUnknownFetch || changedExisting || confirmedColdVisibility || merged[key] === undefined;
+        const pendingBlock = (touch && touch.get && (touch.getIn(['pending', 'blocking']) || 0) > 0) && touch.get('blockingIntent') === 'block';
+        const blockRevisionMoved = ((touch && touch.getIn && (touch.getIn(['fields', 'blocking']) || 0)) !== (beforeTouch && beforeTouch.getIn ? (beforeTouch.getIn(['fields', 'blocking']) || 0) : 0));
+
+        // Pending block accepts an explicit true, and does not let a later
+        // false replace a true that is already stored. A successful unblock
+        // still owns the field through its revision.
+        if (key === 'blocking' && pendingBlock && !blockRevisionMoved) {
+          if (currentValue === true) {
+            keep = true;
+          } else if (normalized.blocking === true) {
+            keep = false;
+          }
+        }
 
         if (keep) {
           merged[key] = currentValue;
           kept.add(key);
+        }
+      });
+
+      ['notifying', 'notifying_reblogs'].forEach(field => {
+        if (protectedFields.has(field) && !(now.has && now.has(field))) {
+          delete merged[field];
+          kept.add(field);
         }
       });
 
