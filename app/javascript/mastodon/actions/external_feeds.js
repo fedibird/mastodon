@@ -642,14 +642,15 @@ const relationshipsKeepingLocalChanges = (current, snapshot, incoming, requestSe
         const touch = relationshipTouch(current, normalized.id);
         const fetchedAt = touch && touch.getIn ? (touch.getIn(['fetched', key]) || 0) : 0;
         const fetchedBefore = beforeTouch && beforeTouch.getIn ? (beforeTouch.getIn(['fetched', key]) || 0) : 0;
+        const localField = !!(touch && touch.getIn && touch.getIn(['localFields', key]));
         const laterHistory = fetchedAt > requestSequence;
         // The stamp explains the value only while that history write is still
-        // the value in the store. A non-history fetch clears it.
+        // the value in the store. A later full replacement clears it.
         const explainedByEarlierHistory = fetchedAt > fetchedBefore && fetchedAt <= requestSequence;
-        // A local operation owns only its fields, so the page still fills the
-        // rest. A field with no history stamp, on a row that appeared from a
-        // non-history fetch, stays ahead of this page.
-        const createdByUnknownFetch = !existedAtRequest && protectedFields.size === 0 && !protectedFields.has(key) && fetchedAt === 0;
+        // Another field's pending does not uncover this one. A cold value from
+        // a fetch, with no history stamp, stays. A local success still lets
+        // the page fill the fields that action does not own.
+        const createdByUnknownFetch = !existedAtRequest && !protectedFields.has(key) && fetchedAt === 0 && !localField;
         const changedExisting = existedAtRequest && relationshipValuesDiffer(previousValue, currentValue) && !explainedByEarlierHistory;
         const keep = protectedFields.has(key) || laterHistory || createdByUnknownFetch || changedExisting || merged[key] === undefined;
 

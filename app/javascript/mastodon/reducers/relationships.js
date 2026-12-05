@@ -138,9 +138,10 @@ const withoutPendingOverwrites = (state, historyFields) => {
   return filtered;
 };
 
-// A non-history fetch replaced these values, so an older history stamp no
-// longer explains them.
-const clearReplacedHistoryStamps = (previous, next, relationships) => {
+// A non-history replacement changed these values, so an older history stamp
+// no longer explains them. local:true marks a success payload. Those fields
+// stay page-updatable unless the action owns them. A fetch does not.
+const clearReplacedHistoryStamps = (previous, next, relationships, local) => {
   (relationships || []).forEach(relationship => {
     if (!relationship || relationship.id === undefined || relationship.id === null) {
       return;
@@ -149,21 +150,36 @@ const clearReplacedHistoryStamps = (previous, next, relationships) => {
     const key = String(relationship.id);
     const before = previous.get(key);
     const after = next.get(key);
-    let fetched = next.getIn([HISTORY_TOUCH, key, 'fetched']);
+    let fetched = next.getIn([HISTORY_TOUCH, key, 'fetched']) || ImmutableMap();
+    let localFields = next.getIn([HISTORY_TOUCH, key, 'localFields']) || ImmutableMap();
 
-    if (!fetched || !after || !after.get) {
+    if (!after || !after.get) {
       return;
     }
 
-    fetched.keySeq().forEach(field => {
-      const left = before && before.get ? before.get(field) : undefined;
+    const changed = (field) => !immutableIs(before && before.get ? before.get(field) : undefined, after.get(field));
 
-      if (!immutableIs(left, after.get(field))) {
+    fetched.keySeq().forEach(field => {
+      if (changed(field)) {
         fetched = fetched.delete(field);
       }
     });
 
-    next = next.setIn([HISTORY_TOUCH, key, 'fetched'], fetched);
+    if (local) {
+      after.keySeq().forEach(field => {
+        localFields = localFields.set(field, true);
+      });
+    } else {
+      localFields.keySeq().forEach(field => {
+        if (changed(field)) {
+          localFields = localFields.delete(field);
+        }
+      });
+    }
+
+    const touch = next.getIn([HISTORY_TOUCH, key], ImmutableMap());
+
+    next = next.setIn([HISTORY_TOUCH, key], touch.set('fetched', fetched).set('localFields', localFields));
   });
 
   return next;
@@ -245,31 +261,31 @@ export default function relationships(state = initialState, action) {
     return bumpHistoryTouch(state, action.id, -1, ['blocking'], { own: false });
   case ACCOUNT_BLOCK_SUCCESS:
   case ACCOUNT_UNBLOCK_SUCCESS:
-    return bumpHistoryTouch(
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(
       bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, -1, ['blocking']),
       action.relationship && action.relationship.id,
       0,
       BLOCK_SIDE_EFFECT_FIELDS,
-    );
+    ), [action.relationship], true);
   case ACCOUNT_MUTE_SUCCESS:
   case ACCOUNT_UNMUTE_SUCCESS:
-    return bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, 0, ['muting', 'muting_notifications']);
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, 0, ['muting', 'muting_notifications']), [action.relationship], true);
   case ACCOUNT_NOTIFICATIONS_REQUEST:
     return action.field ? bumpHistoryTouch(state, action.id, 1, [action.field], { own: false }) : state;
   case ACCOUNT_NOTIFICATIONS_SUCCESS:
-    return action.field ? bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.id, -1, [action.field]) : normalizeRelationship(state, action.relationship);
+    return clearReplacedHistoryStamps(state, action.field ? bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.id, -1, [action.field]) : normalizeRelationship(state, action.relationship), [action.relationship], true);
   case ACCOUNT_NOTIFICATIONS_FAIL:
     return action.field ? bumpHistoryTouch(state, action.id, -1, [action.field], { own: false }) : state;
   case ACCOUNT_PIN_SUCCESS:
   case ACCOUNT_UNPIN_SUCCESS:
   case ACCOUNT_NOTE_SUBMIT_SUCCESS:
-    return normalizeRelationship(state, action.relationship);
+    return clearReplacedHistoryStamps(state, normalizeRelationship(state, action.relationship), [action.relationship], true);
   case ACCOUNT_FOLLOW_SUCCESS:
   case ACCOUNT_UNFOLLOW_SUCCESS:
-    return bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, FOLLOW_RELATIONSHIP_FIELDS);
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, FOLLOW_RELATIONSHIP_FIELDS), [action.relationship], true);
   case ACCOUNT_SUBSCRIBE_SUCCESS:
   case ACCOUNT_UNSUBSCRIBE_SUCCESS:
-    return bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, ['subscribing']);
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, ['subscribing']), [action.relationship], true);
   case RELATIONSHIPS_FETCH_SUCCESS: {
     const next = keepPendingRelationshipFields(state, normalizeRelationships(state, action.relationships), action.relationships);
 
