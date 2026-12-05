@@ -301,6 +301,47 @@ describe('external feed pass policy', () => {
     expect(session.finish('home', token)).toEqual({ again: false, current: true });
   });
 
+  it('keeps one fallback follow-up when an outage lands during the open pass', () => {
+    jest.useFakeTimers();
+    let now = 1_000_000;
+
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const session = createExternalFeedSession();
+    const token = session.open('list:4', { targets: [{ type: 'list', id: '4' }] });
+
+    expect(session.claim('list:4', token)).toBe(true);
+    session.noteOutage({ keys: ['list:4'] });
+
+    for (let index = 0; index < 100; index += 1) {
+      expect(session.requestPass('list:4', 'fallback')).toBe('queued');
+    }
+
+    expect(session.snapshot('list:4', token, {}).passEpoch).toBe(0);
+    expect(session.finish('list:4', token)).toEqual({ again: false, current: true });
+    session.noteSettled('list:4', token, session.snapshot('list:4', token, {}).stamp);
+    expect(session.requestPass('list:4', 'fallback')).toBe('start');
+    expect(session.snapshot('list:4', token, {}).passEpoch).toBe(1);
+    session.noteSettled('list:4', token, session.snapshot('list:4', token, {}).stamp);
+    expect(session.requestPass('list:4', 'fallback')).toBe('skip');
+    now += 120000;
+    expect(session.requestPass('list:4', 'fallback')).toBe('start');
+  });
+
+  it('does not repeat a fallback audit after a reconnect already covered the outage', () => {
+    const session = createExternalFeedSession();
+    const token = session.open('list:4', { targets: [{ type: 'list', id: '4' }] });
+
+    expect(session.claim('list:4', token)).toBe(true);
+    session.noteOutage({ keys: ['list:4'] });
+    expect(session.requestPass('list:4', 'fallback')).toBe('queued');
+    expect(session.requestPass('list:4', 'recheck')).toBe('queued');
+    expect(session.snapshot('list:4', token, {}).passEpoch).toBe(1);
+    expect(session.finish('list:4', token)).toEqual({ again: true, current: true });
+    session.noteSettled('list:4', token, session.snapshot('list:4', token, {}).stamp);
+    expect(session.requestPass('list:4', 'fallback')).toBe('skip');
+    expect(session.snapshot('list:4', token, {}).passEpoch).toBe(1);
+  });
+
   it('shares a view only when the deduped target sets are equal', () => {
     const session = createExternalFeedSession();
     const duplicated = session.open('list:4', {

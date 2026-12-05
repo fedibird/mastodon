@@ -625,6 +625,8 @@ export function openMixStream(columnKey, mix) {
 
             const current = readColumn(getState, columnKey);
             const wasDown = current && (current.getIn(['live', stream.key, 'syncState']) === 'disconnected' || current.getIn(['live', stream.key, 'syncState']) === 'reconnecting');
+            const channelState = channelId && current && current.getIn(['live', stream.key, 'channels', channelId]);
+            const thisChannelWasDown = channelState === 'disconnected' || (!channelId && wasDown);
 
             dispatch({
               type: MIX_STREAM_CONNECT,
@@ -639,13 +641,20 @@ export function openMixStream(columnKey, mix) {
             const feedKey = `mix:${columnKey}`;
             const recovered = wasDown && after && after.getIn(['live', stream.key, 'syncState']) === 'connected';
 
-            // A sibling channel that is still idle keeps the source out of
-            // `connected`. The disconnect still has to be rechecked once.
-            if (recovered || externalFeedOutagePending(feedKey)) {
-              dispatch(reconcileMixSource(columnKey, stream.key));
-              dispatch(resumeExternalFeedViews({ cause: 'recheck', keys: [feedKey] }));
-            } else {
+            // A channel that has never disconnected does not consume an outage
+            // left by a sibling, and it does not start that source's catch-up.
+            // The channel that was down still rechecks once, even when another
+            // channel is idle and the aggregate state is not `connected`.
+            if (!thisChannelWasDown && !recovered) {
               dispatch(reconcileExternalFeedView(feedKey));
+            } else {
+              dispatch(reconcileMixSource(columnKey, stream.key));
+
+              if (recovered || externalFeedOutagePending(feedKey)) {
+                dispatch(resumeExternalFeedViews({ cause: 'recheck', keys: [feedKey] }));
+              } else {
+                dispatch(reconcileExternalFeedView(feedKey));
+              }
             }
           },
 

@@ -88,6 +88,9 @@ export const createExternalFeedSession = () => {
     view.passOpen = true;
     view.lastCompletedAt = 0;
     view.passIntent = 'hard';
+    view.passOutage = view.pendingOutage || 0;
+    view.passCoversOutage = true;
+    view.fallbackOutage = null;
   };
 
   return {
@@ -131,6 +134,9 @@ export const createExternalFeedSession = () => {
         lastCompletedAt: 0,
         settledPasses: 0,
         pendingOutage: 0,
+        passOutage: 0,
+        passCoversOutage: false,
+        fallbackOutage: null,
         recheckOutage: null,
         handledOutage: null,
       };
@@ -206,17 +212,22 @@ export const createExternalFeedSession = () => {
       view.passOpen = true;
       view.passIntent = 'audit';
       view.lastCompletedAt = 0;
+      view.passOutage = view.pendingOutage || 0;
+      view.passCoversOutage = true;
+      view.fallbackOutage = null;
       return true;
     },
 
     // cause `recheck` is a true reconnect or a long-hidden tab. It starts a new
     // pass immediately. A later notice for that same outage does not, even
-    // after the pass has settled. `fallback` is a disconnect poll: the first
-    // one starts the audit when no pass is open. A fallback that arrives while
-    // a pass is running does not abort it and does not schedule a second audit
-    // after it settles. Later fallbacks only continue an open pass, and a
-    // settled pass waits SOFT_REAUDIT_INTERVAL_MS. `soft` is a short tab return
-    // or a column refresh and uses that same interval. None of these add a timer.
+    // after the pass has settled. `fallback` is a disconnect poll. The first
+    // one starts an audit when no pass is open. A fallback during a pass that
+    // started before a real outage keeps one follow-up and does not abort the
+    // pass. The next fallback after that pass settles starts one audit for
+    // that outage. A recheck or hard pass that already covers the outage
+    // absorbs the follow-up. A settled pass otherwise waits
+    // SOFT_REAUDIT_INTERVAL_MS. `soft` is a short tab return or a column
+    // refresh and uses that same interval. None of these add a timer.
     requestPass (key, cause) {
       const view = current(key);
 
@@ -226,10 +237,16 @@ export const createExternalFeedSession = () => {
 
       const now = Date.now();
       const age = view.lastCompletedAt > 0 ? now - view.lastCompletedAt : Infinity;
-      const bump = () => {
+      const bump = (coversOutage) => {
         view.passEpoch += 1;
         view.passOpen = true;
         view.lastCompletedAt = 0;
+        view.passOutage = view.pendingOutage || 0;
+        view.passCoversOutage = coversOutage === true;
+
+        if (coversOutage === true) {
+          view.fallbackOutage = null;
+        }
 
         if (view.running) {
           view.rerun = true;
@@ -247,6 +264,10 @@ export const createExternalFeedSession = () => {
         // Settlement does not forget that generation. A later disconnect
         // advances pendingOutage, so that reconnect is a new pass.
         if (view.recheckOutage === outage && view.passIntent === 'recheck' && view.passOpen) {
+          view.fallbackOutage = null;
+          view.passCoversOutage = true;
+          view.passOutage = outage;
+
           if (view.running) {
             view.rerun = true;
           }
@@ -255,18 +276,24 @@ export const createExternalFeedSession = () => {
         }
 
         if (view.handledOutage === outage && view.recheckOutage === outage && !view.passOpen) {
+          view.fallbackOutage = null;
           return 'skip';
         }
 
         view.passIntent = 'recheck';
         view.recheckOutage = outage;
-        return bump();
+        return bump(true);
       }
 
       if (cause === 'fallback') {
+        const outage = view.pendingOutage || 0;
         const first = !view.disconnectAudit;
 
         view.disconnectAudit = true;
+
+        if ((view.running || view.passOpen) && outage > (view.passOutage || 0)) {
+          view.fallbackOutage = outage;
+        }
 
         if (view.running) {
           return 'queued';
@@ -276,9 +303,16 @@ export const createExternalFeedSession = () => {
           return 'start';
         }
 
-        if (first || age >= SOFT_REAUDIT_INTERVAL_MS) {
+        if (view.fallbackOutage !== null && view.fallbackOutage > (view.passOutage || 0)) {
           view.passIntent = 'audit';
-          return bump();
+          return bump(true);
+        }
+
+        const covered = view.passCoversOutage && (view.passOutage || 0) >= outage;
+
+        if (age >= SOFT_REAUDIT_INTERVAL_MS || (first && !covered)) {
+          view.passIntent = 'audit';
+          return bump(outage > (view.passOutage || 0));
         }
 
         return 'skip';
@@ -294,7 +328,8 @@ export const createExternalFeedSession = () => {
 
       if (age >= SOFT_REAUDIT_INTERVAL_MS) {
         view.passIntent = 'audit';
-        return bump();
+        view.fallbackOutage = null;
+        return bump(true);
       }
 
       return 'skip';

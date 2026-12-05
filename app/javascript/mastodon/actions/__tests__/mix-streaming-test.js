@@ -690,6 +690,10 @@ describe('mix streaming', () => {
     const opened = externalFeedSession.snapshot('mix:column:tag', token, {}).passEpoch;
 
     ruby.handlers.onDisconnect();
+    web.handlers.onConnect();
+    await drain();
+    expect(externalFeedSession.snapshot('mix:column:tag', token, {}).passEpoch).toBe(opened);
+
     ruby.handlers.onConnect();
     expect(externalFeedSession.snapshot('mix:column:tag', token, {}).passEpoch).toBe(opened + 1);
     await drain();

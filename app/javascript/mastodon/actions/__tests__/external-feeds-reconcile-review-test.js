@@ -1035,6 +1035,217 @@ describe('external feed reconcile review', () => {
     await drain();
   });
 
+  it('audits a disconnect once on the next fallback after the open pass settles', async () => {
+    const ids = idsFrom(80, 60);
+    const statuses = {};
+
+    ids.forEach(id => {
+      statuses[id] = ImmutableMap({ id, visibility: 'public' });
+    });
+    statuses['90'] = ImmutableMap({ id: '90', visibility: 'public' });
+
+    let state = ImmutableMap({
+      meta: ImmutableMap({ locale: 'en', me: '1' }),
+      externalFeeds: ImmutableMap({ permitted: false }),
+      settings: ImmutableMap({ home: ImmutableMap({ shows: ImmutableMap() }) }),
+      timelines: ImmutableMap({
+        'list:4': fromJS({ items: ids, pendingItems: [], hasMore: true, online: true }),
+        direct: fromJS({ items: ['80'], pendingItems: [], hasMore: true, online: true }),
+      }),
+      statuses: ImmutableMap(statuses),
+      accounts: ImmutableMap(),
+      relationships: ImmutableMap(),
+      notifications: ImmutableMap(),
+      markers: ImmutableMap(),
+      polls: ImmutableMap(),
+      filters: ImmutableMap(),
+    });
+    let release = null;
+    let posts = 0;
+    let recover = false;
+
+    api.mockImplementation(() => ({
+      get: () => Promise.resolve({ status: 200, data: [] }),
+      post: (_path, body) => {
+        posts += 1;
+        const posted = (body && body.ids) || [];
+        const payload = {
+          status: 200,
+          data: {
+            outcome: 'complete',
+            results: posted.map(id => ({
+              id,
+              outcome: recover && String(id) === '80' ? 'not_in_source' : 'member',
+            })),
+          },
+        };
+
+        if (posts === 2) {
+          return new Promise(resolve => {
+            release = () => resolve(payload);
+          });
+        }
+
+        return Promise.resolve(payload);
+      },
+    }));
+
+    const dispatch = (action) => {
+      if (typeof action === 'function') {
+        return action(dispatch, () => state);
+      }
+
+      if (action && action.type === TIMELINE_EXTERNAL_RECONCILE) {
+        state = state.set('timelines', timelinesReducer(state.get('timelines'), action));
+      }
+
+      return action;
+    };
+    const list = connectTimelineStream('list:4', 'list', { list: '4' })(dispatch, () => state);
+    const token = dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+
+    await drain();
+    expect(posts).toBe(2);
+    expect(release).toEqual(expect.any(Function));
+    expect(externalFeedSession.snapshot('list:4', token, {}).passEpoch).toBe(0);
+
+    list.onDisconnect();
+
+    for (let index = 0; index < 100; index += 1) {
+      dispatch(resumeExternalFeedViews({
+        cause: 'fallback',
+        keys: ['list:4'],
+        targets: [{ type: 'list', id: '4' }],
+      }));
+    }
+
+    expect(externalFeedSession.snapshot('list:4', token, {}).passEpoch).toBe(0);
+    expect(posts).toBe(2);
+    release();
+    await drain();
+    expect(externalFeedSession.snapshot('list:4', token, {}).settledPasses).toBe(1);
+    expect(externalFeedSession.snapshot('list:4', token, {}).passEpoch).toBe(0);
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toContain('80');
+
+    recover = true;
+    state = state.setIn(
+      ['timelines', 'list:4', 'items'],
+      ImmutableList(['90']).concat(state.getIn(['timelines', 'list:4', 'items'])),
+    );
+    dispatch(resumeExternalFeedViews({
+      cause: 'fallback',
+      keys: ['list:4'],
+      targets: [{ type: 'list', id: '4' }],
+    }));
+    await drain();
+    expect(externalFeedSession.snapshot('list:4', token, {}).passEpoch).toBe(1);
+    expect(externalFeedSession.snapshot('list:4', token, {}).settledPasses).toBe(2);
+    expect(posts).toBe(4);
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).not.toContain('80');
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toContain('90');
+    expect(state.getIn(['timelines', 'direct', 'items']).toArray()).toEqual(['80']);
+
+    const afterRecovery = posts;
+
+    dispatch(resumeExternalFeedViews({
+      cause: 'fallback',
+      keys: ['list:4'],
+      targets: [{ type: 'list', id: '4' }],
+    }));
+    await drain();
+    jest.advanceTimersByTime(2000);
+    await drain();
+    expect(posts).toBe(afterRecovery);
+    expect(externalFeedSession.snapshot('list:4', token, {}).passEpoch).toBe(1);
+  });
+
+  it('lets a reconnect cover the outage before the next fallback', async () => {
+    const ids = idsFrom(80, 60);
+    const statuses = {};
+
+    ids.forEach(id => {
+      statuses[id] = ImmutableMap({ id, visibility: 'public' });
+    });
+
+    let state = ImmutableMap({
+      meta: ImmutableMap({ locale: 'en', me: '1' }),
+      externalFeeds: ImmutableMap({ permitted: false }),
+      settings: ImmutableMap({ home: ImmutableMap({ shows: ImmutableMap() }) }),
+      timelines: ImmutableMap({
+        'list:4': fromJS({ items: ids, pendingItems: [], hasMore: true, online: true }),
+      }),
+      statuses: ImmutableMap(statuses),
+      accounts: ImmutableMap(),
+      relationships: ImmutableMap(),
+      notifications: ImmutableMap(),
+      markers: ImmutableMap(),
+      polls: ImmutableMap(),
+      filters: ImmutableMap(),
+    });
+    let release = null;
+    let posts = 0;
+    let recover = false;
+
+    api.mockImplementation(() => ({
+      get: () => Promise.resolve({ status: 200, data: [] }),
+      post: (_path, body) => {
+        posts += 1;
+        const posted = (body && body.ids) || [];
+        const payload = {
+          status: 200,
+          data: {
+            outcome: 'complete',
+            results: posted.map(id => ({
+              id,
+              outcome: recover && String(id) === '80' ? 'not_in_source' : 'member',
+            })),
+          },
+        };
+
+        if (posts === 2) {
+          return new Promise(resolve => {
+            release = () => resolve(payload);
+          });
+        }
+
+        return Promise.resolve(payload);
+      },
+    }));
+
+    const dispatch = (action) => {
+      if (typeof action === 'function') {
+        return action(dispatch, () => state);
+      }
+
+      if (action && action.type === TIMELINE_EXTERNAL_RECONCILE) {
+        state = state.set('timelines', timelinesReducer(state.get('timelines'), action));
+      }
+
+      return action;
+    };
+    const list = connectTimelineStream('list:4', 'list', { list: '4' })(dispatch, () => state);
+    const token = dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+
+    await drain();
+    list.onDisconnect();
+    recover = true;
+    list.onConnect();
+    expect(externalFeedSession.snapshot('list:4', token, {}).passEpoch).toBe(1);
+    release();
+    await drain();
+    const postsAfterReconnect = posts;
+
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).not.toContain('80');
+    dispatch(resumeExternalFeedViews({
+      cause: 'fallback',
+      keys: ['list:4'],
+      targets: [{ type: 'list', id: '4' }],
+    }));
+    await drain();
+    expect(posts).toBe(postsAfterReconnect);
+    expect(externalFeedSession.snapshot('list:4', token, {}).passEpoch).toBe(1);
+  });
+
   it('counts time the tab was already hidden when the listener binds', async () => {
     const pending = [];
 
