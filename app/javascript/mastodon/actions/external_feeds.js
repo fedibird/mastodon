@@ -106,29 +106,46 @@ const findMix = (state, mixId) => (
   state.getIn(['settings', 'mixes']) && state.getIn(['settings', 'mixes']).find(item => item && item.get('id') === String(mixId))
 );
 
-const scheduleRetry = (dispatch, key, token) => {
-  if (!externalFeedSession.isOpen(key, token) || retries.has(key)) {
+const scheduleRetry = (dispatch, key, token, stamp) => {
+  if (!externalFeedSession.isOpen(key, token) || !stamp) {
+    return;
+  }
+
+  const existing = retries.get(key);
+
+  if (existing && existing.token === token && existing.stamp === stamp) {
     return;
   }
 
   const timer = setTimeout(() => {
+    const current = retries.get(key);
+
+    if (!current || current.timer !== timer) {
+      return;
+    }
+
     retries.delete(key);
 
-    if (!externalFeedSession.isOpen(key, token)) {
+    if (!externalFeedSession.isOpen(key, token) || externalFeedSession.passStamp(key, token) !== stamp) {
       return;
     }
 
     dispatch(runExternalReconcile(key, token));
   }, 2000);
 
-  retries.set(key, timer);
+  retries.set(key, { timer, token, stamp });
 };
 
-const clearRetry = (key) => {
-  const timer = retries.get(key);
+const clearRetry = (key, stamp) => {
+  const current = retries.get(key);
 
-  if (timer) {
-    clearTimeout(timer);
+  if (!current || (stamp && current.stamp !== stamp)) {
+    return;
+  }
+
+  clearTimeout(current.timer);
+
+  if (retries.get(key) === current) {
     retries.delete(key);
   }
 };
@@ -370,13 +387,35 @@ function clearMixList (listId) {
 
 const halted = () => ({ retry: false, settled: false });
 
-const unfinished = () => ({ retry: true, settled: false });
+const passStampOf = (snapshot) => (
+  snapshot ? `${snapshot.token}:${snapshot.membershipEpoch}:${snapshot.capabilityEpoch}:${snapshot.passEpoch}` : null
+);
+
+const unfinished = (snapshot) => ({ retry: true, settled: false, stamp: passStampOf(snapshot) });
+
+const accountedMembership = (chunk, planned) => {
+  const accounted = new Set(planned.checkedIds.concat(planned.staleIds).map(id => String(id)));
+
+  return chunk.every(id => accounted.has(String(id)));
+};
+
+const retainHistoryScopes = (progress, scopes) => {
+  const keep = new Set(scopes);
+
+  Object.keys(progress.history).forEach(key => {
+    if (!keep.has(key)) {
+      delete progress.history[key];
+    }
+  });
+};
 
 function runExternalReconcile (key, token) {
   return async (dispatch, getState) => {
     if (!externalFeedSession.claim(key, token)) {
       return;
     }
+
+    clearRetry(key);
 
     let outcome = halted();
 
@@ -397,12 +436,13 @@ function runExternalReconcile (key, token) {
 
       if (outcome.settled && outcome.stamp) {
         externalFeedSession.noteSettled(key, token, outcome.stamp);
+        clearRetry(key, outcome.stamp);
       }
 
       if (finished.again) {
         dispatch(runExternalReconcile(key, token));
       } else if (outcome.retry) {
-        scheduleRetry(dispatch, key, token);
+        scheduleRetry(dispatch, key, token, outcome.stamp);
       }
     }
   };
@@ -559,7 +599,7 @@ async function reconcileTimeline (dispatch, getState, spec) {
     });
 
     if (responseRequestsRetry(response)) {
-      return unfinished();
+      return unfinished(snapshot);
     }
 
     if (responsePreservesDisplayed(response && response.status)) {
@@ -595,6 +635,10 @@ async function reconcileTimeline (dispatch, getState, spec) {
 
     markIds(current.membershipChecked, planned.checkedIds);
 
+    if (!accountedMembership(chunk, planned)) {
+      return halted();
+    }
+
     if (planned.staleIds.length) {
       retry = true;
     }
@@ -607,7 +651,7 @@ async function reconcileTimeline (dispatch, getState, spec) {
   }
 
   if (bodies.halt) {
-    return unfinished();
+    return unfinished(snapshot);
   }
 
   if (bodies.retry) {
@@ -629,7 +673,7 @@ async function reconcileTimeline (dispatch, getState, spec) {
   return {
     retry,
     settled: !retry,
-    stamp: `${snapshot.token}:${snapshot.membershipEpoch}:${snapshot.capabilityEpoch}:${snapshot.passEpoch}`,
+    stamp: passStampOf(snapshot),
   };
 }
 
@@ -660,7 +704,7 @@ async function refreshBodies (dispatch, getState, client, ids, snapshot, key, pr
     }
 
     if (responsePreservesDisplayed(response && response.status)) {
-      return { stop: false, retry: false };
+      return { stop: true, retry: false };
     }
 
     const gate = stillCurrent(getState, snapshot, key);
@@ -748,8 +792,12 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
 
   pages += 1;
 
-  if (!response || response.status === 206 || responsePreservesDisplayed(response.status)) {
-    return { pages, retry: !response || response.status === 429 || response.status === 206, stop: false };
+  if (response && responseRequestsRetry(response)) {
+    return { pages, retry: true, stop: false };
+  }
+
+  if (!response || responsePreservesDisplayed(response.status)) {
+    return { pages, retry: false, stop: true };
   }
 
   const gate = stillCurrent(getState, snapshot, spec.key);
@@ -787,6 +835,9 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
   const path = spec.path || '/api/v1/timelines/home';
   const params = spec.params ? spec.params() : { visibilities: getHomeVisibilities(getState()) };
   const ranges = timelineRanges(getState(), spec.timeline);
+
+  retainHistoryScopes(progress, ranges.map(range => range.scope));
+
   let pages = 0;
   let retry = false;
 
@@ -840,8 +891,12 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
 
       pages += 1;
 
-      if (!response || response.status === 206 || responsePreservesDisplayed(response.status)) {
-        return { stop: false, retry: !response || response.status === 429 || response.status === 206 };
+      if (response && responseRequestsRetry(response)) {
+        return { stop: false, retry: true };
+      }
+
+      if (!response || responsePreservesDisplayed(response.status)) {
+        return { stop: true, retry: false };
       }
 
       const gate = stillCurrent(getState, snapshot, spec.key);
@@ -882,7 +937,7 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
         retry = true;
       }
 
-      if (committed.retry) {
+      if (committed.retry || nextHistoryTasks(liveEntry, afterItems).length) {
         retry = true;
       }
     }
@@ -954,6 +1009,7 @@ async function reconcileMix (dispatch, getState, key, token) {
   let retry = false;
   let pages = 0;
   const bodyKeep = [];
+  const historyScopes = [];
 
   plain.sources.forEach(source => {
     if (source.type !== 'home' && source.type !== 'list') {
@@ -981,8 +1037,12 @@ async function reconcileMix (dispatch, getState, key, token) {
         bodyKeep.push(id);
       }
     });
+    mixRanges(getState(), columnKey, keyForSource).forEach(range => {
+      historyScopes.push(range.scope);
+    });
   });
   retainBodyChecked(progress, bodyKeep);
+  retainHistoryScopes(progress, historyScopes);
 
   for (let index = 0; index < plain.sources.length; index += 1) {
     const source = plain.sources[index];
@@ -1057,7 +1117,7 @@ async function reconcileMix (dispatch, getState, key, token) {
       });
 
       if (responseRequestsRetry(response)) {
-        return unfinished();
+        return unfinished(snapshot);
       }
 
       if (responsePreservesDisplayed(response && response.status)) {
@@ -1091,6 +1151,10 @@ async function reconcileMix (dispatch, getState, key, token) {
 
       markIds(live.membershipChecked, planned.checkedIds.map(id => mixSourceTag(keyForSource, id)));
 
+      if (!accountedMembership(chunk, planned)) {
+        return halted();
+      }
+
       if (planned.removeIds.length) {
         dispatch({
           type: MIX_EXTERNAL_RECONCILE,
@@ -1110,7 +1174,7 @@ async function reconcileMix (dispatch, getState, key, token) {
     }
 
     if (bodies.halt) {
-      return unfinished();
+      return unfinished(snapshot);
     }
 
     if (bodies.retry) {
@@ -1136,7 +1200,7 @@ async function reconcileMix (dispatch, getState, key, token) {
   return {
     retry,
     settled: !retry,
-    stamp: `${opened.token}:${opened.membershipEpoch}:${opened.capabilityEpoch}:${opened.passEpoch}`,
+    stamp: passStampOf(opened),
   };
 }
 
@@ -1245,8 +1309,12 @@ async function loadExhaustedMixTail (dispatch, getState, client, columnKey, sour
 
     const response = await client.get(request.path, { params: { ...request.params, limit: HISTORY_PAGE_SIZE } });
 
-    if (!response || response.status === 206 || responsePreservesDisplayed(response.status)) {
-      return { retry: !response || response.status === 429 || response.status === 206, stop: false };
+    if (response && responseRequestsRetry(response)) {
+      return { retry: true, stop: false };
+    }
+
+    if (!response || responsePreservesDisplayed(response.status)) {
+      return { retry: false, stop: true };
     }
 
     if (!mixColumnCurrent(getState, columnKey, snapshot)) {
@@ -1267,7 +1335,7 @@ async function loadExhaustedMixTail (dispatch, getState, client, columnKey, sour
     const page = normalizePage({ status: response.status, data: response.data, path: request.path });
 
     if (!page.ok) {
-      continue;
+      return { retry: false, stop: true };
     }
 
     const flags = visibilityConstraints(mixConstraints(getState));
@@ -1338,13 +1406,17 @@ async function fillMixSource (dispatch, getState, client, columnKey, source, key
       const request = resolveRequest(source, task.cursor, mixConstraints(getState));
 
       if (!request.ok) {
-        return { stop: false, retry: false };
+        return { stop: true, retry: false };
       }
 
       const response = await client.get(request.path, { params: { ...request.params, limit: HISTORY_PAGE_SIZE } });
 
-      if (!response || response.status === 206 || responsePreservesDisplayed(response.status)) {
-        return { stop: false, retry: !response || response.status === 429 || response.status === 206 };
+      if (response && responseRequestsRetry(response)) {
+        return { stop: false, retry: true };
+      }
+
+      if (!response || responsePreservesDisplayed(response.status)) {
+        return { stop: true, retry: false };
       }
 
       if (!mixColumnCurrent(getState, columnKey, snapshot)) {
@@ -1369,7 +1441,7 @@ async function fillMixSource (dispatch, getState, client, columnKey, source, key
       });
 
       if (!page.ok) {
-        continue;
+        return { stop: true, retry: false };
       }
 
       const flags = visibilityConstraints(mixConstraints(getState));
@@ -1401,7 +1473,7 @@ async function fillMixSource (dispatch, getState, client, columnKey, source, key
         retry = true;
       }
 
-      if (committed.retry) {
+      if (committed.retry || nextHistoryTasks(liveEntry, afterItems).length) {
         retry = true;
       }
     }

@@ -164,6 +164,7 @@ export const createExternalFeedSession = () => {
       view.membershipEpoch += 1;
       view.running = false;
       view.rerun = false;
+      view.progress = null;
       return 'closed';
     },
 
@@ -415,6 +416,16 @@ export const createExternalFeedSession = () => {
       const view = views.get(key);
 
       return !disposed && !!view && !view.closed && view.token === token;
+    },
+
+    passStamp (key, token) {
+      const view = views.get(key);
+
+      if (disposed || !view || view.closed || view.token !== token) {
+        return null;
+      }
+
+      return stampFor(view);
     },
 
     // Checked ids and history cursors belong to one view token and one
