@@ -1,6 +1,8 @@
 import api from '../api';
 import { fetchRelationshipsSuccess } from './accounts';
-import { importFetchedAccounts, importFetchedStatuses, importFilters } from './importer';
+import { annotateStatuses, importFetchedAccounts, importFetchedStatuses, importFilters } from './importer';
+import { normalizeFilterResult, statusSourceSignature } from './importer/normalizer';
+import { revalidateUnknownFilters } from './filter_definitions';
 import { getHomeVisibilities } from '../selectors';
 import {
   TIMELINE_EXTERNAL_CLEAR_VIEW,
@@ -535,29 +537,45 @@ const relationshipValuesDiffer = (left, right) => {
   }
 };
 
+// REST names the subscription map account_subscribing. The relationship
+// reducer stores that map as subscribing. Compare those as one field, or an
+// unchanged subscription is treated as missing and the stored map wins.
+const withReduxSubscription = (relationship) => {
+  if (!relationship || typeof relationship !== 'object' || !Object.prototype.hasOwnProperty.call(relationship, 'account_subscribing')) {
+    return relationship;
+  }
+
+  const next = { ...relationship, subscribing: relationship.account_subscribing };
+
+  delete next.account_subscribing;
+
+  return next;
+};
+
 // History did not import relationships before compact. Keep every field that
-// changed after the request was built, including follow and subscription
-// updates that do not bump relationshipGeneration. Unchanged fields still
-// come from the page. A cold cache has no current row, so the page is the
-// first copy.
+// changed after the request was built, including follow and an in-flight
+// subscribe boolean. Unchanged fields, including the subscription map, come
+// from the page. A cold cache has no current row, so the page is the first copy.
 const relationshipsKeepingLocalChanges = (current, snapshot, incoming) => {
   if (!incoming || !incoming.length) {
     return [];
   }
 
   return incoming.map(relationship => {
-    if (!relationship || relationship.id === undefined || relationship.id === null) {
-      return relationship;
+    const normalized = withReduxSubscription(relationship);
+
+    if (!normalized || normalized.id === undefined || normalized.id === null) {
+      return normalized;
     }
 
-    const now = current && current.get && current.get(String(relationship.id));
+    const now = current && current.get && current.get(String(normalized.id));
 
     if (!now || !now.get) {
-      return relationship;
+      return normalized;
     }
 
-    const before = snapshot && snapshot.get && snapshot.get(String(relationship.id));
-    const merged = { ...relationship };
+    const before = snapshot && snapshot.get && snapshot.get(String(normalized.id));
+    const merged = { ...normalized };
 
     now.forEach((value, key) => {
       const currentValue = plainRelationshipValue(value);
@@ -590,28 +608,123 @@ const historyPlaceIds = (getState, page, gated) => {
 
 const pageHasOwn = (body, key) => !!(body && Object.prototype.hasOwnProperty.call(body, key));
 
-// Keep the stored body, poll, reactions, and translation. Copy this page's
-// filter result and quote_muted when the stream clock has not moved, so a
-// warm reblog target still hides or warns. A legacy array has no separate
-// referenced row; its nested boost or quote is still reimported with the
-// primary, which is the previous contract.
-const storedWithPageAnnotations = (stored, body) => {
-  const next = stored.toJS();
+const pollOptionTitles = (poll) => {
+  if (!poll) {
+    return null;
+  }
 
+  const options = poll.get ? poll.get('options') : poll.options;
+
+  if (!options || typeof options.map !== 'function') {
+    return null;
+  }
+
+  return options.map(option => {
+    if (!option) {
+      return '';
+    }
+
+    return option.get ? (option.get('title') || '') : (option.title || '');
+  }).join('\n');
+};
+
+// Body, CW, language, and media descriptions. updated_at also moves for
+// counter refreshes, so it is not the identity. A poll on the page is part
+// of the keyword target; a page that omits the poll does not fail the match.
+const sameFilterTarget = (stored, body, polls) => {
+  if (statusSourceSignature(stored) !== statusSourceSignature(body)) {
+    return false;
+  }
+
+  if (!body.poll || typeof body.poll !== 'object') {
+    return true;
+  }
+
+  const storedPoll = polls && polls.get && polls.get(String(stored.get('poll') || ''));
+
+  return pollOptionTitles(storedPoll) === pollOptionTitles(body.poll);
+};
+
+const quoteRelationshipConceals = (state, stored) => {
+  const quoteId = referenceId(stored.get('quote_id') || stored.get('quote'));
+  const accountId = quoteId && referenceId(state.getIn(['statuses', quoteId, 'account']));
+  const relationship = accountId && state.getIn(['relationships', accountId]);
+
+  if (!relationship || !relationship.get) {
+    return false;
+  }
+
+  return relationship.get('muting') === true
+    || relationship.get('blocking') === true
+    || relationship.get('blocked_by') === true
+    || relationship.get('domain_blocking') === true;
+};
+
+const pageFiltered = (body) => {
   if (pageHasOwn(body, 'filtered')) {
-    next.filtered = body.filtered || [];
-  } else if (pageHasOwn(body, 'filter_results')) {
-    next.filtered = body.filter_results || [];
+    return body.filtered || [];
+  }
+
+  if (pageHasOwn(body, 'filter_results')) {
+    return body.filter_results || [];
+  }
+
+  return null;
+};
+
+const normalizePageFiltered = (filtered) => {
+  const definitions = [];
+  const unknownIds = [];
+  const results = (filtered || []).map(result => {
+    if (result && result.filter && typeof result.filter === 'object' && result.filter.id !== undefined && result.filter.id !== null) {
+      definitions.push({ ...result.filter, id: String(result.filter.id) });
+    } else if (result && result.filter !== undefined && result.filter !== null && typeof result.filter !== 'object') {
+      unknownIds.push(String(result.filter));
+    }
+
+    return normalizeFilterResult(result);
+  });
+
+  return { results, definitions, unknownIds };
+};
+
+// A page filter belongs on the stored status only when it judged the same
+// body. A rules change, or a filterMatches result for the current generation,
+// is newer than this response: do not let the page clear the hide. A false
+// quote_muted does not lift concealment that the current relationship holds.
+const storedAnnotation = (state, stored, body, filtersAtRequest) => {
+  if (!sameFilterTarget(stored, body, state.get('polls'))) {
+    return null;
+  }
+
+  const update = { id: String(stored.get('id')) };
+  const generation = state.getIn(['filterMatches', 'generation'], 0);
+  const match = state.getIn(['filterMatches', 'entries', update.id]);
+  const authoritative = !!(match && match.has && match.has('filterIds') && match.get('resultGeneration') === generation);
+  const filtered = pageFiltered(body);
+
+  if (filtered !== null && generation === filtersAtRequest && !authoritative) {
+    const normalized = normalizePageFiltered(filtered);
+
+    update.filtered = normalized.results;
+    update.definitions = normalized.definitions;
+    update.unknownIds = normalized.unknownIds;
   }
 
   if (pageHasOwn(body, 'quote_muted')) {
-    next.quote_muted = body.quote_muted;
+    const clearing = body.quote_muted === false && stored.get('quote_muted') === true;
+
+    if (!(clearing && quoteRelationshipConceals(state, stored))) {
+      update.quote_muted = body.quote_muted;
+    }
   }
 
-  return next;
-};
+  if (update.filtered === undefined && update.quote_muted === undefined) {
+    return null;
+  }
 
-const pageAnnotatesStored = (body) => pageHasOwn(body, 'filtered') || pageHasOwn(body, 'filter_results') || pageHasOwn(body, 'quote_muted');
+  return update;
+};
 
 // Normal home/list history only. Primary rows decide coverage, including a
 // primary that block or mute keeps out of the timeline. Auxiliary compact
@@ -621,16 +734,17 @@ const pageAnnotatesStored = (body) => pageHasOwn(body, 'filtered') || pageHasOwn
 // - a referenced body, or another primary on this page, when an inserted body
 //   points at it and the status store does not already hold it (boost, quote,
 //   quote of a boost, including a same-page primary)
-// - when the store already holds that body, the page's filter result and
-//   quote_muted only, and only if the stream clock has not moved
+// - when the store already holds that body and this page judged the same
+//   body, the page's filter result and quote_muted only. The stored record
+//   is not passed back through the status normalizer
 // - accounts for those bodies, plus a relationship when that account's
 //   relationship row is missing
 // - relationships for those accounts, with fields that changed during the
-//   request kept from the current state
+//   request kept from the current state. account_subscribing is subscribing
 // A referenced row is never inserted here. A missing reference stays missing.
 // No extra request is made. Zero inserts skip account, relationship, filter,
 // and status import.
-const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest) => {
+const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest) => {
   const inserted = new Set((placed.inserted || []).map(id => String(id)));
   const fresh = (gated || []).filter(status => status && inserted.has(String(status.id)));
 
@@ -643,6 +757,7 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
   const primaryById = indexById(page.statuses);
   const importedIds = new Set(fresh.map(status => String(status.id)));
   const dependencies = [];
+  const annotations = [];
   const neededAccountIds = new Set();
   const queue = [];
   const seen = new Set();
@@ -687,10 +802,10 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
 
       const storedCandidate = referencedById.get(id) || primaryById.get(id);
       const storedBody = protectStatusBodies(storedCandidate ? [storedCandidate] : [], movedSince)[0];
+      const annotation = storedBody && storedAnnotation(state, stored, storedBody, filtersAtRequest);
 
-      if (pageAnnotatesStored(storedBody)) {
-        dependencies.push(storedWithPageAnnotations(stored, storedBody));
-        importedIds.add(id);
+      if (annotation) {
+        annotations.push(annotation);
       }
 
       storedDependencyIds(stored).forEach(dep => queue.push(dep));
@@ -721,6 +836,30 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
   // compact order. Mix filterResults are not used, so hide/warn stays on the
   // status. Relationships are limited to the accounts imported above.
   dispatch(importFetchedStatuses(dependencies.concat(fresh)));
+
+  if (annotations.length) {
+    const definitions = [];
+    const unknownIds = [];
+
+    annotations.forEach(annotation => {
+      (annotation.definitions || []).forEach(definition => definitions.push(definition));
+      (annotation.unknownIds || []).forEach(id => unknownIds.push(id));
+    });
+
+    if (definitions.length) {
+      dispatch(importFilters(definitions));
+    }
+
+    if (unknownIds.length) {
+      dispatch(revalidateUnknownFilters(unknownIds));
+    }
+
+    dispatch(annotateStatuses(annotations.map(annotation => ({
+      id: annotation.id,
+      filtered: annotation.filtered,
+      quote_muted: annotation.quote_muted,
+    }))));
+  }
 
   const relationships = relationshipsKeepingLocalChanges(
     getState().get('relationships'),
@@ -1129,6 +1268,7 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
   const path = spec.path || '/api/v1/timelines/home';
   const params = spec.params ? spec.params() : { visibilities: getHomeVisibilities(getState()) };
   const relationshipsAtRequest = getState().get('relationships');
+  const filtersAtRequest = getState().getIn(['filterMatches', 'generation'], 0);
   const response = await client.get(path, { params: { ...params, limit: HISTORY_PAGE_SIZE, max_id: cursorId, compact: true } });
 
   pages += 1;
@@ -1159,7 +1299,7 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
   const gated = protectStatusBodies(page.statuses, movedSince);
   const placed = placeReconcileIds(currentItems, historyPlaceIds(getState, page, gated), { extendExhaustedTail: true });
 
-  importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest);
+  importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest);
 
   if (placed.inserted.length) {
     dispatch({
@@ -1234,6 +1374,7 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
       }
 
       const relationshipsAtRequest = getState().get('relationships');
+      const filtersAtRequest = getState().getIn(['filterMatches', 'generation'], 0);
       const response = await client.get(path, { params: query });
 
       pages += 1;
@@ -1268,7 +1409,7 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
       const gated = protectStatusBodies(page.statuses, movedSince);
       const placed = placeReconcileIds(currentItems, historyPlaceIds(getState, page, gated), { seed: task.kind === 'empty' });
 
-      importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest);
+      importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest);
 
       if (placed.inserted.length) {
         dispatch({

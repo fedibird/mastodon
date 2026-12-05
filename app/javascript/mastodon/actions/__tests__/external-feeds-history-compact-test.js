@@ -45,7 +45,7 @@ import zlib from 'zlib';
 import { List as ImmutableList, Map as ImmutableMap, fromJS } from 'immutable';
 
 import api from '../../api';
-import { ACCOUNT_BLOCK_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNSUBSCRIBE_SUCCESS, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
+import { ACCOUNT_BLOCK_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_SUBSCRIBE_REQUEST, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNSUBSCRIBE_REQUEST, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
 import { DOMAIN_BLOCK_SUCCESS } from '../domain_blocks';
 import { externalFeedSession } from '../../external_feeds/session';
 import { ACCOUNTS_IMPORT, FILTERS_IMPORT, importFetchedStatuses, STATUSES_IMPORT } from '../importer';
@@ -975,6 +975,13 @@ describe('normal home and list history compact pages', () => {
     const run = harness({ key: 'list:4', items: ['100', '81', '80'], permitted: false });
 
     preload(run);
+    run.replace(current => current
+      .setIn(['statuses', '30', 'translationRequestId'], 'req-30')
+      .setIn(['statuses', '30', 'emoji_reactions'], fromJS([{ name: 'wave', count: 2 }])),
+    );
+    const before = run.read();
+    const beforeHtml = before.getIn(['statuses', '30', 'contentHtml']);
+    const beforePoll = before.getIn(['polls', 'p90']);
     mockApi(() => ({
       status: 200,
       data: {
@@ -982,13 +989,13 @@ describe('normal home and list history compact pages', () => {
           compactStatus('85', '8', { content: '<p>boost</p>', reblog: '30', filtered: [{ filter: hideFilter, keyword_matches: ['boost'] }] }),
           compactStatus('84', '4', { content: '<p>other boost</p>', reblog: '30' }),
           compactStatus('82', '12', { content: '<p>quotes primary</p>', quote: '81', quote_id: '81' }),
-          compactStatus('81', '11', { content: '<p>OLD primary</p>', filtered: [{ filter: warnFilter, keyword_matches: ['kept'] }] }),
+          compactStatus('81', '11', { content: '<p>KEPT</p>', filtered: [{ filter: warnFilter, keyword_matches: ['kept'] }] }),
         ],
         referenced_statuses: [
           compactStatus('30', '3', {
-            content: '<p>OLD</p>',
-            updated_at: '2020-01-01T00:00:00.000Z',
-            filtered: [{ filter: hideFilter, keyword_matches: ['old'] }],
+            content: '<p>NEW</p>',
+            updated_at: '2020-03-03T00:00:00.000Z',
+            filtered: [{ filter: hideFilter, keyword_matches: ['new'] }, { filter: 'missing-filter' }],
             quote_muted: true,
           }),
         ],
@@ -1002,10 +1009,16 @@ describe('normal home and list history compact pages', () => {
 
     expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '84', '82', '81', '80']);
     expect(state.getIn(['statuses', '30', 'content'])).toBe('<p>NEW</p>');
+    expect(state.getIn(['statuses', '30', 'contentHtml'])).toBe(beforeHtml);
     expect(state.getIn(['statuses', '30', 'translation', 'content'])).toBe('translated');
+    expect(state.getIn(['statuses', '30', 'translationRequestId'])).toBe('req-30');
+    expect(state.getIn(['statuses', '30', 'emoji_reactions', 0, 'count'])).toBe(2);
     expect(state.getIn(['statuses', '30', 'poll'])).toBe('p90');
+    expect(state.getIn(['polls', 'p90'])).toEqual(beforePoll);
     expect(state.getIn(['statuses', '30', 'quote_muted'])).toBe(true);
     expect(state.getIn(['statuses', '30', 'filtered', 0, 'filter'])).toBe('hide1');
+    expect(state.getIn(['statuses', '30', 'filtered', 1, 'filter'])).toBe('missing-filter');
+    expect(state.getIn(['filters', 'missing-filter'])).toBeUndefined();
     expect(state.getIn(['statuses', '81', 'content'])).toBe('<p>KEPT</p>');
     expect(state.getIn(['statuses', '81', 'filtered', 0, 'filter'])).toBe('warn1');
     expect(state.getIn(['relationships', '3', 'following'])).toBe(true);
@@ -1030,7 +1043,7 @@ describe('normal home and list history compact pages', () => {
       status: 200,
       data: {
         statuses: [compactStatus('85', '8', { content: '<p>boost</p>', reblog: '30' })],
-        referenced_statuses: [compactStatus('30', '3', { content: '<p>OLD</p>', filtered: [] })],
+        referenced_statuses: [compactStatus('30', '3', { content: '<p>NEW</p>', filtered: [] })],
         accounts: [account('8'), account('3')],
       },
     }));
@@ -1040,12 +1053,109 @@ describe('normal home and list history compact pages', () => {
     expect(state.getIn(['statuses', '30', 'content'])).toBe('<p>NEW</p>');
     expect(state.getIn(['statuses', '30', 'filtered'])).toEqual(ImmutableList());
     expect(shownStatus(state, '85')).not.toBeNull();
+
+    discardExternalFeedSessionForTests();
+    const different = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
+
+    different.dispatch(importFetchedStatuses([
+      status('30', {
+        account: account('3'),
+        content: '<p>NEW</p>',
+        updated_at: '2020-02-02T00:00:00.000Z',
+        filtered: [{ filter: hideFilter, keyword_matches: ['new'] }],
+        quote_muted: true,
+      }),
+    ]));
+    mockApi(() => ({
+      status: 200,
+      data: {
+        statuses: [compactStatus('85', '8', { content: '<p>boost</p>', reblog: '30' })],
+        referenced_statuses: [compactStatus('30', '3', { content: '<p>OLD</p>', filtered: [], quote_muted: false })],
+        accounts: [account('8'), account('3')],
+      },
+    }));
+    different.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    state = different.read();
+    expect(state.getIn(['statuses', '30', 'content'])).toBe('<p>NEW</p>');
+    expect(state.getIn(['statuses', '30', 'quote_muted'])).toBe(true);
+    expect(state.getIn(['statuses', '30', 'filtered', 0, 'filter'])).toBe('hide1');
+    expect(shownStatus(state, '85')).toBeNull();
+
+    discardExternalFeedSessionForTests();
+    let release;
+    const rules = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
+
+    rules.dispatch(importFetchedStatuses([
+      status('30', {
+        account: account('3'),
+        content: '<p>NEW</p>',
+        filtered: [{ filter: hideFilter, keyword_matches: ['new'] }],
+      }),
+    ]));
+    const rulesGet = jest.fn((path) => {
+      if (path !== '/api/v1/timelines/list/4') {
+        return Promise.resolve({ status: 200, data: [] });
+      }
+
+      return new Promise(resolve => {
+        release = () => resolve({
+          status: 200,
+          data: {
+            statuses: [compactStatus('85', '8', { content: '<p>boost</p>', reblog: '30' })],
+            referenced_statuses: [compactStatus('30', '3', { content: '<p>NEW</p>', filtered: [] })],
+            accounts: [account('8'), account('3')],
+          },
+        });
+      });
+    });
+
+    api.mockImplementation(() => ({
+      get: rulesGet,
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    rules.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    rules.replace(current => current.set('filterMatches', fromJS({
+      generation: 4,
+      entries: { 30: { resultGeneration: 4, filterIds: ['hide1'] } },
+    })));
+    release();
+    await settle();
+    state = rules.read();
+    expect(state.getIn(['statuses', '30', 'filtered', 0, 'filter'])).toBe('hide1');
+    expect(shownStatus(state, '85')).toBeNull();
+  });
+
+  const wireRelationship = (id, extra = {}) => ({
+    id: String(id),
+    following: false,
+    delivery_following: false,
+    showing_reblogs: true,
+    notifying: false,
+    followed_by: false,
+    blocking: false,
+    blocked_by: false,
+    muting: false,
+    muting_notifications: false,
+    requested: false,
+    domain_blocking: false,
+    endorsed: false,
+    note: '',
+    account_subscribing: {},
+    ...extra,
   });
 
   it('keeps follow and subscription changes that land while relationships are in flight', async () => {
     const initial = relationshipsReducer(undefined, {
       type: RELATIONSHIPS_FETCH_SUCCESS,
-      relationships: [relationship('9', { following: true, subscribing: true }), relationship('4', { following: true })],
+      relationships: [
+        wireRelationship('9', { following: true, account_subscribing: { 5: { reblogs: true } } }),
+        wireRelationship('4', { following: true, account_subscribing: {} }),
+      ],
     });
     let release;
     const run = harness({ key: 'list:4', items: ['100', '80'], permitted: false, relationships: initial });
@@ -1064,8 +1174,11 @@ describe('normal home and list history compact pages', () => {
             ],
             accounts: [account('9'), account('8')],
             relationships: [
-              relationship('9', { following: true, subscribing: true }),
-              relationship('8', { following: true }),
+              wireRelationship('9', {
+                following: true,
+                account_subscribing: { 5: { reblogs: true }, 6: { reblogs: false } },
+              }),
+              wireRelationship('8', { following: true, account_subscribing: { 7: { reblogs: true } } }),
             ],
           },
         });
@@ -1083,15 +1196,14 @@ describe('normal home and list history compact pages', () => {
     await drain();
     run.dispatch({
       type: ACCOUNT_UNFOLLOW_SUCCESS,
-      relationship: relationship('9', { following: false, subscribing: true }),
+      relationship: wireRelationship('9', { following: false, account_subscribing: { 5: { reblogs: true } } }),
+      statuses: ImmutableMap(),
     });
-    run.dispatch({
-      type: ACCOUNT_UNSUBSCRIBE_SUCCESS,
-      relationship: relationship('9', { following: false, subscribing: false }),
-    });
+    run.dispatch({ type: ACCOUNT_UNSUBSCRIBE_REQUEST, id: '9' });
     run.dispatch({
       type: ACCOUNT_UNFOLLOW_SUCCESS,
-      relationship: relationship('4', { following: false }),
+      relationship: wireRelationship('4', { following: false, account_subscribing: {} }),
+      statuses: ImmutableMap(),
     });
     release();
     await settle();
@@ -1101,7 +1213,95 @@ describe('normal home and list history compact pages', () => {
     expect(state.getIn(['relationships', '9', 'subscribing'])).toBe(false);
     expect(state.getIn(['relationships', '4', 'following'])).toBe(false);
     expect(state.getIn(['relationships', '8', 'following'])).toBe(true);
+    expect(state.getIn(['relationships', '8', 'subscribing', '7', 'reblogs'])).toBe(true);
     expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '85', '80']);
+
+    discardExternalFeedSessionForTests();
+    const quiet = harness({
+      key: 'list:4',
+      items: ['100', '80'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { following: true, account_subscribing: { 5: { reblogs: true } } })],
+      }),
+    });
+    let quietRelease;
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path !== '/api/v1/timelines/list/4') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          quietRelease = () => resolve({
+            status: 200,
+            data: {
+              statuses: [compactStatus('90', '9', { content: '<p>author</p>' })],
+              accounts: [account('9')],
+              relationships: [wireRelationship('9', {
+                following: true,
+                account_subscribing: { 5: { reblogs: true }, 6: { reblogs: false } },
+              })],
+            },
+          });
+        });
+      },
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    quiet.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    quietRelease();
+    await settle();
+    expect(quiet.read().getIn(['relationships', '9', 'following'])).toBe(true);
+    expect(quiet.read().getIn(['relationships', '9', 'subscribing', '6', 'reblogs'])).toBe(false);
+    expect(quiet.read().getIn(['relationships', '9', 'subscribing', '5', 'reblogs'])).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    const optimistic = harness({
+      key: 'list:4',
+      items: ['100', '80'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { following: true, account_subscribing: {} })],
+      }),
+    });
+    let optimisticRelease;
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path !== '/api/v1/timelines/list/4') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          optimisticRelease = () => resolve({
+            status: 200,
+            data: {
+              statuses: [compactStatus('90', '9', { content: '<p>author</p>' })],
+              accounts: [account('9')],
+              relationships: [wireRelationship('9', { following: true, account_subscribing: {} })],
+            },
+          });
+        });
+      },
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    optimistic.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    optimistic.dispatch({ type: ACCOUNT_SUBSCRIBE_REQUEST, id: '9', locked: false });
+    optimisticRelease();
+    await settle();
+    expect(optimistic.read().getIn(['relationships', '9', 'subscribing'])).toBe(true);
+    expect(optimistic.read().getIn(['relationships', '9', 'following'])).toBe(true);
   });
 
   it('drops a late body when the stream clock moves and does not import it from the page', async () => {
