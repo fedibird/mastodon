@@ -45,7 +45,8 @@ import zlib from 'zlib';
 import { List as ImmutableList, Map as ImmutableMap, fromJS } from 'immutable';
 
 import api from '../../api';
-import { ACCOUNT_BLOCK_FAIL, ACCOUNT_BLOCK_REQUEST, ACCOUNT_BLOCK_SUCCESS, ACCOUNT_FOLLOW_REQUEST, ACCOUNT_FOLLOW_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_SUBSCRIBE_FAIL, ACCOUNT_SUBSCRIBE_REQUEST, ACCOUNT_SUBSCRIBE_SUCCESS, ACCOUNT_UNBLOCK_REQUEST, ACCOUNT_UNFOLLOW_FAIL, ACCOUNT_UNFOLLOW_REQUEST, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNSUBSCRIBE_REQUEST, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
+import { ACCOUNT_BLOCK_FAIL, ACCOUNT_BLOCK_REQUEST, ACCOUNT_BLOCK_SUCCESS, ACCOUNT_FOLLOW_REQUEST, ACCOUNT_FOLLOW_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_SUBSCRIBE_FAIL, ACCOUNT_SUBSCRIBE_REQUEST, ACCOUNT_SUBSCRIBE_SUCCESS, ACCOUNT_UNBLOCK_REQUEST, ACCOUNT_UNBLOCK_SUCCESS, ACCOUNT_UNFOLLOW_FAIL, ACCOUNT_UNFOLLOW_REQUEST, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNSUBSCRIBE_REQUEST, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
+import { ACCOUNT_NOTIFICATIONS_FAIL, ACCOUNT_NOTIFICATIONS_REQUEST, ACCOUNT_NOTIFICATIONS_SUCCESS } from '../account_notifications';
 import { DOMAIN_BLOCK_SUCCESS, DOMAIN_UNBLOCK_SUCCESS } from '../domain_blocks';
 import { externalFeedSession } from '../../external_feeds/session';
 import { ACCOUNTS_IMPORT, FILTERS_IMPORT, importFetchedAccounts, importFetchedStatuses, POLLS_IMPORT, STATUSES_IMPORT } from '../importer';
@@ -2471,14 +2472,15 @@ describe('normal home and list history compact pages', () => {
     both.dispatch({ type: ACCOUNT_FOLLOW_REQUEST, id: '9', locked: false });
     both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
     await settle();
-    expect(both.read().getIn(['relationships', '__historyTouch', '9', 'adopted'])).toBe(1);
+    const muteSequence = both.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting']);
+    expect(muteSequence).toBeGreaterThan(0);
     both.dispatch({ type: ACCOUNT_SUBSCRIBE_REQUEST, id: '9' });
     both.dispatch({ type: ACCOUNT_SUBSCRIBE_FAIL, id: '9' });
     both.dispatch({
       type: ACCOUNT_SUBSCRIBE_SUCCESS,
       relationship: wireRelationship('9', { muting: true, following: true, subscribing: true }),
     });
-    expect(both.read().getIn(['relationships', '__historyTouch', '9', 'adopted'])).toBe(1);
+    expect(both.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting'])).toBe(muteSequence);
     releaseHome();
     await settle();
     const state = both.read();
@@ -2489,7 +2491,7 @@ describe('normal home and list history compact pages', () => {
     expect(state.getIn(['relationships', '9', 'following'])).toBe(true);
     expect(state.getIn(['relationships', '9', 'subscribing'])).toBe(true);
     expect(state.getIn(['relationships', '9', 'muting'])).toBe(true);
-    expect(state.getIn(['relationships', '__historyTouch', '9', 'adopted'])).toBeGreaterThan(0);
+    expect(state.getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting'])).toBe(muteSequence);
     expect(state.getIn(['statuses', '30', 'quote_muted'])).toBe(true);
     expect(quoteMasked(state, listParent)).toBe(true);
 
@@ -2559,9 +2561,7 @@ describe('normal home and list history compact pages', () => {
     }));
     run.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
     await drain();
-    expect(run.read().getIn(['relationships', '__historyTouch', '9', 'adopted'])).toBe(1);
     run.dispatch({ type: ACCOUNT_SUBSCRIBE_REQUEST, id: '9' });
-    expect(run.read().getIn(['relationships', '__historyTouch', '9', 'adopted'])).toBe(1);
     release();
     await settle();
     expect(run.read().getIn(['relationships', '9', 'note'])).toBe('from page');
@@ -2575,18 +2575,21 @@ describe('normal home and list history compact pages', () => {
       type: RELATIONSHIPS_FETCH_SUCCESS,
       relationships: [wireRelationship('3')],
     });
-    const stored = {
-      30: fromJS(status('30', { account: account('3'), content: '<p>quoted</p>', quote_muted: true, poll })),
-      160: fromJS(status('160', { account: account('3'), content: '<p>primary</p>', quote_muted: true })),
-    };
+    const quoted = [
+      status('30', { account: account('3'), content: '<p>quoted</p>', quote_muted: true, poll }),
+      status('160', { account: account('3'), content: '<p>primary</p>', quote_muted: true }),
+    ];
     const both = harness({
       key: 'home',
       items: ['200', '100'],
       permitted: true,
       relationships: cached,
-      statuses: stored,
       timelines: { 'list:4': timelineRecord(['100', '80']) },
     });
+
+    both.dispatch(importFetchedStatuses(quoted));
+    expect(both.read().getIn(['statuses', '30', 'account'])).toBe('3');
+    expect(both.read().getIn(['polls', poll.id, 'options']).size).toBe(2);
 
     api.mockImplementation(() => ({
       get: (path) => {
@@ -2632,16 +2635,21 @@ describe('normal home and list history compact pages', () => {
     await drain();
     both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
     await settle();
+    expect(both.read().getIn(['relationships', '3', 'subscribing'])).toBe(true);
+    expect(both.read().getIn(['relationships', '3', 'muting'])).toBe(false);
     releaseHome();
     await settle();
     const state = both.read();
     const homeItems = state.getIn(['timelines', 'home', 'items']).toArray();
+    const parent = shownStatus(state, '150');
 
     expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '85', '80']);
     expect(homeItems).toEqual(['200', '160', '150', '140', '100']);
     expect(state.getIn(['statuses', '30', 'quote_muted'])).toBe(true);
     expect(state.getIn(['statuses', '160', 'quote_muted'])).toBe(true);
-    expect(quoteMasked(state, shownStatus(state, '150'))).toBe(true);
+    expect(parent.getIn(['quote', 'id'])).toBe('30');
+    expect(parent.getIn(['quote', 'account', 'id'])).toBe('3');
+    expect(quoteMasked(state, parent)).toBe(true);
 
     discardExternalFeedSessionForTests();
     let releaseDomain;
@@ -2650,8 +2658,9 @@ describe('normal home and list history compact pages', () => {
       items: ['200', '100'],
       permitted: true,
       relationships: cached,
-      statuses: stored,
     });
+
+    domain.dispatch(importFetchedStatuses(quoted));
 
     api.mockImplementation(() => ({
       get: (path) => {
@@ -2689,7 +2698,491 @@ describe('normal home and list history compact pages', () => {
     expect(unblocked.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '160', '150', '140', '100']);
     expect(unblocked.getIn(['statuses', '30', 'quote_muted'])).toBe(true);
     expect(unblocked.getIn(['statuses', '160', 'quote_muted'])).toBe(true);
-    expect(quoteMasked(unblocked, shownStatus(unblocked, '150'))).toBe(true);
+    const domainParent = shownStatus(unblocked, '150');
+    expect(domainParent.getIn(['quote', 'account', 'id'])).toBe('3');
+    expect(quoteMasked(unblocked, domainParent)).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    const cleared = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      relationships: cached,
+    });
+
+    cleared.dispatch(importFetchedStatuses(quoted));
+    mockApi(() => ({
+      status: 200,
+      data: {
+        statuses: [
+          compactStatus('160', '3', { content: '<p>primary</p>' }),
+          compactStatus('150', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+          compactStatus('140', '4', { content: '<p>live</p>' }),
+        ],
+        referenced_statuses: [compactStatus('30', '3', { content: '<p>quoted</p>', poll })],
+        accounts: [account('3'), account('8'), account('4')],
+        relationships: [wireRelationship('3')],
+      },
+    }));
+    cleared.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await settle();
+    const clearedState = cleared.read();
+    const clearedParent = shownStatus(clearedState, '150');
+
+    expect(clearedState.getIn(['statuses', '30', 'quote_muted'])).toBe(false);
+    expect(clearedState.getIn(['statuses', '160', 'quote_muted'])).toBe(false);
+    expect(clearedParent.getIn(['quote', 'id'])).toBe('30');
+    expect(quoteMasked(clearedState, clearedParent)).toBe(false);
+  });
+
+  const memberPost = (_path, body) => Promise.resolve({
+    status: 200,
+    data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+  });
+
+  it('uses request order, not arrival count, when two histories adopt a mute', async () => {
+    let releaseHome;
+    let releaseList;
+    const both = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      timelines: { 'list:4': timelineRecord(['100', '80']) },
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseHome = () => resolve({
+              status: 200,
+              data: {
+                statuses: [compactStatus('150', '9', { content: '<p>author</p>' }), compactStatus('140', '4', { content: '<p>live</p>' })],
+                accounts: [account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: false, following: false })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return new Promise(resolve => {
+            releaseList = () => resolve({
+              status: 200,
+              data: {
+                statuses: [compactStatus('90', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' })],
+                referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+                accounts: [account('8'), account('9')],
+                relationships: [wireRelationship('9', { muting: true, following: false })],
+              },
+            });
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: memberPost,
+    }));
+    both.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    both.dispatch({ type: ACCOUNT_FOLLOW_REQUEST, id: '9', locked: false });
+    releaseHome();
+    await settle();
+    releaseList();
+    await settle();
+    const state = both.read();
+
+    expect(state.getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(state.getIn(['relationships', '9', 'following'])).toBe(true);
+    expect(state.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '150', '140', '100']);
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '80']);
+    expect(shownStatus(state, '90').getIn(['quote', 'account', 'id'])).toBe('9');
+    expect(quoteMasked(state, shownStatus(state, '90'))).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    let releaseEarlyList;
+    let releaseLateHome;
+    const reverse = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { muting: false })],
+      }),
+      timelines: { 'list:4': timelineRecord(['100', '80']) },
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseLateHome = () => resolve({
+              status: 200,
+              data: {
+                statuses: [compactStatus('150', '9', { content: '<p>author</p>' }), compactStatus('140', '4', { content: '<p>live</p>' })],
+                accounts: [account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: false })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return new Promise(resolve => {
+            releaseEarlyList = () => resolve({
+              status: 200,
+              data: {
+                statuses: [compactStatus('90', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' })],
+                referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+                accounts: [account('8'), account('9')],
+                relationships: [wireRelationship('9', { muting: true })],
+              },
+            });
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: memberPost,
+    }));
+    reverse.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    reverse.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    releaseEarlyList();
+    await settle();
+    releaseLateHome();
+    await settle();
+
+    expect(reverse.read().getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(reverse.read().getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '140', '100']);
+    expect(quoteMasked(reverse.read(), shownStatus(reverse.read(), '90'))).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    let releasePartial;
+    let releaseFull;
+    const partial = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { muting: false })],
+      }),
+      timelines: { 'list:4': timelineRecord(['100', '80']) },
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseFull = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('155', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('150', '9', { content: '<p>author</p>' }),
+                  compactStatus('140', '4', { content: '<p>live</p>' }),
+                ],
+                referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+                accounts: [account('8'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: true })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return new Promise(resolve => {
+            releasePartial = () => resolve({
+              status: 200,
+              data: {
+                statuses: [compactStatus('90', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' })],
+                referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+                accounts: [account('8'), account('9')],
+                relationships: [{ id: '9', subscribing: true }],
+              },
+            });
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: memberPost,
+    }));
+    partial.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    partial.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    releasePartial();
+    await settle();
+    expect(partial.read().getIn(['relationships', '9', 'subscribing'])).toBe(true);
+    expect(partial.read().getIn(['relationships', '9', 'muting'])).toBe(false);
+    releaseFull();
+    await settle();
+
+    expect(partial.read().getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(partial.read().getIn(['relationships', '9', 'subscribing'])).toBe(true);
+    expect(partial.read().getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '155', '140', '100']);
+    expect(quoteMasked(partial.read(), shownStatus(partial.read(), '155'))).toBe(true);
+  });
+
+  it('does not let a pending block hide a confirmed block, and keeps a successful unblock', async () => {
+    let release;
+    const pending = harness({
+      key: 'list:4',
+      items: ['200', '100'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { blocking: false })],
+      }),
+    });
+
+    pending.dispatch(importFetchedStatuses([
+      status('30', { account: account('9'), content: '<p>quoted</p>' }),
+    ]));
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path !== '/api/v1/timelines/list/4') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          release = () => resolve({
+            status: 200,
+            data: {
+              statuses: [
+                compactStatus('150', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                compactStatus('140', '4', { content: '<p>neighbour</p>' }),
+                compactStatus('130', '9', { content: '<p>direct</p>' }),
+                compactStatus('120', '7', { content: '<p>boost</p>', reblog: '110' }),
+              ],
+              referenced_statuses: [
+                compactStatus('30', '9', { content: '<p>quoted</p>' }),
+                compactStatus('110', '9', { content: '<p>original</p>' }),
+              ],
+              accounts: [account('8'), account('4'), account('9'), account('7')],
+              relationships: [wireRelationship('9', { blocking: true })],
+            },
+          });
+        });
+      },
+      post: memberPost,
+    }));
+    pending.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    pending.dispatch({ type: ACCOUNT_BLOCK_REQUEST, id: '9' });
+    release();
+    await settle();
+    const blocked = pending.read();
+
+    expect(blocked.getIn(['relationships', '9', 'blocking'])).toBe(true);
+    expect(blocked.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['200', '150', '140', '100']);
+    expect(shownStatus(blocked, '150').getIn(['quote', 'account', 'id'])).toBe('9');
+    expect(quoteMasked(blocked, shownStatus(blocked, '150'))).toBe(true);
+    pending.dispatch({ type: ACCOUNT_BLOCK_FAIL, id: '9', error: new Error('offline') });
+    expect(pending.read().getIn(['relationships', '9', 'blocking'])).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    let releaseUnblock;
+    const unblocking = harness({
+      key: 'list:4',
+      items: ['200', '100'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: ACCOUNT_BLOCK_SUCCESS,
+        relationship: wireRelationship('9', { blocking: true }),
+      }),
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path !== '/api/v1/timelines/list/4') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          releaseUnblock = () => resolve({
+            status: 200,
+            data: {
+              statuses: [
+                compactStatus('150', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                compactStatus('130', '9', { content: '<p>direct</p>' }),
+                compactStatus('140', '4', { content: '<p>neighbour</p>' }),
+              ],
+              referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+              accounts: [account('8'), account('9'), account('4')],
+              relationships: [wireRelationship('9', { blocking: false })],
+            },
+          });
+        });
+      },
+      post: memberPost,
+    }));
+    unblocking.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    unblocking.dispatch({ type: ACCOUNT_UNBLOCK_REQUEST, id: '9' });
+    releaseUnblock();
+    await settle();
+
+    expect(unblocking.read().getIn(['relationships', '9', 'blocking'])).toBe(true);
+    expect(unblocking.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['200', '150', '140', '100']);
+    expect(quoteMasked(unblocking.read(), shownStatus(unblocking.read(), '150'))).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    let releaseOldBlock;
+    const unblocked = harness({
+      key: 'list:4',
+      items: ['200', '100'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: ACCOUNT_BLOCK_SUCCESS,
+        relationship: wireRelationship('9', { blocking: true }),
+      }),
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path !== '/api/v1/timelines/list/4') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          releaseOldBlock = () => resolve({
+            status: 200,
+            data: {
+              statuses: [
+                compactStatus('130', '9', { content: '<p>direct</p>' }),
+                compactStatus('140', '4', { content: '<p>neighbour</p>' }),
+              ],
+              accounts: [account('9'), account('4')],
+              relationships: [wireRelationship('9', { blocking: true })],
+            },
+          });
+        });
+      },
+      post: memberPost,
+    }));
+    unblocked.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    unblocked.dispatch({
+      type: ACCOUNT_UNBLOCK_SUCCESS,
+      relationship: wireRelationship('9', { blocking: false }),
+    });
+    releaseOldBlock();
+    await settle();
+
+    expect(unblocked.read().getIn(['relationships', '9', 'blocking'])).toBe(false);
+    expect(unblocked.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['200', '140', '130', '100']);
+  });
+
+  it('keeps a notification toggle that returns to its previous value', async () => {
+    let release;
+    const run = harness({
+      key: 'list:4',
+      items: ['200', '100'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { following: true, notifying: false, muting: false })],
+      }),
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path !== '/api/v1/timelines/list/4') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          release = () => resolve({
+            status: 200,
+            data: {
+              statuses: [
+                compactStatus('150', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                compactStatus('140', '4', { content: '<p>live</p>' }),
+              ],
+              referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+              accounts: [account('8'), account('4'), account('9')],
+              relationships: [wireRelationship('9', { following: true, notifying: true, muting: true })],
+            },
+          });
+        });
+      },
+      post: memberPost,
+    }));
+    run.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    run.dispatch({ type: ACCOUNT_NOTIFICATIONS_REQUEST, id: '9', field: 'notifying' });
+    run.dispatch({
+      type: ACCOUNT_NOTIFICATIONS_SUCCESS,
+      id: '9',
+      field: 'notifying',
+      relationship: wireRelationship('9', { following: true, notifying: true, muting: false }),
+    });
+    run.dispatch({ type: ACCOUNT_NOTIFICATIONS_REQUEST, id: '9', field: 'notifying' });
+    run.dispatch({
+      type: ACCOUNT_NOTIFICATIONS_SUCCESS,
+      id: '9',
+      field: 'notifying',
+      relationship: wireRelationship('9', { following: true, notifying: false, muting: false }),
+    });
+    release();
+    await settle();
+
+    expect(run.read().getIn(['relationships', '9', 'notifying'])).toBe(false);
+    expect(run.read().getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(run.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['200', '150', '140', '100']);
+    expect(quoteMasked(run.read(), shownStatus(run.read(), '150'))).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    let releaseFail;
+    const failed = harness({
+      key: 'list:4',
+      items: ['200', '100'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { following: true, notifying: false })],
+      }),
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path !== '/api/v1/timelines/list/4') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          releaseFail = () => resolve({
+            status: 200,
+            data: {
+              statuses: [
+                compactStatus('150', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                compactStatus('140', '4', { content: '<p>live</p>' }),
+              ],
+              referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+              accounts: [account('8'), account('4'), account('9')],
+              relationships: [wireRelationship('9', { following: true, notifying: true, notifying_reblogs: true })],
+            },
+          });
+        });
+      },
+      post: memberPost,
+    }));
+    failed.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    failed.dispatch({ type: ACCOUNT_NOTIFICATIONS_REQUEST, id: '9', field: 'notifying' });
+    failed.dispatch({ type: ACCOUNT_NOTIFICATIONS_FAIL, id: '9', field: 'notifying', error: new Error('offline') });
+    releaseFail();
+    await settle();
+
+    expect(failed.read().getIn(['relationships', '9', 'notifying'])).toBe(true);
+    expect(failed.read().getIn(['relationships', '9', 'notifying_reblogs'])).toBe(true);
   });
 
   it('drops a late body when the stream clock moves and does not import it from the page', async () => {

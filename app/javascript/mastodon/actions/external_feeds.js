@@ -582,21 +582,40 @@ const protectedRelationshipFields = (snapshot, current, id) => {
     const pendingCount = pending.get(field) || 0;
     const nowRevision = nowFields.get(field) || 0;
     const beforeRevision = beforeFields.get(field) || 0;
+    const pendingBlock = field === 'blocking' && pendingCount > 0 && now.get('blockingIntent') === 'block' && nowRevision === beforeRevision;
 
-    if (pendingCount > 0 || nowRevision !== beforeRevision) {
+    if (!pendingBlock && (pendingCount > 0 || nowRevision !== beforeRevision)) {
       fields.add(field);
     }
   });
 
+  // An unblock request does not write blocking false. Keep the current true
+  // until that request succeeds or fails.
+  if ((pending.get('blocking') || 0) > 0 && now.get('blockingIntent') === 'unblock' && !fields.has('blocking')) {
+    fields.add('blocking');
+  }
+
   return fields;
 };
 
-const relationshipsKeepingLocalChanges = (current, snapshot, incoming) => {
+// One number per history GET, assigned just before the request. It orders
+// this client's in-flight pages. It is not a server snapshot time.
+let historyRequestSerial = 0;
+
+const nextHistoryRequest = () => {
+  historyRequestSerial += 1;
+
+  return historyRequestSerial;
+};
+
+const relationshipsKeepingLocalChanges = (current, snapshot, incoming, requestSequence) => {
+  const adoptedById = {};
+
   if (!incoming || !incoming.length) {
-    return [];
+    return { rows: [], adoptedById };
   }
 
-  return incoming.map(relationship => {
+  const rows = incoming.map(relationship => {
     const normalized = withReduxSubscription(relationship);
 
     if (!normalized || normalized.id === undefined || normalized.id === null) {
@@ -604,49 +623,59 @@ const relationshipsKeepingLocalChanges = (current, snapshot, incoming) => {
     }
 
     const now = current && current.get && current.get(String(normalized.id));
+    const kept = new Set();
 
-    if (!now || !now.get) {
-      return normalized;
+    if (now && now.get) {
+      const merged = { ...normalized };
+      const protectedFields = protectedRelationshipFields(snapshot, current, String(normalized.id));
+      const before = snapshot && snapshot.get && snapshot.get(String(normalized.id));
+      const existedAtRequest = !!(before && before.get);
+      const beforeTouch = relationshipTouch(snapshot, normalized.id);
+
+      now.forEach((value, key) => {
+        const currentValue = plainRelationshipValue(value);
+        const previousValue = before && before.get ? plainRelationshipValue(before.get(key)) : undefined;
+        const touch = relationshipTouch(current, normalized.id);
+        const fetched = touch && touch.get ? touch.get('fetched') : null;
+        const fetchedAt = touch && touch.getIn ? (touch.getIn(['fetched', key]) || 0) : 0;
+        const fetchedBefore = beforeTouch && beforeTouch.getIn ? (beforeTouch.getIn(['fetched', key]) || 0) : 0;
+        const laterHistory = fetchedAt > requestSequence;
+        const explainedByEarlierHistory = fetchedAt > fetchedBefore && fetchedAt <= requestSequence;
+        const anyHistoryStamp = !!(fetched && fetched.some && fetched.some(sequence => sequence > 0));
+        // A row that appeared from a non-history fetch, with no local ownership,
+        // stays ahead of this in-flight page. A local operation protects only
+        // its own fields, so the page can still fill the rest.
+        const createdByUnknownFetch = !existedAtRequest && protectedFields.size === 0 && !anyHistoryStamp;
+        const changedExisting = existedAtRequest && relationshipValuesDiffer(previousValue, currentValue) && !explainedByEarlierHistory;
+        const keep = protectedFields.has(key) || laterHistory || createdByUnknownFetch || changedExisting || merged[key] === undefined;
+
+        if (keep) {
+          merged[key] = currentValue;
+          kept.add(key);
+        }
+      });
+
+      adoptedById[String(normalized.id)] = Object.keys(normalized).filter(key => key !== 'id' && !kept.has(key));
+
+      return merged;
     }
 
-    const before = snapshot && snapshot.get && snapshot.get(String(normalized.id));
-    const merged = { ...normalized };
-    const protectedFields = protectedRelationshipFields(snapshot, current, String(normalized.id));
+    adoptedById[String(normalized.id)] = Object.keys(normalized).filter(key => key !== 'id');
 
-    now.forEach((value, key) => {
-      const currentValue = plainRelationshipValue(value);
-      const previousValue = before && before.get ? plainRelationshipValue(before.get(key)) : undefined;
-
-      const existedAtRequest = before && before.get;
-      const adoptedNow = relationshipTouch(current, normalized.id) && relationshipTouch(current, normalized.id).get('adopted') || 0;
-      const adoptedBefore = relationshipTouch(snapshot, normalized.id) && relationshipTouch(snapshot, normalized.id).get('adopted') || 0;
-      const newerFetch = adoptedNow !== adoptedBefore;
-      const writtenByAnotherHistory = !existedAtRequest && protectedFields.size === 0;
-
-      if (protectedFields.has(key) || newerFetch || writtenByAnotherHistory || (existedAtRequest && relationshipValuesDiffer(previousValue, currentValue)) || merged[key] === undefined) {
-        merged[key] = currentValue;
-      }
-    });
-
-    return merged;
+    return normalized;
   });
+
+  return { rows, adoptedById };
 };
 
 // One merged view for placement and for the relationships we import. An owned
 // account stays as it is now. Everyone else on the page is merged once.
-const effectiveHistoryRelationships = (snapshot, current, incoming) => {
+const effectiveHistoryRelationships = (snapshot, current, incoming, requestSequence) => {
+  const { rows, adoptedById } = relationshipsKeepingLocalChanges(current, snapshot, incoming, requestSequence);
   const imports = [];
   const map = (current && current.withMutations ? current : fromJS({})).withMutations(draft => {
-    (incoming || []).forEach(raw => {
-      const normalized = withReduxSubscription(raw);
-
-      if (!normalized || normalized.id === undefined || normalized.id === null) {
-        return;
-      }
-
-      const merged = relationshipsKeepingLocalChanges(current, snapshot, [normalized])[0];
-
-      if (!merged) {
+    rows.forEach(merged => {
+      if (!merged || merged.id === undefined || merged.id === null) {
         return;
       }
 
@@ -655,7 +684,7 @@ const effectiveHistoryRelationships = (snapshot, current, incoming) => {
     });
   });
 
-  return { map, imports };
+  return { map, imports, adoptedById };
 };
 
 // Block or mute of the author, or of the boosted author, keeps that primary
@@ -1004,7 +1033,7 @@ const storedAnnotation = (state, stored, body, filtersAtRequest, relationships, 
 // A referenced row is never inserted here. A missing reference stays missing.
 // No extra request is made. Zero inserts skip account, relationship, filter,
 // and status import.
-const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest, resolvedRelationships) => {
+const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest, resolvedRelationships, historyRequest) => {
   const inserted = new Set((placed.inserted || []).map(id => String(id)));
   const fresh = (gated || []).filter(status => status && inserted.has(String(status.id)));
 
@@ -1171,9 +1200,22 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
   const relationships = (resolvedRelationships && resolvedRelationships.imports || []).filter(item => (
     item && neededRelationshipIds.has(String(item.id))
   ));
+  const historyFields = {};
+
+  relationships.forEach(item => {
+    const fields = resolvedRelationships && resolvedRelationships.adoptedById && resolvedRelationships.adoptedById[String(item.id)];
+
+    if (fields && fields.length) {
+      historyFields[String(item.id)] = fields;
+    }
+  });
 
   if (relationships.length) {
-    dispatch(fetchRelationshipsSuccess(relationships));
+    dispatch({
+      ...fetchRelationshipsSuccess(relationships),
+      historyRequest,
+      historyFields,
+    });
   }
 };
 
@@ -1572,6 +1614,7 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
 
   const path = spec.path || '/api/v1/timelines/home';
   const params = spec.params ? spec.params() : { visibilities: getHomeVisibilities(getState()) };
+  const historyRequest = nextHistoryRequest();
   const relationshipsAtRequest = getState().get('relationships');
   const filtersAtRequest = getState().getIn(['filterMatches', 'generation'], 0);
   const response = await client.get(path, { params: { ...params, limit: HISTORY_PAGE_SIZE, max_id: cursorId, compact: true } });
@@ -1602,10 +1645,10 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
   const movedSince = (id) => externalFeedSession.statusMovedSince(id, snapshot.streamClock);
   const currentItems = listOf(getState().getIn(['timelines', range.timeline, 'items']));
   const gated = protectStatusBodies(page.statuses, movedSince);
-  const resolvedRelationships = effectiveHistoryRelationships(relationshipsAtRequest, getState().get('relationships'), page.relationships);
+  const resolvedRelationships = effectiveHistoryRelationships(relationshipsAtRequest, getState().get('relationships'), page.relationships, historyRequest);
   const placed = placeReconcileIds(currentItems, historyPlaceIds(resolvedRelationships.map, page, gated, getState().get('statuses')), { extendExhaustedTail: true });
 
-  importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest, resolvedRelationships);
+  importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest, resolvedRelationships, historyRequest);
 
   if (placed.inserted.length) {
     dispatch({
@@ -1679,6 +1722,7 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
         query.max_id = task.cursor;
       }
 
+      const historyRequest = nextHistoryRequest();
       const relationshipsAtRequest = getState().get('relationships');
       const filtersAtRequest = getState().getIn(['filterMatches', 'generation'], 0);
       const response = await client.get(path, { params: query });
@@ -1713,10 +1757,10 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
       const movedSince = (id) => externalFeedSession.statusMovedSince(id, snapshot.streamClock);
       const currentItems = listOf(getState().getIn(['timelines', range.timeline, 'items']));
       const gated = protectStatusBodies(page.statuses, movedSince);
-      const resolvedRelationships = effectiveHistoryRelationships(relationshipsAtRequest, getState().get('relationships'), page.relationships);
+      const resolvedRelationships = effectiveHistoryRelationships(relationshipsAtRequest, getState().get('relationships'), page.relationships, historyRequest);
       const placed = placeReconcileIds(currentItems, historyPlaceIds(resolvedRelationships.map, page, gated, getState().get('statuses')), { seed: task.kind === 'empty' });
 
-      importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest, resolvedRelationships);
+      importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest, resolvedRelationships, historyRequest);
 
       if (placed.inserted.length) {
         dispatch({
