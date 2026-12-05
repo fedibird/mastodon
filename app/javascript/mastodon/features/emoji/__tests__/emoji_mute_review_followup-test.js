@@ -1,0 +1,459 @@
+import { Map as ImmutableMap, fromJS } from 'immutable';
+
+jest.mock('mastodon/initial_state_data', () => ({
+  meta: {
+    me: '1',
+    access_token: 'token',
+    emoji_mute_enabled: true,
+    emoji_mute_enabled_known: true,
+    emoji_mute_enabled_explicit: true,
+  },
+}));
+
+jest.mock('mastodon/api', () => {
+  const get = jest.fn();
+  const patch = jest.fn();
+  return { __esModule: true, default: jest.fn(() => ({ get, patch })) };
+});
+
+jest.mock('mastodon/features/emoji/emoji_mute_boot_bypass', () => ({
+  emojiMuteBypassEnabled: jest.fn(() => false),
+}));
+
+import api from 'mastodon/api';
+import { STATUS_IMPORT, importFetchedStatuses } from 'mastodon/actions/importer';
+import reducer from 'mastodon/reducers/emoji_mutes';
+import statusesReducer from 'mastodon/reducers/statuses';
+import {
+  EMOJI_MUTES_APPLY,
+  EMOJI_MUTES_DISABLE,
+  applyRemoteEmojiMutePreference,
+  ignoreEmojiMutesThisView,
+  retryEmojiMuteLoad,
+  syncEmojiMutes,
+} from 'mastodon/actions/emoji_mutes';
+import {
+  appliedEmojiMuteRevision,
+  currentEmojiMutes,
+  emojiMuteDocumentReady,
+  emojiMuteEnabledRulesAdopted,
+  installEmojiMutesForTests,
+  resetEmojiMuteStoreForTests,
+} from '../emoji_mute_store';
+import { noteEmojiMuteDisabledLocally, noteEmojiMuteEnabledLocally, resetEmojiMuteBootForTests } from '../emoji_mute_availability';
+
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+};
+
+const hideThumb = {
+  id: 'up',
+  emoji: { kind: 'unicode', native: '👍' },
+  replacement: '[up]',
+  effects: {
+    replace_in_text: true,
+    hide_reactions: true,
+    hide_in_picker: true,
+    reject_reactions_to_own_posts: true,
+  },
+};
+
+const statusBody = (id, revision, names) => ({
+  id,
+  content: '<p>hello</p>',
+  account: '1',
+  emojis: [],
+  media_attachments: [],
+  mentions: [],
+  tags: [],
+  emoji_mutes_revision: revision,
+  emoji_reactions: names.map(name => ({ name, count: 1, account_ids: ['2'] })),
+  emoji_reactions_count: names.length,
+});
+
+const httpError = status => Object.assign(new Error(String(status)), { response: { status } });
+
+describe('emoji mute review follow-up', () => {
+  let emojiMutes;
+  let statuses;
+
+  const root = () => ImmutableMap({
+    emojiMutes,
+    statuses,
+    notifications: ImmutableMap({ lastReadId: '0', unread: 0 }),
+    settings: fromJS({ notifications: { quickFilter: { active: 'all' } } }),
+    markers: ImmutableMap(),
+    contexts: ImmutableMap(),
+    timelines: fromJS({ home: { items: ['s1', 's2'] } }),
+    relationships: ImmutableMap(),
+    accounts: ImmutableMap(),
+    polls: ImmutableMap(),
+    meta: ImmutableMap({ access_token: 'token' }),
+  });
+
+  const dispatch = action => {
+    if (typeof action === 'function') {
+      return action(dispatch, root);
+    }
+
+    if (action && action.type) {
+      emojiMutes = reducer(emojiMutes, action);
+      statuses = statusesReducer(statuses, action);
+    }
+
+    return action;
+  };
+
+  beforeEach(() => {
+    resetEmojiMuteStoreForTests();
+    resetEmojiMuteBootForTests();
+    noteEmojiMuteEnabledLocally();
+    api().get.mockReset();
+    api().patch.mockReset();
+    emojiMutes = reducer(undefined, { type: '@@INIT' });
+    statuses = statusesReducer(undefined, { type: '@@INIT' });
+  });
+
+  const establishOn = (revision, rules) => {
+    installEmojiMutesForTests({ revision, emoji_mutes: rules });
+    dispatch({
+      type: EMOJI_MUTES_APPLY,
+      revision,
+      mutes: rules,
+      availability: 'enabled',
+      recovered: true,
+    });
+  };
+
+  const namesOf = id => {
+    const list = statuses.getIn([id, 'emoji_reactions']);
+
+    return list && typeof list.map === 'function' ? list.map(item => item.get('name')).toJS() : [];
+  };
+
+  it('refetches a reaction stripped by old rules after the newer document is adopted', async () => {
+    establishOn('4', [hideThumb]);
+    const pending = deferred();
+    const restored = statusBody('s1', '5', ['👍', '✨']);
+    const calls = [];
+    api().get.mockImplementation(url => {
+      const path = String(url);
+      calls.push(path);
+
+      if (path === '/api/v1/fedibird/emoji_mutes') {
+        return pending.promise;
+      }
+
+      if (path.startsWith('/api/v1/statuses')) {
+        return Promise.resolve({ data: [restored, statusBody('s2', '5', ['👍'])] });
+      }
+
+      return Promise.resolve({ data: [] });
+    });
+
+    const syncing = syncEmojiMutes({ changed: { revision: '5' } })(dispatch, root);
+    statuses = statusesReducer(statuses, { type: STATUS_IMPORT, status: statusBody('s1', '5', ['👍', '✨']) });
+    statuses = statusesReducer(statuses, {
+      type: STATUS_IMPORT,
+      status: { ...statusBody('s2', '5', ['👍']), content: '<p>updated</p>' },
+    });
+
+    expect(namesOf('s1')).toEqual(['✨']);
+    expect(statuses.getIn(['s1', 'emoji_mutes_revision'])).toBe('5');
+    expect(statuses.getIn(['s1', 'emoji_reactions_withheld'])).toBe(true);
+    expect(namesOf('s2')).toEqual([]);
+    expect(statuses.getIn(['s2', 'emoji_reactions_withheld'])).toBe(true);
+    expect(statuses.getIn(['s2', 'content'])).toBe('<p>updated</p>');
+
+    const older = statusesReducer(statuses, { type: STATUS_IMPORT, status: statusBody('s1', '3', ['👍', '✨']) });
+    expect(older.getIn(['s1', 'emoji_mutes_revision'])).toBe('5');
+    expect(older.getIn(['s1', 'emoji_reactions']).map(item => item.get('name')).toJS()).toEqual(['✨']);
+
+    pending.resolve({ data: { revision: '5', enabled: true, emoji_mutes: [] } });
+    await syncing;
+
+    expect(appliedEmojiMuteRevision()).toBe('5');
+    expect(calls).toEqual(expect.arrayContaining([expect.stringContaining('/api/v1/statuses')]));
+    expect(currentEmojiMutes()).toEqual([]);
+    expect(emojiMutes.get('rules').size).toBe(0);
+    expect(namesOf('s1')).toEqual(['👍', '✨']);
+    expect(statuses.getIn(['s1', 'emoji_reactions_withheld'])).toBeUndefined();
+    expect(namesOf('s2')).toEqual(['👍']);
+  });
+
+  it('projects a newer status that arrives before the revision event and still restores it', async () => {
+    establishOn('4', [hideThumb]);
+    statuses = statusesReducer(statuses, { type: STATUS_IMPORT, status: statusBody('s1', '5', ['👍', '✨']) });
+
+    expect(namesOf('s1')).toEqual(['✨']);
+    expect(statuses.getIn(['s1', 'emoji_mutes_revision'])).toBe('5');
+    expect(statuses.getIn(['s1', 'emoji_reactions_withheld'])).toBe(true);
+
+    const pending = deferred();
+    api().get.mockImplementation(url => {
+      const path = String(url);
+
+      if (path === '/api/v1/fedibird/emoji_mutes') {
+        return pending.promise;
+      }
+
+      if (path.startsWith('/api/v1/statuses')) {
+        return Promise.resolve({ data: [statusBody('s1', '5', ['👍', '✨'])] });
+      }
+
+      return Promise.resolve({ data: [] });
+    });
+
+    const syncing = syncEmojiMutes({ changed: { revision: '5' } })(dispatch, root);
+    pending.resolve({ data: { revision: '5', enabled: true, emoji_mutes: [] } });
+    await syncing;
+
+    expect(namesOf('s1')).toEqual(['👍', '✨']);
+    expect(emojiMutes.get('appliedRevision')).toBe('5');
+    expect(currentEmojiMutes()).toEqual([]);
+  });
+
+  it('retries the rules GET from a later enabled notice after OFF to ON failed', async () => {
+    noteEmojiMuteDisabledLocally(true);
+    installEmojiMutesForTests({ revision: '2', emoji_mutes: [] });
+    dispatch({ type: EMOJI_MUTES_DISABLE });
+    let rulesReads = 0;
+    api().get.mockImplementation(url => {
+      if (url === '/api/v1/fedibird/emoji_mute_preference') {
+        return Promise.resolve({ data: { enabled: true, explicit: true, known: true, preference_revision: '4' } });
+      }
+
+      if (url === '/api/v1/fedibird/emoji_mutes') {
+        rulesReads += 1;
+
+        if (rulesReads === 1) {
+          return Promise.reject(httpError(503));
+        }
+
+        return Promise.resolve({ data: { revision: '6', enabled: true, emoji_mutes: [hideThumb] } });
+      }
+
+      return Promise.resolve({ data: [] });
+    });
+
+    await dispatch(applyRemoteEmojiMutePreference());
+    expect(emojiMutes.get('display')).toBe('show');
+    expect(emojiMuteEnabledRulesAdopted()).toBe(false);
+    expect(rulesReads).toBe(1);
+
+    await dispatch(applyRemoteEmojiMutePreference());
+
+    expect(rulesReads).toBe(2);
+    expect(emojiMuteEnabledRulesAdopted()).toBe(true);
+    expect(appliedEmojiMuteRevision()).toBe('6');
+    expect(emojiMutes.get('appliedRevision')).toBe('6');
+    expect(emojiMutes.get('rules').toJS()).toEqual([hideThumb]);
+    expect(currentEmojiMutes()).toEqual([hideThumb]);
+    expect(emojiMutes.get('display')).toBe('apply');
+  });
+
+  it('does not let a duplicate revision notice replace the in-flight ON rules GET', async () => {
+    noteEmojiMuteDisabledLocally(true);
+    installEmojiMutesForTests({ revision: '4', emoji_mutes: [] });
+    dispatch({ type: EMOJI_MUTES_DISABLE });
+    const pending = deferred();
+    let rulesReads = 0;
+    api().get.mockImplementation(url => {
+      if (url === '/api/v1/fedibird/emoji_mute_preference') {
+        return Promise.resolve({ data: { enabled: true, explicit: true, known: true, preference_revision: '8' } });
+      }
+
+      if (url === '/api/v1/fedibird/emoji_mutes') {
+        rulesReads += 1;
+        return pending.promise;
+      }
+
+      return Promise.resolve({ data: [] });
+    });
+
+    const turningOn = dispatch(applyRemoteEmojiMutePreference());
+    for (let step = 0; step < 20; step += 1) {
+      // Let the preference read schedule the rules GET.
+      // eslint-disable-next-line no-await-in-loop
+      await Promise.resolve();
+    }
+    expect(rulesReads).toBe(1);
+
+    await syncEmojiMutes({ changed: { revision: '4' } })(dispatch, root);
+    await syncEmojiMutes({ changed: { revision: '2' } })(dispatch, root);
+    expect(rulesReads).toBe(1);
+    expect(emojiMutes.get('display')).toBe('show');
+
+    pending.resolve({ data: { revision: '9', enabled: true, emoji_mutes: [hideThumb] } });
+    await turningOn;
+
+    expect(appliedEmojiMuteRevision()).toBe('9');
+    expect(emojiMutes.get('appliedRevision')).toBe('9');
+    expect(emojiMutes.get('rules').toJS()).toEqual([hideThumb]);
+    expect(currentEmojiMutes()).toEqual([hideThumb]);
+    expect(emojiMutes.get('availability')).toBe('enabled');
+  });
+
+  it('does not treat a same-revision notice after 401 as a successful sync', async () => {
+    establishOn('4', [hideThumb]);
+    api().get.mockRejectedValueOnce(httpError(401));
+    await expect(syncEmojiMutes({ verify: true })(dispatch, root)).rejects.toBeTruthy();
+    expect(emojiMutes.get('display')).toBe('apply');
+    expect(emojiMutes.get('syncFailure')).toBe('unauthorized');
+    expect(emojiMutes.get('failure')).toBe(null);
+
+    const gets = api().get.mock.calls.length;
+    await syncEmojiMutes({ changed: { revision: '4' } })(dispatch, root);
+
+    expect(api().get.mock.calls.length).toBe(gets);
+    expect(emojiMutes.get('syncFailure')).toBe('unauthorized');
+    expect(emojiMutes.get('phase')).toBe('ready');
+    expect(emojiMutes.get('rules').toJS()).toEqual([hideThumb]);
+    expect(currentEmojiMutes()).toEqual([hideThumb]);
+    expect(emojiMuteDocumentReady()).toBe(true);
+  });
+
+  it('keeps the first unverified failure after ignore until an explicit retry succeeds', async () => {
+    api().get.mockRejectedValueOnce(httpError(500));
+    await expect(syncEmojiMutes({ bootstrap: true })(dispatch, root)).rejects.toBeTruthy();
+    expect(emojiMutes.get('phase')).toBe('error');
+    expect(emojiMutes.get('display')).toBe('suppress');
+    expect(emojiMutes.get('established')).toBe(false);
+
+    api().get.mockImplementation(url => (
+      String(url).includes('emoji_mutes') ? Promise.resolve({ data: [] }) : Promise.resolve({ data: [] })
+    ));
+    await dispatch(ignoreEmojiMutesThisView());
+    expect(emojiMutes.get('display')).toBe('show');
+    expect(emojiMutes.get('availability')).toBe('temporary_ignore');
+    expect(emojiMutes.get('established')).toBe(false);
+
+    const pending = deferred();
+    let rulesReads = 0;
+    api().get.mockImplementation(url => {
+      if (String(url).includes('emoji_mutes')) {
+        rulesReads += 1;
+
+        if (rulesReads === 1) {
+          return pending.promise;
+        }
+
+        return Promise.resolve({ data: { revision: '3', enabled: true, emoji_mutes: [] } });
+      }
+
+      return Promise.resolve({ data: [] });
+    });
+
+    const retrying = dispatch(retryEmojiMuteLoad());
+    expect(emojiMutes.get('display')).toBe('suppress');
+    expect(emojiMutes.get('phase')).toBe('loading');
+    expect(emojiMutes.get('availability')).toBe('enabled');
+    expect(emojiMutes.get('established')).toBe(false);
+
+    pending.reject(httpError(503));
+    await expect(retrying).rejects.toBeTruthy();
+    expect(emojiMutes.get('phase')).toBe('error');
+    expect(emojiMutes.get('display')).toBe('suppress');
+    expect(emojiMutes.get('failure')).toBe('unavailable');
+    expect(emojiMutes.get('established')).toBe(false);
+
+    await dispatch(retryEmojiMuteLoad());
+    expect(emojiMutes.get('phase')).toBe('ready');
+    expect(emojiMutes.get('display')).toBe('apply');
+    expect(emojiMutes.get('established')).toBe(true);
+    expect(emojiMutes.get('appliedRevision')).toBe('3');
+    expect(emojiMutes.get('rules').size).toBe(0);
+    expect(currentEmojiMutes()).toEqual([]);
+
+    api().get.mockRejectedValueOnce(httpError(500));
+    await expect(syncEmojiMutes({ changed: { revision: '4' } })(dispatch, root)).rejects.toBeTruthy();
+    expect(emojiMutes.get('phase')).toBe('ready');
+    expect(emojiMutes.get('display')).toBe('apply');
+    expect(emojiMutes.get('syncPhase')).toBe('error');
+    expect(emojiMutes.get('syncFailure')).toBe('unavailable');
+    expect(emojiMutes.get('failure')).toBe(null);
+  });
+
+  it('records a stale document and a failed revision fetch without hiding the snapshot', async () => {
+    establishOn('4', [hideThumb]);
+    let rulesReads = 0;
+    api().get.mockImplementation(url => {
+      const path = String(url);
+
+      if (path === '/api/v1/fedibird/emoji_mutes') {
+        rulesReads += 1;
+
+        if (rulesReads === 1) {
+          return Promise.resolve({ data: { revision: '4', enabled: true, emoji_mutes: [hideThumb] } });
+        }
+
+        if (rulesReads === 2) {
+          return Promise.reject(httpError(429));
+        }
+
+        return Promise.resolve({ data: { revision: '7', enabled: true, emoji_mutes: [] } });
+      }
+
+      return Promise.resolve({ data: [] });
+    });
+    await syncEmojiMutes({ changed: { revision: '6' } })(dispatch, root);
+
+    expect(emojiMutes.get('display')).toBe('apply');
+    expect(emojiMutes.get('phase')).toBe('ready');
+    expect(emojiMutes.get('appliedRevision')).toBe('4');
+    expect(emojiMutes.get('revision')).toBe('6');
+    expect(emojiMutes.get('syncPhase')).toBe('error');
+    expect(emojiMutes.get('syncFailure')).toBe('unavailable');
+    expect(emojiMutes.get('rules').toJS()).toEqual([hideThumb]);
+
+    await expect(syncEmojiMutes({ changed: { revision: '7' } })(dispatch, root)).rejects.toBeTruthy();
+    expect(emojiMutes.get('display')).toBe('apply');
+    expect(emojiMutes.get('phase')).toBe('ready');
+    expect(emojiMutes.get('syncFailure')).toBe('unavailable');
+    expect(emojiMutes.get('appliedRevision')).toBe('4');
+
+    await syncEmojiMutes({ changed: { revision: '7' } })(dispatch, root);
+    expect(emojiMutes.get('appliedRevision')).toBe('7');
+    expect(emojiMutes.get('syncPhase')).toBe('idle');
+    expect(emojiMutes.get('syncFailure')).toBe(null);
+    expect(emojiMutes.get('display')).toBe('apply');
+    expect(currentEmojiMutes()).toEqual([]);
+  });
+
+  it('imports the restored status through the real importer', async () => {
+    establishOn('4', [hideThumb]);
+    statuses = statusesReducer(statuses, { type: STATUS_IMPORT, status: statusBody('s1', '4', ['✨']) });
+    const pending = deferred();
+    api().get.mockImplementation(url => {
+      const path = String(url);
+
+      if (path === '/api/v1/fedibird/emoji_mutes') {
+        return pending.promise;
+      }
+
+      if (path.startsWith('/api/v1/statuses')) {
+        return Promise.resolve({ data: [statusBody('s1', '5', ['👍', '✨'])] });
+      }
+
+      return Promise.resolve({ data: [] });
+    });
+
+    statuses = statusesReducer(statuses, { type: STATUS_IMPORT, status: statusBody('s1', '5', ['👍', '✨']) });
+    expect(namesOf('s1')).toEqual(['✨']);
+    expect(statuses.getIn(['s1', 'emoji_reactions_withheld'])).toBe(true);
+
+    const syncing = syncEmojiMutes({ changed: { revision: '5' } })(dispatch, root);
+    pending.resolve({ data: { revision: '5', enabled: true, emoji_mutes: [] } });
+    await syncing;
+    await dispatch(importFetchedStatuses([statusBody('s1', '5', ['👍', '✨'])]));
+
+    expect(namesOf('s1')).toEqual(['👍', '✨']);
+    expect(statuses.getIn(['s1', 'emoji_reactions_withheld'])).toBeUndefined();
+  });
+});

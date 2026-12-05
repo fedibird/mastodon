@@ -222,9 +222,11 @@ a revision notice, or a failed refresh does not discard that snapshot.
 `appliedRevision` stay put until a complete document for this viewer is
 actually adopted. A newer observed revision is not itself applied. New
 statuses and notifications keep using the applied rules. A payload whose
-`emoji_mutes_revision` is older than the applied revision is projected with
-those rules, or keeps the previous reactions when it cannot be projected,
-and the stored status revision is not moved backwards. Reactions the server
+server revision is newer than the applied rules is projected with those
+rules, keeps that server revision, and is marked withheld so the successful
+document can refetch it. The client does not put the removed reactions back
+itself. A payload whose `emoji_mutes_revision` is older than the revision
+already stored is not allowed to rewind reactions. Reactions the server
 already removed are not invented. While the snapshot is behind an observed
 revision, a newly muted emoji can remain visible and a removed mute can
 remain hidden. That is the best-effort sync. It is not an authorization

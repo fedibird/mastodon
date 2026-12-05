@@ -123,13 +123,17 @@ const applyDocument = (state, action, items) => {
     return state;
   }
 
+  // Revealing emoji for "ignore this view" is not a fetched rules document.
+  // A later explicit retry must still be unverified until a real GET lands.
+  const establishes = state.get('availability') !== 'temporary_ignore';
+
   return withDisplay(state
     .set('revision', newer(incoming, observed) ? incoming : observed || incoming)
     .set('appliedRevision', incoming)
     .set('rules', fromJS(items || []))
     .set('phase', 'ready')
     .set('failure', null)
-    .set('established', true)
+    .set('established', establishes)
     .set('syncPhase', 'idle')
     .set('syncFailure', null));
 };
@@ -162,7 +166,8 @@ export default function emojiMutes(state = initialState, action) {
       .set('syncPhase', 'confirming')
       .set('syncFailure', null));
   case EMOJI_MUTES_ENABLE:
-    if (snapshotEstablished(state)) {
+    // Ending temporary ignore is an explicit load, not a background refresh.
+    if (state.get('availability') !== 'temporary_ignore' && snapshotEstablished(state)) {
       return noteSync(state, 'loading', null);
     }
 

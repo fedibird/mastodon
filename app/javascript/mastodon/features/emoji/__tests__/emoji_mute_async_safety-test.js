@@ -193,8 +193,11 @@ describe('emoji mute async safety (B5)', () => {
 
     const dropped = await syncReadyDocument(offline);
     expect(dropped.state.get('phase')).toBe('ready');
+    expect(dropped.state.get('display')).toBe('apply');
     expect(dropped.state.get('appliedRevision')).toBe('3');
-    expect(dropped.actions.some(action => action.type === EMOJI_MUTES_FAIL)).toBe(false);
+    expect(dropped.state.get('failure')).toBe(null);
+    expect(dropped.state.get('syncFailure')).toBe('unavailable');
+    expect(dropped.actions.some(action => action.type === EMOJI_MUTES_FAIL)).toBe(true);
   });
 
   it('keeps a rejected refresh from hiding the applied document until a later GET', async () => {
@@ -427,7 +430,9 @@ describe('emoji mute async safety (B5)', () => {
     expect(state.get('appliedRevision')).toBe('4');
     expect(state.get('phase')).toBe('ready');
     expect(state.get('display')).toBe('apply');
-    expect(actions.map(action => action.type)).not.toContain(EMOJI_MUTES_FAIL);
+    expect(state.get('syncPhase')).toBe('error');
+    expect(state.get('syncFailure')).toBe('unavailable');
+    expect(actions.map(action => action.type)).toContain(EMOJI_MUTES_FAIL);
     expect(emojiMuteDocumentReady()).toBe(true);
     expect(state.get('rules').toJS()).toEqual(document('4', 'original').emoji_mutes);
 

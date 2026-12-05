@@ -386,10 +386,14 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
   }
 
   const globallyStale = hasAppliedRevision && incoming !== null && incoming !== undefined && revisionStale(appliedRevision, incoming);
+  // The server stamp can be newer than the rules we are allowed to render,
+  // even when the revision event has not arrived yet. That list is projected
+  // with the applied rules and marked for refetch. The server revision stays
+  // on the status so an older payload cannot rewind it.
+  const payloadAhead = hasAppliedRevision && incoming !== null && incoming !== undefined &&
+    String(incoming) !== String(appliedRevision) && !revisionStale(appliedRevision, incoming);
 
-  // A payload from a newer observed revision is not copied raw. The applied
-  // rules still decide visibility until that document is adopted.
-  if (!observedAhead && !globallyStale && incoming !== null && incoming !== undefined) {
+  if (!payloadAhead && !observedAhead && !globallyStale && incoming !== null && incoming !== undefined) {
     const accepted = { ...status };
     delete accepted.emoji_reactions_withheld;
     return accepted;
@@ -398,7 +402,13 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
   const projected = projectStatusReactions(status.emoji_reactions, rules);
 
   if (!projected) {
-    return withRevision(keepPreviousReactions(previous, status), globallyStale ? appliedRevision : null);
+    const kept = withRevision(keepPreviousReactions(previous, status), globallyStale ? appliedRevision : null);
+
+    if (payloadAhead && kept && typeof kept === 'object') {
+      return { ...kept, emoji_reactions_withheld: true };
+    }
+
+    return kept;
   }
 
   const keptRevision = globallyStale || current === null || current === undefined ? appliedRevision : current;
@@ -408,6 +418,13 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
     emoji_reactions: projected,
     emoji_reactions_count: projected.reduce((sum, group) => sum + Number(group.count || 0), 0),
   };
+
+  if (payloadAhead) {
+    accepted.emoji_reactions_withheld = true;
+    accepted.emoji_mutes_revision = String(incoming);
+    return accepted;
+  }
+
   delete accepted.emoji_reactions_withheld;
 
   return withRevision(accepted, keptRevision);

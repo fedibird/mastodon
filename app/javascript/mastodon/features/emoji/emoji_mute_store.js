@@ -27,6 +27,11 @@ let settled = false;
 // True after this viewer has a complete applied document or a confirmed OFF
 // snapshot. A newer observed revision or a failed refresh does not clear it.
 let snapshotEstablished = false;
+// A display snapshot can be the previous OFF list. This is true only after
+// an enabled rules document for the current boot has actually been adopted.
+let enabledRulesAdopted = false;
+let enabledRulesFetchOwned = false;
+let adoptionSerial = 0;
 let notificationFetchEpoch = 0;
 let requestVersion = 0;
 let sessionVersion = 0;
@@ -135,6 +140,30 @@ export function emojiMuteDisplaySnapshotEstablished() {
   return snapshotEstablished && appliedRevision !== null;
 }
 
+export function emojiMuteEnabledRulesAdopted() {
+  return enabledRulesAdopted && currentEmojiMuteBoot().availability === 'enabled';
+}
+
+export function emojiMuteRulesRequestInFlight() {
+  return request !== null;
+}
+
+export function emojiMuteRulesRequest() {
+  return request;
+}
+
+export function emojiMuteEnabledRulesFetchOwned() {
+  return enabledRulesFetchOwned && request !== null;
+}
+
+export function noteEmojiMuteEnabledRulesFetch() {
+  enabledRulesFetchOwned = true;
+}
+
+export function emojiMuteAdoptionSerial() {
+  return adoptionSerial;
+}
+
 export function emojiMuteDocumentReady() {
   if (rulesFetchSkipped()) {
     return true;
@@ -235,6 +264,9 @@ export function resetEmojiMuteSession() {
   request = null;
   settled = false;
   snapshotEstablished = false;
+  enabledRulesAdopted = false;
+  enabledRulesFetchOwned = false;
+  adoptionSerial = 0;
   authorizationFailure = null;
   temporaryIgnore = false;
   invalidateEmojiMuteNotificationFetches();
@@ -261,6 +293,7 @@ export function beginEmojiMuteEnabledFetch() {
   requestVersion += 1;
   request = null;
   authorizationFailure = null;
+  enabledRulesAdopted = false;
 
   // Turning the feature on must not erase a snapshot the viewer is already
   // showing. The rules GET replaces it only when a complete document arrives.
@@ -282,6 +315,7 @@ export function applyEmojiMuteDisabledDocument(explicit = false) {
   request = null;
   settled = true;
   snapshotEstablished = true;
+  enabledRulesAdopted = false;
   appliedRevision = appliedRevision || '0';
   observedRevision = appliedRevision;
   mutes = [];
@@ -297,6 +331,7 @@ export function ignoreEmojiMutesForThisView() {
   request = null;
   settled = true;
   snapshotEstablished = false;
+  enabledRulesAdopted = false;
   appliedRevision = appliedRevision || '0';
   observedRevision = appliedRevision;
   mutes = [];
@@ -312,6 +347,8 @@ export function clearEmojiMuteTemporaryIgnore() {
   temporaryIgnore = false;
   settled = false;
   snapshotEstablished = false;
+  enabledRulesAdopted = false;
+  enabledRulesFetchOwned = false;
   appliedRevision = null;
   mutes = [];
   notifyEmojiMuteDocument();
@@ -392,7 +429,9 @@ function adopt(document, minRevision, preferenceGeneration) {
     observedRevision = appliedRevision;
     settled = true;
     snapshotEstablished = true;
+    enabledRulesAdopted = currentEmojiMuteBoot().availability === 'enabled';
     authorizationFailure = null;
+    adoptionSerial += 1;
   }
 
   notifyEmojiMuteDocument();
@@ -461,6 +500,10 @@ export function loadEmojiMutes(options = {}) {
   }).finally(() => {
     if (request === pending) {
       request = null;
+
+      if (!enabledRulesAdopted) {
+        enabledRulesFetchOwned = false;
+      }
     }
   });
 
@@ -499,6 +542,12 @@ export function noteEmojiMutesChanged(payload) {
     }
 
     return Promise.resolve(mutes);
+  }
+
+  // A duplicate notice for the revision already being fetched must not
+  // replace that request. A newer revision still starts its own GET.
+  if (!changed && request) {
+    return request;
   }
 
   if (changed) {
@@ -676,6 +725,7 @@ export function installEmojiMutesForTests(document) {
   request = null;
   settled = true;
   snapshotEstablished = true;
+  enabledRulesAdopted = currentEmojiMuteBoot().availability === 'enabled';
   authorizationFailure = null;
   notifyEmojiMuteDocument();
 }
