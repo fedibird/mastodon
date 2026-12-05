@@ -1,6 +1,7 @@
 import api from 'mastodon/api';
 import initialState from 'mastodon/initial_state_data';
 import { emojiMuteBypassEnabled } from './emoji_mute_boot_bypass';
+import { bindEmojiMuteFetchGeneration } from './emoji_mute_fetch_stamp';
 import {
   currentEmojiMuteBoot,
   noteEmojiMuteDisabledLocally,
@@ -330,10 +331,15 @@ export function beginEmojiMuteEnabledFetch() {
   notifyEmojiMuteDocument();
 }
 
-export function applyEmojiMuteDisabledDocument(explicit = false) {
+export function applyEmojiMuteDisabledDocument(explicit = false, options = {}) {
   noteEmojiMuteDisabledLocally(explicit);
   releaseEmojiMutePreferenceConfirmation();
-  beginEmojiMutePreferenceRead();
+
+  // A list that shares the in-flight preference read must not invalidate
+  // that read. A newer preference revision still has to be able to land.
+  if (!options.keepPreferenceGeneration) {
+    beginEmojiMutePreferenceRead();
+  }
   temporaryIgnore = false;
   requestVersion += 1;
   request = null;
@@ -528,6 +534,13 @@ function adopt(document, minRevision, preferenceGeneration) {
     throw new Error('Invalid emoji mute document');
   }
 
+  // Preference GET, PATCH, and this list share preference_revision. A list
+  // from before that field existed has no stamp and is ordered by the
+  // collection revision alone. An older stamp must not change the snapshot.
+  if (preferenceRevisionStale(document.preference_revision)) {
+    return mutes;
+  }
+
   if (preference === false) {
     // A preference read that started after this list owns the outcome.
     // Adopting this snapshot would also invalidate that newer read.
@@ -535,9 +548,10 @@ function adopt(document, minRevision, preferenceGeneration) {
       return mutes;
     }
 
-    applyEmojiMuteDisabledDocument(document.explicit === true);
+    applyEmojiMuteDisabledDocument(document.explicit === true, { keepPreferenceGeneration: true });
     appliedRevision = next;
     observedRevision = next;
+    notePreferenceRevision(document.preference_revision);
     notifyEmojiMuteDocument();
     return mutes;
   }
@@ -548,6 +562,7 @@ function adopt(document, minRevision, preferenceGeneration) {
 
   appliedRevision = next;
   mutes = document.emoji_mutes;
+  notePreferenceRevision(document.preference_revision);
 
   if (observedRevision === null || compareRevision(appliedRevision, observedRevision) >= 0) {
     observedRevision = appliedRevision;
@@ -879,3 +894,5 @@ export function installEmojiMutesForTests(document) {
   authorizationFailure = null;
   notifyEmojiMuteDocument();
 }
+
+bindEmojiMuteFetchGeneration(() => projectionGeneration);

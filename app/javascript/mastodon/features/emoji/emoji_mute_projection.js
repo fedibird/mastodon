@@ -432,7 +432,12 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
     return keepPreviousReactions(previous, status);
   }
 
-  if (offProjection !== true && String(incoming) === '0' && previous && typeof previous.get === 'function') {
+  // Revision 0 is also the stamp for an empty rule collection. It is an old
+  // OFF body only when effects are on and the collection revision is not 0.
+  // A same-mode rev 0 update, including a normal known-OFF boot, is accepted.
+  const effectsOnWithCollection = offProjection !== true && hasAppliedRevision && String(appliedRevision) !== '0';
+
+  if (effectsOnWithCollection && String(incoming) === '0' && previous && typeof previous.get === 'function') {
     return keepPreviousReactions(previous, status);
   }
 

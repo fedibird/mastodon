@@ -1021,6 +1021,12 @@ export function syncEmojiMutes(options = {}) {
     }
 
     if (currentEmojiMuteBoot().availability === 'disabled') {
+      // Redux DISABLE is the visible OFF snapshot. The module has to record
+      // the same snapshot, or a later rev 0 body is not a current OFF update.
+      if (!emojiMuteDisplaySnapshotEstablished()) {
+        applyEmojiMuteDisabledDocument(currentEmojiMuteBoot().explicit === true);
+      }
+
       dispatch({ type: EMOJI_MUTES_DISABLE });
       reportRecovery('skipped');
       return Promise.resolve([]);

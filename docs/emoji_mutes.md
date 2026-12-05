@@ -230,7 +230,12 @@ off does not advance the rule-collection revision. Statuses are stamped 0
 while effects are off, and that stamp is current for OFF. A later ON with
 the same collection revision still refreshes the visible reactions. A
 status fetched under an older effect mode does not replace reactions
-accepted under a later mode. The text in that payload is still imported.
+accepted under a later mode, including a normal status read that started
+before the mode changed. The text in that payload is still imported.
+Revision 0 is also a current empty rule list, so a same-mode update is kept.
+A rules list carries the same preference revision as the preference read.
+An older preference stamp does not change the snapshot. A list from before
+that field existed is still ordered by the collection revision.
 A restore reservation stays until a payload at that revision is accepted. A payload whose `emoji_mutes_revision` is older than the revision
 already stored is not allowed to rewind reactions. Reactions the server
 already removed are not invented. While the snapshot is behind an observed
