@@ -12,7 +12,7 @@ import { reconcileHeldExternalBoosts, resetExternalBoostReconcile } from './exte
 import { plainMix } from '../mix/definition';
 import { sourceKey } from '../mix/source';
 import { normalizePage, previousStatusesForImport, resolveRequest, statusesForSharedImport, visibilityConstraints } from '../mix/adapter';
-import { relationshipGeneration, relationshipsAfterGeneration } from '../mix/relationship_visibility';
+import { statusHiddenByRelationships, statusIndex } from '../mix/relationship_visibility';
 import { classifyStreamStatus } from '../mix/stream_adapters';
 import { externalFeedSession, nextFeedOwner } from '../external_feeds/session';
 
@@ -517,21 +517,120 @@ const parseTimelineHistoryPage = (data) => {
   };
 };
 
-// Normal home/list history only. Primary rows decide placement and coverage.
-// Auxiliary compact data is imported only when this page inserts at least one
-// primary, and only for that insert:
+const plainRelationshipValue = (value) => (value && value.toJS ? value.toJS() : value);
+
+const relationshipValuesDiffer = (left, right) => {
+  if (Object.is(left, right)) {
+    return false;
+  }
+
+  if (typeof left !== 'object' || typeof right !== 'object' || left === null || right === null) {
+    return true;
+  }
+
+  try {
+    return JSON.stringify(left) !== JSON.stringify(right);
+  } catch (ignored) {
+    return true;
+  }
+};
+
+// History did not import relationships before compact. Keep every field that
+// changed after the request was built, including follow and subscription
+// updates that do not bump relationshipGeneration. Unchanged fields still
+// come from the page. A cold cache has no current row, so the page is the
+// first copy.
+const relationshipsKeepingLocalChanges = (current, snapshot, incoming) => {
+  if (!incoming || !incoming.length) {
+    return [];
+  }
+
+  return incoming.map(relationship => {
+    if (!relationship || relationship.id === undefined || relationship.id === null) {
+      return relationship;
+    }
+
+    const now = current && current.get && current.get(String(relationship.id));
+
+    if (!now || !now.get) {
+      return relationship;
+    }
+
+    const before = snapshot && snapshot.get && snapshot.get(String(relationship.id));
+    const merged = { ...relationship };
+
+    now.forEach((value, key) => {
+      const currentValue = plainRelationshipValue(value);
+      const previousValue = before && before.get ? plainRelationshipValue(before.get(key)) : undefined;
+
+      if (relationshipValuesDiffer(previousValue, currentValue) || merged[key] === undefined) {
+        merged[key] = currentValue;
+      }
+    });
+
+    return merged;
+  });
+};
+
+// Block or mute of the author, or of the boosted author, keeps that primary
+// out of placement and out of import. A quote does not hide its parent.
+// domain_blocking is not a timeline removal: the existing timeline reducer
+// only drops rows for block and mute. An account with no relationship row is
+// not treated as domain-blocked.
+const historyPlaceIds = (getState, page, gated) => {
+  const relationships = getState().get('relationships');
+  const index = statusIndex([gated, page.referencedStatuses, page.statuses]);
+  const statuses = getState().get('statuses');
+
+  return (gated || []).filter(status => !statusHiddenByRelationships(relationships, status, {
+    index,
+    statuses,
+  })).map(status => status.id);
+};
+
+const pageHasOwn = (body, key) => !!(body && Object.prototype.hasOwnProperty.call(body, key));
+
+// Keep the stored body, poll, reactions, and translation. Copy this page's
+// filter result and quote_muted when the stream clock has not moved, so a
+// warm reblog target still hides or warns. A legacy array has no separate
+// referenced row; its nested boost or quote is still reimported with the
+// primary, which is the previous contract.
+const storedWithPageAnnotations = (stored, body) => {
+  const next = stored.toJS();
+
+  if (pageHasOwn(body, 'filtered')) {
+    next.filtered = body.filtered || [];
+  } else if (pageHasOwn(body, 'filter_results')) {
+    next.filtered = body.filter_results || [];
+  }
+
+  if (pageHasOwn(body, 'quote_muted')) {
+    next.quote_muted = body.quote_muted;
+  }
+
+  return next;
+};
+
+const pageAnnotatesStored = (body) => pageHasOwn(body, 'filtered') || pageHasOwn(body, 'filter_results') || pageHasOwn(body, 'quote_muted');
+
+// Normal home/list history only. Primary rows decide coverage, including a
+// primary that block or mute keeps out of the timeline. Auxiliary compact
+// data is imported only when this page inserts at least one primary, and only
+// for that insert:
 // - the inserted primary bodies, after protectStatusBodies
 // - a referenced body, or another primary on this page, when an inserted body
 //   points at it and the status store does not already hold it (boost, quote,
 //   quote of a boost, including a same-page primary)
-// - accounts for those bodies
-// - relationships for those accounts, after relationshipsAfterGeneration, so a
-//   block, mute, or domain block that landed during the request is kept
-// A referenced row is never inserted here. A held body is not imported again,
-// so a body-batch refresh is not replaced. A missing reference stays missing.
+// - when the store already holds that body, the page's filter result and
+//   quote_muted only, and only if the stream clock has not moved
+// - accounts for those bodies, plus a relationship when that account's
+//   relationship row is missing
+// - relationships for those accounts, with fields that changed during the
+//   request kept from the current state
+// A referenced row is never inserted here. A missing reference stays missing.
 // No extra request is made. Zero inserts skip account, relationship, filter,
 // and status import.
-const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSince, relationshipsGeneration) => {
+const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest) => {
   const inserted = new Set((placed.inserted || []).map(id => String(id)));
   const fresh = (gated || []).filter(status => status && inserted.has(String(status.id)));
 
@@ -582,8 +681,16 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
     if (stored && stored.get) {
       const accountId = referenceId(stored.get('account'));
 
-      if (accountId && !state.getIn(['accounts', accountId])) {
+      if (accountId && (!state.getIn(['accounts', accountId]) || !state.getIn(['relationships', accountId]))) {
         neededAccountIds.add(accountId);
+      }
+
+      const storedCandidate = referencedById.get(id) || primaryById.get(id);
+      const storedBody = protectStatusBodies(storedCandidate ? [storedCandidate] : [], movedSince)[0];
+
+      if (pageAnnotatesStored(storedBody)) {
+        dependencies.push(storedWithPageAnnotations(stored, storedBody));
+        importedIds.add(id);
       }
 
       storedDependencyIds(stored).forEach(dep => queue.push(dep));
@@ -615,10 +722,10 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
   // status. Relationships are limited to the accounts imported above.
   dispatch(importFetchedStatuses(dependencies.concat(fresh)));
 
-  const relationships = relationshipsAfterGeneration(
+  const relationships = relationshipsKeepingLocalChanges(
     getState().get('relationships'),
+    relationshipsAtRequest,
     (page.relationships || []).filter(item => item && neededAccountIds.has(String(item.id))),
-    relationshipsGeneration,
   );
 
   if (relationships.length) {
@@ -1021,7 +1128,7 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
 
   const path = spec.path || '/api/v1/timelines/home';
   const params = spec.params ? spec.params() : { visibilities: getHomeVisibilities(getState()) };
-  const relationshipsGeneration = relationshipGeneration(getState().get('relationships'));
+  const relationshipsAtRequest = getState().get('relationships');
   const response = await client.get(path, { params: { ...params, limit: HISTORY_PAGE_SIZE, max_id: cursorId, compact: true } });
 
   pages += 1;
@@ -1050,9 +1157,9 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
   const movedSince = (id) => externalFeedSession.statusMovedSince(id, snapshot.streamClock);
   const currentItems = listOf(getState().getIn(['timelines', range.timeline, 'items']));
   const gated = protectStatusBodies(page.statuses, movedSince);
-  const placed = placeReconcileIds(currentItems, gated.map(status => status.id), { extendExhaustedTail: true });
+  const placed = placeReconcileIds(currentItems, historyPlaceIds(getState, page, gated), { extendExhaustedTail: true });
 
-  importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsGeneration);
+  importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest);
 
   if (placed.inserted.length) {
     dispatch({
@@ -1126,7 +1233,7 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
         query.max_id = task.cursor;
       }
 
-      const relationshipsGeneration = relationshipGeneration(getState().get('relationships'));
+      const relationshipsAtRequest = getState().get('relationships');
       const response = await client.get(path, { params: query });
 
       pages += 1;
@@ -1159,9 +1266,9 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
       const movedSince = (id) => externalFeedSession.statusMovedSince(id, snapshot.streamClock);
       const currentItems = listOf(getState().getIn(['timelines', range.timeline, 'items']));
       const gated = protectStatusBodies(page.statuses, movedSince);
-      const placed = placeReconcileIds(currentItems, gated.map(status => status.id), { seed: task.kind === 'empty' });
+      const placed = placeReconcileIds(currentItems, historyPlaceIds(getState, page, gated), { seed: task.kind === 'empty' });
 
-      importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsGeneration);
+      importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest);
 
       if (placed.inserted.length) {
         dispatch({

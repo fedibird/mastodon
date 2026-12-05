@@ -45,10 +45,11 @@ import zlib from 'zlib';
 import { List as ImmutableList, Map as ImmutableMap, fromJS } from 'immutable';
 
 import api from '../../api';
-import { ACCOUNT_BLOCK_SUCCESS, ACCOUNT_MUTE_SUCCESS, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
+import { ACCOUNT_BLOCK_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNSUBSCRIBE_SUCCESS, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
 import { DOMAIN_BLOCK_SUCCESS } from '../domain_blocks';
 import { externalFeedSession } from '../../external_feeds/session';
-import { ACCOUNTS_IMPORT, FILTERS_IMPORT, STATUSES_IMPORT } from '../importer';
+import { ACCOUNTS_IMPORT, FILTERS_IMPORT, importFetchedStatuses, STATUSES_IMPORT } from '../importer';
+import { makeGetStatus } from '../../selectors';
 import accountsReducer from '../../reducers/accounts';
 import filtersReducer from '../../reducers/filters';
 import pollsReducer from '../../reducers/polls';
@@ -641,7 +642,9 @@ describe('normal home and list history compact pages', () => {
     expect(gap.read().getIn(['relationships', '9', 'blocking'])).toBe(true);
   });
 
-  it('keeps a block, mute, or domain block that lands while the compact page is in flight', async () => {
+  const shownStatus = (state, id) => makeGetStatus()(state, { id, contextType: 'home' });
+
+  it('keeps a blocked or muted author out of placement without dropping the neighbour', async () => {
     const cases = [
       {
         name: 'block',
@@ -650,7 +653,6 @@ describe('normal home and list history compact pages', () => {
           relationship: { id: '9', blocking: true, muting: false, domain_blocking: false },
           statuses: ImmutableMap(),
         }),
-        pageFlag: { blocking: false },
         read: (state) => state.getIn(['relationships', '9', 'blocking']),
       },
       {
@@ -660,17 +662,7 @@ describe('normal home and list history compact pages', () => {
           relationship: { id: '9', blocking: false, muting: true, domain_blocking: false },
           statuses: ImmutableMap(),
         }),
-        pageFlag: { muting: false },
         read: (state) => state.getIn(['relationships', '9', 'muting']),
-      },
-      {
-        name: 'domain',
-        apply: (dispatch) => dispatch({
-          type: DOMAIN_BLOCK_SUCCESS,
-          accounts: ['9'],
-        }),
-        pageFlag: { domain_blocking: false },
-        read: (state) => state.getIn(['relationships', '9', 'domain_blocking']),
       },
     ];
 
@@ -688,9 +680,15 @@ describe('normal home and list history compact pages', () => {
           release = () => resolve({
             status: 200,
             data: {
-              statuses: [compactStatus('90', '9', { content: '<p>late</p>' })],
-              accounts: [account('9')],
-              relationships: [relationship('9', spec.pageFlag)],
+              statuses: [
+                compactStatus('90', '9', { content: '<p>hidden</p>' }),
+                compactStatus('85', '8', { content: '<p>neighbour</p>' }),
+              ],
+              accounts: [account('9'), account('8')],
+              relationships: [
+                relationship('9', { blocking: false, muting: false }),
+                relationship('8', { following: true }),
+              ],
             },
           });
         });
@@ -709,9 +707,401 @@ describe('normal home and list history compact pages', () => {
       spec.apply(run.dispatch);
       release();
       await settle();
-      expect(run.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '80']);
-      expect(spec.read(run.read())).toBe(true);
+      const state = run.read();
+
+      expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '80']);
+      expect(state.get('statuses').has('90')).toBe(false);
+      expect(shownStatus(state, '85')).not.toBeNull();
+      expect(shownStatus(state, '85').get('content')).toBe('<p>neighbour</p>');
+      expect(spec.read(state)).toBe(true);
+      expect(historyCalls(get, '/api/v1/timelines/list/4').length).toBe(1);
     }
+  });
+
+  it('hides an id-referenced boost and a nested array boost, and still places the neighbour on a split and an exhausted tail', async () => {
+    let release;
+    const run = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
+    const get = jest.fn((path) => {
+      if (path !== '/api/v1/timelines/list/4') {
+        return Promise.resolve({ status: 200, data: [] });
+      }
+
+      return new Promise(resolve => {
+        release = () => resolve({
+          status: 200,
+          data: {
+            statuses: [
+              compactStatus('90', '8', { content: '<p>boost</p>', reblog: '30' }),
+              compactStatus('85', '4', { content: '<p>neighbour</p>', quote: '30', quote_id: '30' }),
+            ],
+            referenced_statuses: [compactStatus('30', '9', { content: '<p>original</p>' })],
+            accounts: [account('8'), account('4'), account('9')],
+            relationships: [relationship('9', { blocking: false })],
+          },
+        });
+      });
+    });
+
+    api.mockImplementation(() => ({
+      get,
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    run.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    run.dispatch({
+      type: ACCOUNT_BLOCK_SUCCESS,
+      relationship: { id: '9', blocking: true },
+      statuses: ImmutableMap(),
+    });
+    release();
+    await settle();
+    let state = run.read();
+
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '80']);
+    expect(state.get('statuses').has('90')).toBe(false);
+    expect(shownStatus(state, '85')).not.toBeNull();
+    expect(state.getIn(['relationships', '9', 'blocking'])).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    const nested = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
+    let nestedRelease;
+    const nestedGet = jest.fn((path) => {
+      if (path !== '/api/v1/timelines/list/4') {
+        return Promise.resolve({ status: 200, data: [] });
+      }
+
+      return new Promise(resolve => {
+        nestedRelease = () => resolve({
+          status: 200,
+          data: [
+            status('90', {
+              account: account('8'),
+              content: '<p>boost</p>',
+              reblog: status('30', { account: account('9'), content: '<p>original</p>' }),
+            }),
+            status('85', { account: account('4'), content: '<p>neighbour</p>' }),
+          ],
+        });
+      });
+    });
+
+    api.mockImplementation(() => ({
+      get: nestedGet,
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    nested.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    nested.dispatch({
+      type: ACCOUNT_MUTE_SUCCESS,
+      relationship: { id: '9', muting: true },
+      statuses: ImmutableMap(),
+    });
+    nestedRelease();
+    await settle();
+    state = nested.read();
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '80']);
+    expect(state.get('statuses').has('90')).toBe(false);
+    expect(shownStatus(state, '85').get('content')).toBe('<p>neighbour</p>');
+
+    discardExternalFeedSessionForTests();
+    const split = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      timelines: { 'home:past': timelineRecord(['80', '40']) },
+    });
+
+    split.replace(current => current.setIn(['timelines', 'home', 'splitTimelineId'], 'home:past'));
+    const splitGet = jest.fn((path, config) => {
+      const maxId = config && config.params && config.params.max_id;
+
+      if (path === '/api/v1/timelines/home' && maxId === '200') {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            statuses: [
+              compactStatus('150', '9', { content: '<p>hidden</p>' }),
+              compactStatus('140', '4', { content: '<p>live</p>' }),
+            ],
+            accounts: [account('9'), account('4')],
+            relationships: [relationship('9', { blocking: false })],
+          },
+        });
+      }
+
+      if (path === '/api/v1/timelines/home' && maxId === '80') {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            statuses: [compactStatus('60', '4', { content: '<p>history</p>' })],
+            accounts: [account('4')],
+          },
+        });
+      }
+
+      return Promise.resolve({ status: 200, data: [] });
+    });
+
+    api.mockImplementation(() => ({
+      get: splitGet,
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    split.dispatch({
+      type: ACCOUNT_BLOCK_SUCCESS,
+      relationship: { id: '9', blocking: true },
+      statuses: ImmutableMap(),
+    });
+    split.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await settle();
+    state = split.read();
+    expect(state.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '140', '100']);
+    expect(state.getIn(['timelines', 'home:past', 'items']).toArray()).toEqual(['80', '60', '40']);
+    expect(state.get('statuses').has('150')).toBe(false);
+    expect(shownStatus(state, '140').get('content')).toBe('<p>live</p>');
+    expect(shownStatus(state, '60').get('content')).toBe('<p>history</p>');
+
+    discardExternalFeedSessionForTests();
+    const exhausted = harness({ key: 'list:4', items: ['100', '80'], permitted: false, hasMore: false });
+
+    exhausted.dispatch({
+      type: ACCOUNT_MUTE_SUCCESS,
+      relationship: { id: '7', muting: true },
+      statuses: ImmutableMap(),
+    });
+    mockApi((path, config) => {
+      const maxId = config && config.params && config.params.max_id;
+
+      if (path === '/api/v1/timelines/list/4' && maxId === '80') {
+        return {
+          status: 200,
+          data: {
+            statuses: [
+              compactStatus('70', '7', { content: '<p>muted tail</p>' }),
+              compactStatus('65', '6', { content: '<p>tail</p>' }),
+            ],
+            accounts: [account('7'), account('6')],
+            relationships: [relationship('7', { muting: false })],
+          },
+        };
+      }
+
+      return { status: 200, data: [] };
+    });
+    exhausted.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    state = exhausted.read();
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '80', '65']);
+    expect(state.get('statuses').has('70')).toBe(false);
+    expect(shownStatus(state, '65').get('content')).toBe('<p>tail</p>');
+    expect(state.getIn(['relationships', '7', 'muting'])).toBe(true);
+  });
+
+  it('keeps domain_blocking on a known account and does not invent it for an account the action did not name', async () => {
+    let release;
+    const run = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
+    const get = jest.fn((path) => {
+      if (path !== '/api/v1/timelines/list/4') {
+        return Promise.resolve({ status: 200, data: [] });
+      }
+
+      return new Promise(resolve => {
+        release = () => resolve({
+          status: 200,
+          data: {
+            statuses: [
+              compactStatus('90', '9', { content: '<p>known</p>' }),
+              compactStatus('85', '8', { content: '<p>unnamed</p>' }),
+            ],
+            accounts: [account('9'), account('8')],
+            relationships: [
+              relationship('9', { domain_blocking: false }),
+              relationship('8', { domain_blocking: false }),
+            ],
+          },
+        });
+      });
+    });
+
+    api.mockImplementation(() => ({
+      get,
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    run.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    run.dispatch({ type: DOMAIN_BLOCK_SUCCESS, accounts: ['9'] });
+    release();
+    await settle();
+    const state = run.read();
+
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '85', '80']);
+    expect(shownStatus(state, '90')).not.toBeNull();
+    expect(shownStatus(state, '85')).not.toBeNull();
+    expect(state.getIn(['relationships', '9', 'domain_blocking'])).toBe(true);
+    expect(state.getIn(['relationships', '8', 'domain_blocking'])).toBe(false);
+  });
+
+  it('applies a warm reblog filter without replacing the stored body', async () => {
+    const preload = (box) => {
+      box.dispatch(importFetchedStatuses([
+        status('30', {
+          account: account('3'),
+          content: '<p>NEW</p>',
+          filtered: [],
+          updated_at: '2020-02-02T00:00:00.000Z',
+          poll,
+          quote_muted: false,
+        }),
+        status('81', {
+          account: account('11'),
+          content: '<p>KEPT</p>',
+          filtered: [],
+          updated_at: '2020-02-02T00:00:00.000Z',
+        }),
+      ]));
+      box.replace(current => current.setIn(['statuses', '30', 'translation'], fromJS({ content: 'translated' })));
+    };
+    const run = harness({ key: 'list:4', items: ['100', '81', '80'], permitted: false });
+
+    preload(run);
+    mockApi(() => ({
+      status: 200,
+      data: {
+        statuses: [
+          compactStatus('85', '8', { content: '<p>boost</p>', reblog: '30', filtered: [{ filter: hideFilter, keyword_matches: ['boost'] }] }),
+          compactStatus('84', '4', { content: '<p>other boost</p>', reblog: '30' }),
+          compactStatus('82', '12', { content: '<p>quotes primary</p>', quote: '81', quote_id: '81' }),
+          compactStatus('81', '11', { content: '<p>OLD primary</p>', filtered: [{ filter: warnFilter, keyword_matches: ['kept'] }] }),
+        ],
+        referenced_statuses: [
+          compactStatus('30', '3', {
+            content: '<p>OLD</p>',
+            updated_at: '2020-01-01T00:00:00.000Z',
+            filtered: [{ filter: hideFilter, keyword_matches: ['old'] }],
+            quote_muted: true,
+          }),
+        ],
+        accounts: [account('8'), account('4'), account('12'), account('11'), account('3')],
+        relationships: [relationship('3', { following: true })],
+      },
+    }));
+    run.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    let state = run.read();
+
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '84', '82', '81', '80']);
+    expect(state.getIn(['statuses', '30', 'content'])).toBe('<p>NEW</p>');
+    expect(state.getIn(['statuses', '30', 'translation', 'content'])).toBe('translated');
+    expect(state.getIn(['statuses', '30', 'poll'])).toBe('p90');
+    expect(state.getIn(['statuses', '30', 'quote_muted'])).toBe(true);
+    expect(state.getIn(['statuses', '30', 'filtered', 0, 'filter'])).toBe('hide1');
+    expect(state.getIn(['statuses', '81', 'content'])).toBe('<p>KEPT</p>');
+    expect(state.getIn(['statuses', '81', 'filtered', 0, 'filter'])).toBe('warn1');
+    expect(state.getIn(['relationships', '3', 'following'])).toBe(true);
+    expect(shownStatus(state, '85')).toBeNull();
+    expect(shownStatus(state, '84')).toBeNull();
+    expect(shownStatus(state, '81')).not.toBeNull();
+    expect(shownStatus(state, '81').get('matched_filters')).toEqual(ImmutableList(['Careful']));
+    expect(shownStatus(state, '82')).not.toBeNull();
+
+    discardExternalFeedSessionForTests();
+    const cleared = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
+
+    cleared.dispatch(importFetchedStatuses([
+      status('30', {
+        account: account('3'),
+        content: '<p>NEW</p>',
+        updated_at: '2020-02-02T00:00:00.000Z',
+        filtered: [{ filter: hideFilter, keyword_matches: ['new'] }],
+      }),
+    ]));
+    mockApi(() => ({
+      status: 200,
+      data: {
+        statuses: [compactStatus('85', '8', { content: '<p>boost</p>', reblog: '30' })],
+        referenced_statuses: [compactStatus('30', '3', { content: '<p>OLD</p>', filtered: [] })],
+        accounts: [account('8'), account('3')],
+      },
+    }));
+    cleared.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    state = cleared.read();
+    expect(state.getIn(['statuses', '30', 'content'])).toBe('<p>NEW</p>');
+    expect(state.getIn(['statuses', '30', 'filtered'])).toEqual(ImmutableList());
+    expect(shownStatus(state, '85')).not.toBeNull();
+  });
+
+  it('keeps follow and subscription changes that land while relationships are in flight', async () => {
+    const initial = relationshipsReducer(undefined, {
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [relationship('9', { following: true, subscribing: true }), relationship('4', { following: true })],
+    });
+    let release;
+    const run = harness({ key: 'list:4', items: ['100', '80'], permitted: false, relationships: initial });
+    const get = jest.fn((path) => {
+      if (path !== '/api/v1/timelines/list/4') {
+        return Promise.resolve({ status: 200, data: [] });
+      }
+
+      return new Promise(resolve => {
+        release = () => resolve({
+          status: 200,
+          data: {
+            statuses: [
+              compactStatus('90', '9', { content: '<p>author</p>' }),
+              compactStatus('85', '8', { content: '<p>cold</p>' }),
+            ],
+            accounts: [account('9'), account('8')],
+            relationships: [
+              relationship('9', { following: true, subscribing: true }),
+              relationship('8', { following: true }),
+            ],
+          },
+        });
+      });
+    });
+
+    api.mockImplementation(() => ({
+      get,
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    run.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    run.dispatch({
+      type: ACCOUNT_UNFOLLOW_SUCCESS,
+      relationship: relationship('9', { following: false, subscribing: true }),
+    });
+    run.dispatch({
+      type: ACCOUNT_UNSUBSCRIBE_SUCCESS,
+      relationship: relationship('9', { following: false, subscribing: false }),
+    });
+    run.dispatch({
+      type: ACCOUNT_UNFOLLOW_SUCCESS,
+      relationship: relationship('4', { following: false }),
+    });
+    release();
+    await settle();
+    const state = run.read();
+
+    expect(state.getIn(['relationships', '9', 'following'])).toBe(false);
+    expect(state.getIn(['relationships', '9', 'subscribing'])).toBe(false);
+    expect(state.getIn(['relationships', '4', 'following'])).toBe(false);
+    expect(state.getIn(['relationships', '8', 'following'])).toBe(true);
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '85', '80']);
   });
 
   it('drops a late body when the stream clock moves and does not import it from the page', async () => {
@@ -738,7 +1128,10 @@ describe('normal home and list history compact pages', () => {
               compactStatus('85', '7', { content: '<p>boost</p>', reblog: '30', quote: '31', quote_id: '31' }),
             ],
             referenced_statuses: [
-              compactStatus('30', '3', { content: '<p>OLD</p>' }),
+              compactStatus('30', '3', {
+                content: '<p>OLD</p>',
+                filtered: [{ filter: hideFilter, keyword_matches: ['old'] }],
+              }),
               compactStatus('31', '1', { content: '<p>OLD quote</p>' }),
             ],
             accounts: [account('9'), account('7'), account('3'), account('1')],
@@ -767,6 +1160,7 @@ describe('normal home and list history compact pages', () => {
     expect(run.read().getIn(['statuses', '85', 'reblog'])).toBe('30');
     expect(run.read().getIn(['statuses', '85', 'quote_id'])).toBe('31');
     expect(run.read().getIn(['statuses', '30', 'content'])).toBe('<p>NEW</p>');
+    expect(run.read().getIn(['statuses', '30', 'filtered'])).toBeUndefined();
     expect(run.read().get('statuses').has('31')).toBe(false);
   });
 
