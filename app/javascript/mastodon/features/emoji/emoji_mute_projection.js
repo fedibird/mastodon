@@ -338,6 +338,22 @@ const keepPreviousReactions = (previous, status) => {
     delete next.emoji_reactions_withheld;
   }
 
+  const restoreAt = previous.get('emoji_reactions_restore_at');
+
+  if (restoreAt !== null && restoreAt !== undefined) {
+    next.emoji_reactions_restore_at = restoreAt;
+  } else {
+    delete next.emoji_reactions_restore_at;
+  }
+
+  const projectedAt = previous.get('emoji_reactions_projected_at');
+
+  if (projectedAt !== null && projectedAt !== undefined) {
+    next.emoji_reactions_projected_at = projectedAt;
+  } else {
+    delete next.emoji_reactions_projected_at;
+  }
+
   return next;
 };
 
@@ -360,48 +376,120 @@ const withRevision = (status, revision) => {
   return { ...status, emoji_mutes_revision: revision };
 };
 
-// A payload is safe to show when the fetched mute document has caught up
-// with every observed change and the payload revision is at least that
-// document. Equality with the applied revision is not enough while a newer
-// change is still being fetched. An older revision must not bring reactions
-// back or lower the revision stored on the status.
-export const guardImportedReactions = (previous, status, rules, reactionsAccepted, appliedRevision, observedRevision) => {
+// Before a snapshot exists, a revisioned status stays withheld. After one
+// exists, a newer observed revision still renders with the applied rules.
+// An older payload must not bring reactions back or lower the revision
+// stored on the status. Server-filtered reactions are not reconstructed.
+const previousMarker = (previous, key) => (
+  previous && typeof previous.get === 'function' ? previous.get(key) : null
+);
+
+const reservationMet = (needed, incoming) => (
+  needed === null || needed === undefined || (incoming !== null && incoming !== undefined && !revisionStale(String(needed), String(incoming)))
+);
+
+export const guardImportedReactions = (previous, status, rules, reactionsAccepted, appliedRevision, observedRevision, offProjection = false, projectionGeneration = 0) => {
   if (!status || typeof status !== 'object') {
     return status;
   }
 
+  const fetchGeneration = status.emoji_mute_fetch_generation;
+
+  if (Object.prototype.hasOwnProperty.call(status, 'emoji_mute_fetch_generation')) {
+    status = { ...status };
+    delete status.emoji_mute_fetch_generation;
+  }
+
+  const stampProjection = (accepted) => {
+    if (!accepted || typeof accepted !== 'object' || !(Number(projectionGeneration) > 0)) {
+      return accepted;
+    }
+
+    return { ...accepted, emoji_reactions_projected_at: projectionGeneration };
+  };
+
   const incoming = status.emoji_mutes_revision;
-  const current = previous && typeof previous.get === 'function' ? previous.get('emoji_mutes_revision') : null;
-  const waitingForDocument = observedRevision !== null && observedRevision !== undefined && (
-    appliedRevision === null || appliedRevision === undefined || revisionStale(observedRevision, appliedRevision)
-  );
+  const current = previousMarker(previous, 'emoji_mutes_revision');
+  const storedGeneration = previousMarker(previous, 'emoji_reactions_projected_at');
+  const fetchFromOlderMode = fetchGeneration !== null && fetchGeneration !== undefined &&
+    storedGeneration !== null && storedGeneration !== undefined &&
+    Number(fetchGeneration) < Number(storedGeneration);
+  const hasAppliedRevision = appliedRevision !== null && appliedRevision !== undefined;
+  const observedAhead = hasAppliedRevision && observedRevision !== null && observedRevision !== undefined && revisionStale(observedRevision, appliedRevision);
+  const waitingWithoutSnapshot = !hasAppliedRevision && observedRevision !== null && observedRevision !== undefined;
 
-  if (incoming !== null && incoming !== undefined && current !== null && current !== undefined && revisionStale(current, incoming)) {
+  // Effects-off statuses are stamped 0. That stamp may replace a higher
+  // collection revision. A rev 0 payload is not authoritative once effects
+  // are on again. A fetch that started under an older mode must not replace
+  // reactions accepted under a later mode. Text from that payload still lands.
+  const serverOff = offProjection === true && String(incoming) === '0';
+
+  if (fetchFromOlderMode) {
     return keepPreviousReactions(previous, status);
   }
 
-  if (waitingForDocument) {
+  if (offProjection === true && current !== null && current !== undefined && String(current) === '0' && incoming !== null && incoming !== undefined && String(incoming) !== '0') {
     return keepPreviousReactions(previous, status);
   }
 
-  const globallyStale = incoming !== null && incoming !== undefined && appliedRevision !== null && appliedRevision !== undefined && revisionStale(appliedRevision, incoming);
+  // Revision 0 is also the stamp for an empty rule collection. It is an old
+  // OFF body only when effects are on and the collection revision is not 0.
+  // A same-mode rev 0 update, including a normal known-OFF boot, is accepted.
+  const effectsOnWithCollection = offProjection !== true && hasAppliedRevision && String(appliedRevision) !== '0';
 
-  // A revisioned REST status is not safe while the viewer's mute rules are
-  // still loading. Do not short-circuit before the readiness check.
-  if (!reactionsAccepted) {
+  if (effectsOnWithCollection && String(incoming) === '0' && previous && typeof previous.get === 'function') {
     return keepPreviousReactions(previous, status);
   }
 
-  if (!globallyStale && incoming !== null && incoming !== undefined) {
-    const accepted = { ...status };
+  if (!serverOff && incoming !== null && incoming !== undefined && current !== null && current !== undefined && revisionStale(current, incoming)) {
+    return keepPreviousReactions(previous, status);
+  }
+
+  if (serverOff) {
+    const accepted = { ...status, emoji_mutes_revision: '0' };
     delete accepted.emoji_reactions_withheld;
-    return accepted;
+    delete accepted.emoji_reactions_restore_at;
+    return stampProjection(accepted);
+  }
+
+  // No applied snapshot yet, or the viewer has not accepted events: do not
+  // reveal reactions. An established snapshot keeps using its rules.
+  if (waitingWithoutSnapshot || !reactionsAccepted) {
+    return keepPreviousReactions(previous, status);
+  }
+
+  const globallyStale = hasAppliedRevision && incoming !== null && incoming !== undefined && revisionStale(appliedRevision, incoming);
+  // The server stamp can be newer than the rules we are allowed to render,
+  // even when the revision event has not arrived yet. That list is projected
+  // with the applied rules and marked for refetch. The server revision stays
+  // on the status so an older payload cannot rewind it.
+  const payloadAhead = hasAppliedRevision && incoming !== null && incoming !== undefined &&
+    String(incoming) !== String(appliedRevision) && !revisionStale(appliedRevision, incoming);
+
+  if (!payloadAhead && !observedAhead && !globallyStale && incoming !== null && incoming !== undefined) {
+    const accepted = { ...status };
+    const needed = previousMarker(previous, 'emoji_reactions_restore_at');
+    delete accepted.emoji_reactions_withheld;
+
+    if (reservationMet(needed, incoming) && (accepted.emoji_reactions_restore_at === undefined || accepted.emoji_reactions_restore_at === null)) {
+      delete accepted.emoji_reactions_restore_at;
+    } else if (needed !== null && needed !== undefined) {
+      accepted.emoji_reactions_restore_at = needed;
+    }
+
+    return stampProjection(accepted);
   }
 
   const projected = projectStatusReactions(status.emoji_reactions, rules);
 
   if (!projected) {
-    return withRevision(keepPreviousReactions(previous, status), globallyStale ? appliedRevision : null);
+    const kept = withRevision(keepPreviousReactions(previous, status), globallyStale ? appliedRevision : null);
+
+    if (payloadAhead && kept && typeof kept === 'object') {
+      return { ...kept, emoji_reactions_restore_at: String(incoming) };
+    }
+
+    return kept;
   }
 
   const keptRevision = globallyStale || current === null || current === undefined ? appliedRevision : current;
@@ -411,7 +499,25 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
     emoji_reactions: projected,
     emoji_reactions_count: projected.reduce((sum, group) => sum + Number(group.count || 0), 0),
   };
+
+  if (payloadAhead) {
+    delete accepted.emoji_reactions_withheld;
+    accepted.emoji_reactions_restore_at = String(incoming);
+    accepted.emoji_mutes_revision = String(incoming);
+    return stampProjection(accepted);
+  }
+
+  const needed = previousMarker(previous, 'emoji_reactions_restore_at');
+
+  if (incoming !== null && incoming !== undefined && !globallyStale && reservationMet(needed, incoming) && (accepted.emoji_reactions_restore_at === undefined || accepted.emoji_reactions_restore_at === null)) {
+    delete accepted.emoji_reactions_restore_at;
+  } else if (needed !== null && needed !== undefined) {
+    accepted.emoji_reactions_restore_at = needed;
+  } else {
+    delete accepted.emoji_reactions_restore_at;
+  }
+
   delete accepted.emoji_reactions_withheld;
 
-  return withRevision(accepted, keptRevision);
+  return stampProjection(withRevision(accepted, keptRevision));
 };

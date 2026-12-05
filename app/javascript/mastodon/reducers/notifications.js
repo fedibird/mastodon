@@ -132,8 +132,8 @@ const emojiReactionHidden = (item, rules) => {
     return false;
   }
 
-  // A newer mute document is still in flight. Hold every reaction notification
-  // until that document is applied, instead of flashing the old one.
+  // Before the first snapshot, hold reaction notifications. Afterwards the
+  // applied rules keep filtering them while a newer document is still in flight.
   if (!emojiReactionEventsAccepted()) {
     return true;
   }

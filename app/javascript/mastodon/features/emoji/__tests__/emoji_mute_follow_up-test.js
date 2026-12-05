@@ -22,7 +22,7 @@ describe('mute follow-up sync separation', () => {
     const result = await createMuteAndSync({ createMute, syncMutes, reference });
 
     expect(createMute).toHaveBeenCalledTimes(1);
-    expect(syncMutes).toHaveBeenCalledWith({ changed: { revision: '4' } });
+    expect(syncMutes).toHaveBeenCalledWith({ changed: { revision: '4' }, awaitAdoption: true });
     expect(result).toEqual({
       saved: true,
       synced: false,
@@ -61,13 +61,13 @@ describe('mute follow-up sync separation', () => {
 
     await retryMuteSync({ syncMutes, revision: first.response.revision });
     expect(syncMutes).toHaveBeenCalledTimes(2);
-    expect(syncMutes.mock.calls[1][0]).toEqual({ changed: { revision: '4' } });
+    expect(syncMutes.mock.calls[1][0]).toEqual({ changed: { revision: '4' }, awaitAdoption: true });
   });
 
   it('accepts a later stream-style sync with the same revision', async () => {
     const syncMutes = jest.fn(() => Promise.resolve({ revision: '4' }));
 
     await retryMuteSync({ syncMutes, revision: '4' });
-    expect(syncMutes).toHaveBeenCalledWith({ changed: { revision: '4' } });
+    expect(syncMutes).toHaveBeenCalledWith({ changed: { revision: '4' }, awaitAdoption: true });
   });
 });

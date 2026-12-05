@@ -153,10 +153,10 @@ describe('emoji mute media tile labels', () => {
       store.dispatch({ type: EMOJI_MUTES_FAIL, failure: 'unavailable' });
     });
 
-    expect(image.getAttribute('alt')).toBe(`Tile ${PLACEHOLDER} :blob:`);
-    expect(image.closest('button').getAttribute('aria-label')).toBe(`Tile ${PLACEHOLDER} :blob:`);
+    expect(image.getAttribute('alt')).toBe('Tile [ok] :blob:');
+    expect(image.closest('button').getAttribute('aria-label')).toBe('Tile [ok] :blob:');
     expect(popover.textContent).not.toContain(THUMB);
-    expect(popover.textContent).toContain(PLACEHOLDER);
+    expect(popover.textContent).toContain('[ok]');
 
     act(() => {
       store.dispatch({ type: EMOJI_MUTES_IGNORE });
