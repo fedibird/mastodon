@@ -1,4 +1,4 @@
-import { fromJS } from 'immutable';
+import { fromJS, Map as ImmutableMap } from 'immutable';
 
 import api from '../api';
 import { fetchRelationshipsSuccess } from './accounts';
@@ -565,18 +565,30 @@ const relationshipTouch = (relationships, id) => (
   relationships && relationships.getIn && relationships.getIn([HISTORY_RELATIONSHIP_TOUCH, String(id)])
 );
 
-const relationshipOwnedByLocalAction = (snapshot, current, id) => {
+const protectedRelationshipFields = (snapshot, current, id) => {
+  const fields = new Set();
   const now = relationshipTouch(current, id);
 
-  if (now && now.get('pending') > 0) {
-    return true;
+  if (!now || !now.get) {
+    return fields;
   }
 
   const before = relationshipTouch(snapshot, id);
-  const beforeRevision = before && before.get ? (before.get('revision') || 0) : 0;
-  const nowRevision = now && now.get ? (now.get('revision') || 0) : 0;
+  const nowFields = now.get('fields') || ImmutableMap();
+  const beforeFields = before && before.get ? (before.get('fields') || ImmutableMap()) : ImmutableMap();
+  const pending = now.get('pending') || ImmutableMap();
 
-  return nowRevision !== beforeRevision;
+  nowFields.keySeq().forEach(field => {
+    const pendingCount = pending.get(field) || 0;
+    const nowRevision = nowFields.get(field) || 0;
+    const beforeRevision = beforeFields.get(field) || 0;
+
+    if (pendingCount > 0 || nowRevision !== beforeRevision) {
+      fields.add(field);
+    }
+  });
+
+  return fields;
 };
 
 const relationshipsKeepingLocalChanges = (current, snapshot, incoming) => {
@@ -599,12 +611,15 @@ const relationshipsKeepingLocalChanges = (current, snapshot, incoming) => {
 
     const before = snapshot && snapshot.get && snapshot.get(String(normalized.id));
     const merged = { ...normalized };
+    const protectedFields = protectedRelationshipFields(snapshot, current, String(normalized.id));
 
     now.forEach((value, key) => {
       const currentValue = plainRelationshipValue(value);
       const previousValue = before && before.get ? plainRelationshipValue(before.get(key)) : undefined;
 
-      if (relationshipValuesDiffer(previousValue, currentValue) || merged[key] === undefined) {
+      const existedAtRequest = before && before.get;
+
+      if (protectedFields.has(key) || (existedAtRequest && relationshipValuesDiffer(previousValue, currentValue)) || merged[key] === undefined) {
         merged[key] = currentValue;
       }
     });
@@ -625,19 +640,13 @@ const effectiveHistoryRelationships = (snapshot, current, incoming) => {
         return;
       }
 
-      const id = String(normalized.id);
-
-      if (relationshipOwnedByLocalAction(snapshot, current, id)) {
-        return;
-      }
-
       const merged = relationshipsKeepingLocalChanges(current, snapshot, [normalized])[0];
 
       if (!merged) {
         return;
       }
 
-      draft.set(id, fromJS(merged));
+      draft.set(String(merged.id), fromJS(merged));
       imports.push(merged);
     });
   });
@@ -1057,7 +1066,25 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
   // and filter definitions, then relationships. This is the normal timeline
   // compact order. Mix filterResults are not used, so hide/warn stays on the
   // status. Relationships are limited to the accounts imported above.
-  dispatch(importFetchedStatuses(dependencies.concat(fresh)));
+  const freshForImport = fresh.map(status => {
+    if (!status || pageHasOwn(status, 'quote_muted')) {
+      return status;
+    }
+
+    const stored = state.getIn(['statuses', String(status.id)]);
+
+    if (!stored || !stored.get || stored.get('quote_muted') !== true) {
+      return status;
+    }
+
+    if (quoteMuteFromRelationship(resolvedRelationships && resolvedRelationships.map, stored) !== null) {
+      return status;
+    }
+
+    return { ...status, quote_muted: true };
+  });
+
+  dispatch(importFetchedStatuses(dependencies.concat(freshForImport)));
 
   if (annotations.length) {
     const definitions = [];
