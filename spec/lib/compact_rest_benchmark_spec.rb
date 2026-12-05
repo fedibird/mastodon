@@ -254,6 +254,22 @@ RSpec.describe CompactRestBenchmark do
       expect(CompactRestBenchmark::Equivalence.compare([boost], compact_from([boost], [quoted, target]))['equivalent']).to eq(true)
     end
 
+    it 'rejects a nil quote when the other full row omits the key' do
+      left = nested_status
+      compact = compact_from([left], [])
+      missing_compact = compact.deep_dup
+      missing_compact['statuses'][0].delete('quote')
+      missing_nested = left.deep_dup
+      missing_nested.delete('quote')
+      both = compact.deep_dup
+      both['statuses'][0].delete('quote')
+
+      expect(CompactRestBenchmark::Equivalence.compare([left], compact)['equivalent']).to eq(true)
+      expect(CompactRestBenchmark::Equivalence.compare([left], missing_compact)['content_field_mismatches']).to include('quote')
+      expect(CompactRestBenchmark::Equivalence.compare([missing_nested], compact)['content_field_mismatches']).to include('quote')
+      expect(CompactRestBenchmark::Equivalence.compare([missing_nested], both)['equivalent']).to eq(true)
+    end
+
     it 'rejects an empty compact relationship list when the endpoint has the accounts' do
       missing = CompactRestBenchmark::Equivalence.compare_relationships([], [CompactRestBenchmark::Equivalence.blank_relationship('a')])
       swapped = row_for('s1', 'quoter', 'quote' => row_for('q1', 'quoted'))

@@ -40,6 +40,7 @@ import { createImportState } from '../compact_rest_benchmark';
 import {
   boosterAuthorIds,
   buildReport,
+  isTerminalIncomplete,
   measureSample,
   pageFixture,
   pairCohort,
@@ -315,11 +316,28 @@ describe('compact REST web report', () => {
     report.cases.forEach(row => {
       const warm = row.layers.expandTimeline.nested.warm_state;
       expect(warm.failed).toBe(1);
+      expect(warm.incomplete).toBe(0);
       expect(warm.n).toBe(0);
+      expect(row.failed).toBe(2);
+      expect(row.display_compared).toBe(2);
+      expect(row.display_mismatches).toBe(0);
       expect(row.prefill_incomplete).toBeGreaterThan(0);
       expect(row.paired.expandTimeline.warm_state.sync_import_ms.n).toBe(0);
     });
   }, 60000);
+
+  it('separates an incomplete terminal from a failed action and a normal pair', () => {
+    const finished = { terminal: 'returned_promise_and_tracked_inflight', view_match: { match: true }, action_types: [] };
+    const failed = { terminal: 'returned_promise_and_tracked_inflight', view_match: { match: false }, action_types: ['TIMELINE_EXPAND_FAIL'] };
+    const pending = { terminal: 'incomplete_inflight', view_match: { match: true }, action_types: [] };
+
+    expect(pairCohort(finished, finished)).toBe('equivalent');
+    expect(pairCohort(finished, failed)).toBe('failed');
+    expect(pairCohort(finished, pending)).toBe('failed');
+    expect(isTerminalIncomplete(pending)).toBe(true);
+    expect(isTerminalIncomplete(failed)).toBe(false);
+    expect(isTerminalIncomplete(finished)).toBe(false);
+  });
 
   it('counts filter revalidation with the same terminal condition', async () => {
     jest.useFakeTimers();

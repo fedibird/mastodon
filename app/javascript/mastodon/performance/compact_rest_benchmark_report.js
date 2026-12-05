@@ -421,7 +421,7 @@ const bucket = (samples) => {
         layers[path][mode][phase] = {
           n: success.length,
           recorded_n: recorded.length,
-          incomplete: recorded.filter(sample => sample.cohort === 'incomplete').length,
+          incomplete: recorded.filter(sample => isTerminalIncomplete(sample)).length,
           failed: recorded.filter(sample => sample.cohort === 'failed').length,
           inequivalent: recorded.filter(sample => sample.cohort === 'inequivalent').length,
           orders: success.map(row => row.order),
@@ -558,6 +558,10 @@ async function prefillStates(fixture, calls, counters) {
 
 const TERMINAL_OK = 'returned_promise_and_tracked_inflight';
 
+export function isTerminalIncomplete(sample) {
+  return !sample || sample.terminal !== TERMINAL_OK;
+}
+
 export function pairCohort(left, right) {
   const failed = hasFailureAction(left) || hasFailureAction(right) || left.prefill_failed || right.prefill_failed;
   const terminalOk = left.terminal === TERMINAL_OK && right.terminal === TERMINAL_OK;
@@ -622,7 +626,7 @@ async function runCase(name, fixture, pairs, warmup, calls, counters) {
     });
   }
 
-  const compared = samples.filter(sample => sample.mode === 'nested' && sample.view_match);
+  const compared = samples.filter(sample => sample.mode === 'nested' && sample.view_match && (sample.cohort === 'equivalent' || sample.cohort === 'inequivalent'));
   const incomplete = samples.filter(sample => sample.terminal !== 'returned_promise_and_tracked_inflight');
 
   return {

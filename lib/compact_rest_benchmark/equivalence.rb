@@ -229,8 +229,13 @@ module CompactRestBenchmark
 
     def quote_embed_mismatches(left, right, nested_quote)
       return [] if nested_quote
+      return ['quote'] unless quote_key?(left) == quote_key?(right)
 
       embedded_quote_id(left) == embedded_quote_id(right) ? [] : ['quote']
+    end
+
+    def quote_key?(node)
+      node.is_a?(Hash) && node.key?('quote')
     end
 
     def quote_id_conflicts(rows)
