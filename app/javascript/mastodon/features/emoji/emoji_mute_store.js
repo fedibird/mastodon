@@ -635,6 +635,7 @@ export function loadEmojiMutes(options = {}) {
     // Force refresh, session reset, or another user's request superseded us.
     // The old promise may finish, but it must not mutate the module document.
     if (session !== sessionVersion || version !== requestVersion) {
+      pending.superseded = true;
       return mutes;
     }
 

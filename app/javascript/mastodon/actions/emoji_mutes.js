@@ -906,6 +906,26 @@ function plainInitialFollowUp(options) {
 
 const CHANGED_REVISION = /^(?:0|[1-9]\d*)$/;
 
+function explicitRevisionSatisfied(revision) {
+  if (currentEmojiMuteBoot().availability === 'disabled' || emojiMuteTemporarilyIgnored()) {
+    return true;
+  }
+
+  if (revision === undefined || revision === null || revision === '') {
+    return appliedEmojiMuteRevision() !== null;
+  }
+
+  const applied = appliedEmojiMuteRevision();
+
+  return applied !== null && compareRevision(String(applied), String(revision)) >= 0;
+}
+
+function syncNotAdoptedError() {
+  const error = new Error('Emoji mute revision was not adopted');
+  error.emojiMuteSyncPending = true;
+  return error;
+}
+
 function changedNoticeNeedsFetch(payload) {
   const next = payload && payload.revision !== undefined && payload.revision !== null ? String(payload.revision) : '';
 
@@ -1049,10 +1069,30 @@ export function syncEmojiMutes(options = {}) {
 
     // A repeated or older revision notice must not retire the rules GET that
     // is already responsible for that gap, and must not republish the cached
-    // list as a successful adoption.
+    // list as a successful adoption. An explicit save waits for that GET
+    // instead of treating the old rules as already applied.
     if (options.changed && !changedNoticeNeedsFetch(options.changed)) {
       reportRecovery('skipped');
-      return Promise.resolve(currentEmojiMutes());
+
+      if (!options.awaitAdoption) {
+        return Promise.resolve(currentEmojiMutes());
+      }
+
+      const required = options.changed.revision;
+      const settleExplicit = () => {
+        if (explicitRevisionSatisfied(required)) {
+          return currentEmojiMutes();
+        }
+
+        throw syncNotAdoptedError();
+      };
+      const inflight = emojiMuteRulesRequest();
+
+      if (inflight) {
+        return inflight.then(settleExplicit);
+      }
+
+      return Promise.resolve().then(settleExplicit);
     }
 
     const generation = ++documentSyncGeneration;
@@ -1087,8 +1127,9 @@ export function syncEmojiMutes(options = {}) {
     }
 
     const syncPromise = pending.then(mutes => {
-      if (generation !== documentSyncGeneration) {
-        // An older success must not be read as "this sync failed".
+      if (generation !== documentSyncGeneration || pending.superseded) {
+        // An older success must not be read as "this sync failed", and a
+        // GET invalidated by a later preference change must not recover again.
         return { superseded: true };
       }
 
@@ -1137,6 +1178,10 @@ export function syncEmojiMutes(options = {}) {
             type: EMOJI_MUTES_FAIL,
             failure: emojiMuteAuthorizationFailure() || 'unavailable',
           });
+        }
+
+        if (options.awaitAdoption && options.changed && !explicitRevisionSatisfied(options.changed.revision)) {
+          throw syncNotAdoptedError();
         }
 
         return null;

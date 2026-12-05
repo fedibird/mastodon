@@ -59,6 +59,13 @@ describe('emoji mute fetch generation on the real API client', () => {
       hashtags: [],
     };
     const conversations = [{ id: 'c1', accounts: [], last_status: status('last') }];
+    const notifications = [{
+      id: 'n1',
+      type: 'mention',
+      created_at: '2026-12-05T00:00:00.000Z',
+      account: { id: '1' },
+      status: status('mentioned'),
+    }];
     const announcements = [{
       id: 'a1',
       content: '<p>hello</p>',
@@ -74,6 +81,7 @@ describe('emoji mute fetch generation on the real API client', () => {
       get('/api/v1/timelines/home', timeline),
       get('/api/v2/search', compact),
       get('/api/v1/conversations', conversations),
+      get('/api/v1/notifications', notifications),
       get('/api/v1/announcements', announcements),
     ];
 
@@ -81,7 +89,7 @@ describe('emoji mute fetch generation on the real API client', () => {
     generation = 9;
     started.forEach(item => item.release());
 
-    const [home, search, talks, notices] = await Promise.all(started.map(item => item.pending));
+    const [home, search, talks, notes, notices] = await Promise.all(started.map(item => item.pending));
 
     expect(home.data[0].emoji_mute_fetch_generation).toBe(2);
     expect(home.data[0].reblog.emoji_mute_fetch_generation).toBe(2);
@@ -91,6 +99,8 @@ describe('emoji mute fetch generation on the real API client', () => {
     expect(search.data.statuses.referenced_statuses[0].reblog.emoji_mute_fetch_generation).toBe(2);
     expect(talks.data[0].emoji_mute_fetch_generation).toBeUndefined();
     expect(talks.data[0].last_status.emoji_mute_fetch_generation).toBe(2);
+    expect(notes.data[0].emoji_mute_fetch_generation).toBeUndefined();
+    expect(notes.data[0].status.emoji_mute_fetch_generation).toBe(2);
     expect(notices.data[0].emoji_mute_fetch_generation).toBeUndefined();
     expect(notices.data[0].content).toBe('<p>hello</p>');
     expect(currentEmojiMuteFetchGeneration()).toBe(9);

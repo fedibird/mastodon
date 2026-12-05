@@ -20,12 +20,14 @@ const looksLikeStatus = value => {
   if (Object.prototype.hasOwnProperty.call(value, 'emoji_reactions') ||
       Object.prototype.hasOwnProperty.call(value, 'reblog') ||
       Object.prototype.hasOwnProperty.call(value, 'quote') ||
-      Object.prototype.hasOwnProperty.call(value, 'emoji_mutes_revision')) {
+      Object.prototype.hasOwnProperty.call(value, 'emoji_mutes_revision') ||
+      Object.prototype.hasOwnProperty.call(value, 'visibility')) {
     return true;
   }
 
-  return Object.prototype.hasOwnProperty.call(value, 'account') &&
-    (Object.prototype.hasOwnProperty.call(value, 'created_at') || Object.prototype.hasOwnProperty.call(value, 'visibility'));
+  // A notification also has account and created_at. Its status is stamped
+  // through the nested status field, not by treating the notice as a status.
+  return typeof value.content === 'string' && Object.prototype.hasOwnProperty.call(value, 'account');
 };
 
 // Tag a status payload with the effect-mode generation captured when its

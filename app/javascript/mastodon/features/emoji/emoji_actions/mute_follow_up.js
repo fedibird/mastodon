@@ -10,7 +10,7 @@ export async function createMuteAndSync({ createMute, syncMutes, reference, enab
   }
 
   try {
-    await syncMutes({ changed: { revision: response.revision } });
+    await syncMutes({ changed: { revision: response.revision }, awaitAdoption: true });
     return { saved: true, synced: true, response, syncError: null };
   } catch (syncError) {
     return { saved: true, synced: false, response, syncError };
@@ -21,7 +21,7 @@ export async function deleteMuteAndSync({ deleteMute, syncMutes, mute }) {
   const response = await deleteMute(mute.id, mute.revision);
 
   try {
-    await syncMutes({ changed: { revision: response.revision } });
+    await syncMutes({ changed: { revision: response.revision }, awaitAdoption: true });
     return { saved: true, synced: true, response, syncError: null };
   } catch (syncError) {
     return { saved: true, synced: false, response, syncError };
@@ -29,5 +29,5 @@ export async function deleteMuteAndSync({ deleteMute, syncMutes, mute }) {
 }
 
 export async function retryMuteSync({ syncMutes, revision }) {
-  await syncMutes(revision ? { changed: { revision } } : {});
+  await syncMutes(revision ? { changed: { revision }, awaitAdoption: true } : { awaitAdoption: true });
 }
