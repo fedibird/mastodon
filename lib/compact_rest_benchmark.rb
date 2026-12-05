@@ -1,7 +1,10 @@
 # frozen_string_literal: true
 
 require_relative 'compact_rest_benchmark/statistics'
+require_relative 'compact_rest_benchmark/envelope'
+require_relative 'compact_rest_benchmark/pagination'
 require_relative 'compact_rest_benchmark/equivalence'
+require_relative 'compact_rest_benchmark/preflight'
 require_relative 'compact_rest_benchmark/log_summary'
 require_relative 'compact_rest_benchmark/serializer_counter'
 require_relative 'compact_rest_benchmark/instrumentation'
@@ -9,6 +12,7 @@ require_relative 'compact_rest_benchmark/fixtures'
 require_relative 'compact_rest_benchmark/rich_fixtures'
 require_relative 'compact_rest_benchmark/probes'
 require_relative 'compact_rest_benchmark/aggregate'
+require_relative 'compact_rest_benchmark/session_support'
 require_relative 'compact_rest_benchmark/session_samples'
 require_relative 'compact_rest_benchmark/session'
 require_relative 'compact_rest_benchmark/runner'

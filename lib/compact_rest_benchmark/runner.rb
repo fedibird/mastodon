@@ -18,8 +18,9 @@ module CompactRestBenchmark
 
     def call
       guard!
+      Preflight.assert!
       load_support
-      Sidekiq::Testing.fake!
+      prepare_sidekiq
       result = nil
       fixtures = nil
       Chewy.strategy(:bypass) do
@@ -31,12 +32,14 @@ module CompactRestBenchmark
       end
       result
     ensure
-      cleanup_redis(fixtures)
+      cleanup(fixtures)
+      restore_sidekiq
     end
 
     private
 
     def guard!
+      raise ArgumentError, 'test environment required' unless Rails.env.test?
       raise ArgumentError, 'pairs must be 1..40' unless @pairs.between?(1, PAIR_CAP)
       raise ArgumentError, 'warmup must be 0..5' unless @warmup.between?(0, 5)
       unknown = @case_names - CASES
@@ -58,7 +61,7 @@ module CompactRestBenchmark
         session.record_setup_failure(name, e)
       end
       body = Aggregate.report(session.samples, session.notes)
-      metadata(fixtures).merge(body)
+      metadata(fixtures).merge(body).merge('stopped' => session.stop, 'stop_reason' => session.stop_reason, 'complete' => !session.stop)
     end
 
     def metadata(fixtures)
@@ -120,18 +123,56 @@ module CompactRestBenchmark
       Dir[Rails.root.join('spec/fabricators/**/*.rb')].sort.each { |path| require path }
     end
 
-    def cleanup_redis(fixtures)
-      return if fixtures.nil?
-
-      manager = FeedManager.instance
-      redis = manager.redis
-      fixtures.account_ids.each { |id| delete_feed(redis, manager, :home, id) }
-      fixtures.list_ids.each { |id| delete_feed(redis, manager, :list, id) }
+    def prepare_sidekiq
+      @sidekiq_mode = Sidekiq::Testing.__test_mode
+      @sidekiq_jobs = snapshot_jobs
+      Sidekiq::Testing.fake!
     end
 
-    def delete_feed(redis, manager, type, id)
-      redis.del(manager.key(type, id))
-      redis.del(manager.key(type, id, 'reblogs'))
+    def restore_sidekiq
+      restore_jobs
+      case @sidekiq_mode
+      when :inline then Sidekiq::Testing.inline!
+      when :disable then Sidekiq::Testing.disable!
+      else Sidekiq::Testing.fake!
+      end
+    end
+
+    def snapshot_jobs
+      {
+        queue: Sidekiq::Queues.jobs_by_queue.transform_values(&:dup),
+        klass: Sidekiq::Queues.jobs_by_class.transform_values(&:dup),
+      }
+    end
+
+    def restore_jobs
+      return if @sidekiq_jobs.nil?
+
+      Sidekiq::Queues.jobs_by_queue.clear
+      @sidekiq_jobs[:queue].each { |name, jobs| Sidekiq::Queues.jobs_by_queue[name].replace(jobs) }
+      Sidekiq::Queues.jobs_by_class.clear
+      @sidekiq_jobs[:klass].each { |name, jobs| Sidekiq::Queues.jobs_by_class[name].replace(jobs) }
+    end
+
+    def cleanup(fixtures)
+      return if fixtures.nil?
+
+      fixtures.cleanup_runtime!
+      delete_artifacts(fixtures.artifact_paths)
+    end
+
+    def delete_artifacts(paths)
+      root = "#{Rails.root.join('spec/test_files')}/"
+      Array(paths).each do |path|
+        next if path.blank?
+
+        full = Pathname(path)
+        next unless full.file? && full.realpath.to_s.start_with?(root)
+
+        File.delete(full)
+      end
+    rescue SystemCallError
+      nil
     end
   end
 end

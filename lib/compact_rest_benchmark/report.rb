@@ -34,12 +34,12 @@ module CompactRestBenchmark
     end
 
     def case_line(row)
-      equivalence = row['equivalence'] || {}
+      http = row.dig('equivalence', 'http_timeline') || {}
       nested = dig_median(row, 'http_timeline', 'nested')
       compact = dig_median(row, 'http_timeline', 'compact')
       format(
-        '%s fixture=%s equivalent=%s http_wall_median_ms nested=%s compact=%s',
-        row['name'], row['fixture_count'], equivalence['equivalent'], display(nested), display(compact)
+        '%s fixture=%s http_equivalent_pairs=%s http_inequivalent_pairs=%s http_wall_median_ms nested=%s compact=%s',
+        row['name'], row['fixture_count'], http['equivalent_pairs'], http['inequivalent_pairs'], display(nested), display(compact)
       )
     end
 

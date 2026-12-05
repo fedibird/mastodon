@@ -16,7 +16,8 @@ module CompactRestBenchmark
       push_home(Fabricate(:status, account: writer, text: 'bench plain'))
       push_home(Fabricate(:poll, account: writer).status)
       shortcode = "bench#{SecureRandom.hex(2)}"
-      Fabricate(:custom_emoji, shortcode: shortcode, domain: nil)
+      emoji = Fabricate(:custom_emoji, shortcode: shortcode, domain: nil)
+      track_paperclip(emoji, :image)
       push_home(Fabricate(:status, account: writer, text: "bench :#{shortcode}:"))
       filter = Fabricate(:custom_filter, account: viewer.account, phrase: 'benchkw', context: %w(home public))
       Fabricate(:custom_filter_keyword, custom_filter: filter, keyword: 'benchkw', whole_word: true)
@@ -48,8 +49,7 @@ module CompactRestBenchmark
       ListAccount.create!(list: list, account: writer)
       list_ids << list.id
       20.times do |index|
-        status = Fabricate(:status, account: writer, text: "bench list #{index}")
-        FeedManager.instance.push_to_list(list, status)
+        push_list(list, Fabricate(:status, account: writer, text: "bench list #{index}"))
       end
       page(name: 'list_full_page', limit: 20, endpoint: :list, list_id: list.id)
     end

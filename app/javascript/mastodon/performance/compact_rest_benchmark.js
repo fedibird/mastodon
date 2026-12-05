@@ -82,7 +82,7 @@ function reduceState(state, action) {
 
 export function runDispatch(state, work) {
   const actions = [];
-  let reducerMs = 0;
+  const timing = { syncReducer: 0, followupReducer: 0, phase: 'sync' };
   const holder = { state };
   const dispatch = (action) => {
     if (typeof action === 'function') {
@@ -91,24 +91,52 @@ export function runDispatch(state, work) {
 
     const started = clock();
     holder.state = reduceState(holder.state, action);
-    reducerMs += clock() - started;
+    const elapsed = clock() - started;
+
+    if (timing.phase === 'sync') {
+      timing.syncReducer += elapsed;
+    } else {
+      timing.followupReducer += elapsed;
+    }
+
     actions.push(action.type);
     return action;
   };
   const started = clock();
-  work(dispatch);
-  const importMs = Math.max(0, clock() - started - reducerMs);
+  const pending = work(dispatch);
+  const importMs = Math.max(0, clock() - started - timing.syncReducer);
 
   return {
     get state() {
       return holder.state;
     },
     actions,
+    pending,
+    timing,
+    sync_action_count: actions.length,
     import_ms: importMs,
-    reducer_ms: reducerMs,
-    phases_sum_ms: importMs + reducerMs,
+    reducer_ms: timing.syncReducer,
+    phases_sum_ms: importMs + timing.syncReducer,
     runtime: RUNTIME,
+    network: 'unmeasured',
   };
+}
+
+export async function settleRun(run) {
+  run.timing.phase = 'followup';
+  const started = clock();
+
+  if (run.pending && typeof run.pending.then === 'function') {
+    await run.pending;
+  }
+
+  await new Promise(resolve => setImmediate(resolve));
+  run.followup_import_ms = Math.max(0, clock() - started - run.timing.followupReducer);
+  run.followup_reducer_ms = run.timing.followupReducer;
+  run.followup_actions = run.actions.slice(run.sync_action_count);
+  run.settled_phases_sum_ms = run.phases_sum_ms + run.followup_import_ms + run.followup_reducer_ms;
+  run.mock_network = 'not_real_http';
+  return run;
 }
 
 export function parsePayload(text) {

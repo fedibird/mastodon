@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 module CompactRestBenchmark
-  # Runs AB/BA samples for one process. Payloads are discarded after comparison.
+  # AB/BA HTTP samples are finished before serializer samples, so serializer
+  # work does not warm the HTTP comparison. Cache state is not isolated:
+  # first_pass is uncontrolled and is not reported as cold.
   class Session
     include SessionSamples
 
@@ -15,50 +17,62 @@ module CompactRestBenchmark
       @warmup = warmup
       @samples = []
       @notes = {}
+      @held = []
+      @relationship_rows = {}
       @stop = false
+      @stop_reason = nil
     end
 
-    attr_reader :samples, :notes, :stop
+    attr_reader :samples, :notes, :stop, :stop_reason
 
     def record_setup_failure(name, exception)
-      @samples << {
-        'case' => name,
-        'layer' => 'fixture',
-        'mode' => 'nested',
-        'phase' => 'setup',
-        'pair' => 'setup',
-        'order' => 'ab',
-        'ok' => false,
-        'failure' => {
-          'kind' => 'exception',
-          'error_class' => exception.class.name,
-          'message' => exception.message.to_s.gsub(/'[^']*'/, "'redacted'").slice(0, 180),
-        },
-        'primary_count' => nil,
-        'metrics' => {},
-      }
+      record_failure(name, 'fixture', 'exception', exception.class.name)
     end
 
     def run(page)
       @notes[page.name] = base_note(page)
-      cold_orders.each_with_index { |order, index| run_pair(page, order, 'cold', index) }
+      return record_shortfall(page) unless page.feed_matches_inserts
+
+      run_http_pair(page, [:nested, :compact], 'first_pass', 0)
+      run_http_pair(page, [:compact, :nested], 'first_pass', 1) unless @stop
       @warmup.times do |index|
         break if @stop
 
-        run_pair(page, order_for(index), 'warmup', index)
+        run_http_pair(page, order_for(index), 'warmup', index)
       end
       @pairs.times do |index|
         break if @stop
 
-        run_pair(page, order_for(index), 'warm', index)
+        run_http_pair(page, order_for(index), 'warm', index)
       end
+      measure_held_relationships unless @stop
+      run_serializer_rounds(page) unless @stop
       remember_deflater(page) unless @stop
     end
 
     private
 
-    def cold_orders
-      [[:nested, :compact], [:compact, :nested]]
+    def record_shortfall(page)
+      @notes[page.name]['feed_matches_inserts'] = false
+      @notes[page.name]['expected_count'] = page.expected_ids.size
+      @notes[page.name]['feed_count'] = page.feed_ids.size
+      record_failure(page.name, 'fixture', 'fixture_shortfall', nil)
+    end
+
+    def record_failure(name, layer, kind, error_class)
+      @samples << {
+        'case' => name,
+        'layer' => layer,
+        'mode' => 'nested',
+        'phase' => 'setup',
+        'pair' => 'setup',
+        'order' => 'ab',
+        'ok' => false,
+        'cohort' => 'unpaired',
+        'failure' => { 'kind' => kind, 'error_class' => error_class }.compact,
+        'primary_count' => nil,
+        'metrics' => {},
+      }
     end
 
     def order_for(index)
@@ -69,22 +83,55 @@ module CompactRestBenchmark
       order == [:nested, :compact] ? 'ab' : 'ba'
     end
 
-    def run_pair(page, order, phase, index)
+    def run_http_pair(page, order, phase, index)
       pair = "#{phase}-#{index}"
       captured = {}
       order.each do |mode|
         break if @stop
 
-        captured[mode] = run_mode(page, mode, phase, pair, order_name(order))
+        captured[mode] = run_http(page, mode, phase, pair, order_name(order))
       end
-      remember_equivalence(page, captured)
+      compare_http(page, captured, pair)
+      hold_nested(page, phase, pair, order, captured[:nested])
     end
 
-    def run_mode(page, mode, phase, pair, order_name)
-      rendered = run_serializer(page, mode, phase, pair, order_name)
-      http = run_http(page, mode, phase, pair, order_name)
-      run_relationships(page, http, phase, pair, order_name) if mode == :nested
-      { 'serializer' => rendered, 'http' => http }
+    def hold_nested(page, phase, pair, order, nested)
+      return unless phase == 'warm' && nested && nested['ok']
+
+      @held << { page: page, phase: phase, pair: pair, order_name: order_name(order), json: nested['json'] }
+    end
+
+    def measure_held_relationships
+      @held.each do |item|
+        break if @stop
+
+        run_relationships(item[:page], { 'ok' => true, 'json' => item[:json] }, item[:phase], item[:pair], item[:order_name])
+      end
+      @held.clear
+    end
+
+    def run_serializer_rounds(page)
+      @warmup.times do |index|
+        break if @stop
+
+        run_serializer_pair(page, order_for(index), 'warmup', index)
+      end
+      @pairs.times do |index|
+        break if @stop
+
+        run_serializer_pair(page, order_for(index), 'warm', index)
+      end
+    end
+
+    def run_serializer_pair(page, order, phase, index)
+      pair = "#{phase}-serializer-#{index}"
+      captured = {}
+      order.each do |mode|
+        break if @stop
+
+        captured[mode] = run_serializer(page, mode, phase, pair, order_name(order))
+      end
+      compare_serializer(page, captured, pair)
     end
 
     def base_note(page)
@@ -94,11 +141,18 @@ module CompactRestBenchmark
         'limit' => page.limit,
         'only_media' => page.only_media,
         'cursor' => page.max_id.present? ? 'max_id' : 'none',
-        'equivalence' => nil,
+        'feed_matches_inserts' => page.feed_matches_inserts,
+        'cold' => 'unmeasured',
+        'first_pass' => 'cache_uncontrolled',
+        'equivalence' => { 'serializer' => tally, 'http_timeline' => tally },
         'relationships' => nil,
-        'pagination' => nil,
+        'pagination' => { 'equal' => 0, 'unequal' => 0, 'difference_kinds' => [] },
         'rack_deflater' => nil,
       }
+    end
+
+    def tally
+      { 'compared_pairs' => 0, 'equivalent_pairs' => 0, 'inequivalent_pairs' => 0, 'unpaired' => 0, 'mismatch_fields' => {} }
     end
   end
 end

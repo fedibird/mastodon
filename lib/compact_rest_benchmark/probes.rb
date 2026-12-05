@@ -14,8 +14,7 @@ module CompactRestBenchmark
     end
 
     def render(mode, records)
-      text = resource(mode, records).to_json
-      { 'text' => text, 'json' => JSON.parse(text) }
+      resource(mode, records).to_json
     end
 
     private
@@ -101,7 +100,7 @@ module CompactRestBenchmark
       {
         'status' => response.status,
         'body' => body,
-        'link_rels' => response.headers['Link'].to_s.scan(/rel="([^"]+)"/).flatten.sort,
+        'link_header' => response.headers['Link'].to_s,
         'content_encoding' => response.headers['Content-Encoding'],
       }
     end

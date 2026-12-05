@@ -5,16 +5,18 @@ module CompactRestBenchmark
   # not run. The SQL transaction that calls this class is rolled back.
   class Fixtures
     Page = Struct.new(
-      :name, :endpoint, :list_id, :limit, :max_id, :only_media, :expected_ids,
+      :name, :endpoint, :list_id, :limit, :max_id, :only_media, :expected_ids, :feed_ids, :feed_matches_inserts,
       keyword_init: true
     )
 
     def initialize
       @account_ids = []
       @list_ids = []
+      @inserted = []
+      @artifact_paths = []
     end
 
-    attr_reader :account_ids, :list_ids, :viewer
+    attr_reader :account_ids, :list_ids, :viewer, :artifact_paths
 
     def prepare
       @viewer = Fabricate(:user)
@@ -27,6 +29,11 @@ module CompactRestBenchmark
     def build(name)
       reset_home!
       send("build_#{name}")
+    end
+
+    def cleanup_runtime!
+      account_ids.each { |id| delete_feed(:home, id) }
+      list_ids.each { |id| delete_feed(:list, id) }
     end
 
     def build_home_empty
@@ -74,23 +81,39 @@ module CompactRestBenchmark
 
     def push_home(status)
       FeedManager.instance.push_to_home(@viewer.account, status)
+      remember_insert(status)
+      status
+    end
+
+    def push_list(list, status)
+      FeedManager.instance.push_to_list(list, status)
+      remember_insert(status)
       status
     end
 
     def reset_home!
-      manager = FeedManager.instance
-      redis = manager.redis
-      redis.del(manager.key(:home, @viewer.account_id))
-      redis.del(manager.key(:home, @viewer.account_id, 'reblogs'))
+      @inserted = []
+      delete_feed(:home, @viewer.account_id)
     end
 
     def attach_jpeg(status)
-      MediaAttachment.create!(
+      record = MediaAttachment.create!(
         account: status.account,
         status: status,
         file: File.open(Rails.root.join('spec/fixtures/files/attachment.jpg'))
       )
+      track_paperclip(record, :file)
+      mark = @inserted.find { |row| row[:id] == status.id.to_s }
+      mark[:media] = true if mark
       status
+    end
+
+    def track_paperclip(record, name)
+      attachment = record.public_send(name)
+      return unless attachment
+
+      @artifact_paths << attachment.path
+      attachment.styles.each_key { |style| @artifact_paths << attachment.path(style) } if attachment.respond_to?(:styles)
     end
 
     def page(**attrs)
@@ -101,8 +124,33 @@ module CompactRestBenchmark
       endpoint = attrs[:endpoint] || :home
       list_id = attrs[:list_id]
       feed = endpoint == :list ? ListFeed.new(List.find(list_id)) : HomeFeed.new(@viewer.account)
-      ids = feed.get(limit, max_id, nil, nil, [], only_media: only_media).map { |status| status.id.to_s }
-      Page.new(name: name, endpoint: endpoint, list_id: list_id, limit: limit, max_id: max_id, only_media: only_media, expected_ids: ids)
+      feed_ids = feed.get(limit, max_id, nil, nil, [], only_media: only_media).map { |status| status.id.to_s }
+      expected = expected_from_inserts(limit, max_id, only_media)
+      Page.new(
+        name: name, endpoint: endpoint, list_id: list_id, limit: limit, max_id: max_id, only_media: only_media,
+        expected_ids: expected, feed_ids: feed_ids, feed_matches_inserts: feed_ids == expected
+      )
+    end
+
+    def remember_insert(status)
+      @inserted << { id: status.id.to_s, media: status.media_attachments.exists? }
+    end
+
+    def expected_from_inserts(limit, max_id, only_media)
+      rows = @inserted
+      rows = rows.select { |row| row[:media] } if only_media
+      rows = rows.select { |row| row[:id].to_i < max_id.to_i } if max_id
+      rows.sort_by { |row| -row[:id].to_i }.first(limit).map { |row| row[:id] }
+    end
+
+    def delete_feed(type, id)
+      return if id.nil?
+
+      manager = FeedManager.instance
+      redis = manager.redis
+      prefix = manager.key(type, id)
+      redis.del(prefix)
+      redis.scan_each(match: "#{prefix}*") { |key| redis.del(key) }
     end
   end
 end

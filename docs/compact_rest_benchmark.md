@@ -28,7 +28,7 @@ RAILS_ENV=test bundle exec rails runner script/compact_rest_benchmark.rb
 | `home_page_max_id` | 40 件のうち 2 ページ目。`max_id` は出力しない |
 | `list_full_page` | リスト 20 件 |
 
-各ケースは cold を AB と BA の各 1 回、その後 warmup、その後 warm を交互に測ります。429 は失敗として記録し、以降の計測を止めます。206、200 以外、JSON 不正、primary id 列の不一致は成功標本に混ぜません。p95 は件数 20 未満では `small_sample_reference_only` です。閾値は CI に固定しません。
+キャッシュを flush せず fixture 作成時に feed を読むため、cold は未測定です。HTTP の最初の AB と BA は `first_pass`（cache uncontrolled）として warm に混ぜません。serializer は HTTP の測定が終わった後に別枠で測ります。p95 は n=20 でも参考値です。中央値の差と paired 差分は別の欄です。429 は失敗として記録し、以降の計測を止めます。206、200 以外、JSON 不正、primary id 列の不一致は成功標本に混ぜません。p95 は件数 20 未満では `small_sample_reference_only` です。閾値は CI に固定しません。
 
 層は分けます。
 
@@ -91,13 +91,12 @@ Jest は実 importer、normalizer、reducer を呼びます。数えるものは
 
 ### ブラウザの Performance 手順
 
-開発用の WebUI で行います。debug 画面や一般向け endpoint は追加していません。
+開発用の WebUI を開いて Performance を記録すると、通常の expand は `compact=true` の応答だけです。同じ fixture のネスト応答と compact 応答をブラウザで切り替える手順は、production の既定動作を変えないために用意していません。その比較は未測定です。ブラウザで取れるのは、既定の compact expand の React commit、GC、heap です。Jest の時間や mock の待ち時間は実通信でもブラウザ実測でもありません。
 
 1. 開発者ツールの Performance で、ホームを再読み込みする区間を記録する。
-2. Main で Redux の dispatch と React の commit を分けて見る。Network で `/api/v1/timelines/home` の waiting と content download を、JS の時間と足さない。
-3. Memory で timeline を開く前後の heap snapshot を比較する。GC は同じ記録の GC イベントを見る。
-4. 配列フォールバックは通常のホーム読み込みでは出ません。配列と compact の importer 比較は上記 Jest です。ブラウザで配列経路を見るのは、compact でない履歴 GET が残っている間のそのリクエストに限る。
-5. 取れた数値と、記録できなかった指標を分けて書く。
+2. Main の React commit と Network の waiting を足さない。
+3. Memory で timeline を開く前後の heap snapshot を比較する。
+4. 形式の比較値は `yarn jest app/javascript/mastodon/performance/__tests__/compact_rest_benchmark_report-test.js --runInBand` の simulated import と、実 `expandTimeline`（リクエストは常に compact、応答 shape は mock）を分ける。履歴の 0 挿入は simulated history で、#882 の前後も同じ fixture 関数 `pageFixture` を使える。
 
 ## 形の差
 

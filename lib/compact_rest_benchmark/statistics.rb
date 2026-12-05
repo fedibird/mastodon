@@ -23,7 +23,7 @@ module CompactRestBenchmark
         'variance' => variance,
         'median' => percentile(sorted, 50),
         'p95' => percentile(sorted, 95),
-        'p95_note' => count < 20 ? 'small_sample_reference_only' : nil,
+        'p95_note' => 'reference_only',
       }
     end
 
