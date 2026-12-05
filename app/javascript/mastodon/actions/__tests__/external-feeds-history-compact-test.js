@@ -3463,6 +3463,8 @@ describe('normal home and list history compact pages', () => {
     both.dispatch({ type: ACCOUNT_BLOCK_REQUEST, id: '9' });
     releaseHome();
     await settle();
+    const blockStamp = both.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking']);
+    expect(blockStamp).toBeGreaterThan(0);
     releaseList();
     await settle();
     both.dispatch({
@@ -3475,7 +3477,7 @@ describe('normal home and list history compact pages', () => {
     expect(blocked.getIn(['relationships', '9', 'blocking'])).toBe(true);
     expect(blocked.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '84', '80']);
     expect(quoteMasked(blocked, shownStatus(blocked, '90'))).toBe(true);
-    expect(blocked.getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking'])).toBe(both.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking']));
+    expect(blocked.getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking'])).toBe(blockStamp);
 
     discardExternalFeedSessionForTests();
     let releaseTrue;
@@ -3521,6 +3523,159 @@ describe('normal home and list history compact pages', () => {
 
     expect(cold.read().getIn(['relationships', '9', 'blocking'])).toBe(true);
     expect(cold.read().getIn(['timelines', 'list:4', 'items']).toArray()).not.toContain('130');
+  });
+
+  it('lets a later cold history replace a mute an earlier history adopted', async () => {
+    let releaseHome;
+    let releaseList;
+    const both = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      timelines: { 'list:4': timelineRecord(['100', '80']) },
+    });
+
+    both.dispatch(importFetchedStatuses([
+      status('30', { account: account('9'), content: '<p>quoted</p>', quote_muted: true }),
+    ]));
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseHome = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('155', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('150', '9', { content: '<p>direct</p>' }),
+                  compactStatus('145', '7', { content: '<p>boost</p>', reblog: '110' }),
+                  compactStatus('140', '4', { content: '<p>live</p>' }),
+                ],
+                referenced_statuses: [
+                  compactStatus('30', '9', { content: '<p>quoted</p>' }),
+                  compactStatus('110', '9', { content: '<p>original</p>' }),
+                ],
+                accounts: [account('8'), account('9'), account('7'), account('4')],
+                relationships: [wireRelationship('9', { muting: true })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return new Promise(resolve => {
+            releaseList = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('90', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('86', '7', { content: '<p>boost</p>', reblog: '110' }),
+                  compactStatus('85', '9', { content: '<p>direct</p>' }),
+                  compactStatus('84', '4', { content: '<p>neighbour</p>' }),
+                ],
+                referenced_statuses: [
+                  compactStatus('30', '9', { content: '<p>quoted</p>' }),
+                  compactStatus('110', '9', { content: '<p>original</p>' }),
+                ],
+                accounts: [account('8'), account('7'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: false })],
+              },
+            });
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: memberPost,
+    }));
+    both.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    releaseHome();
+    await settle();
+    const homeStamp = both.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting']);
+
+    expect(homeStamp).toBeGreaterThan(0);
+    expect(both.read().getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(both.read().getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '155', '140', '100']);
+    releaseList();
+    await settle();
+    const cleared = both.read();
+
+    expect(cleared.getIn(['relationships', '9', 'muting'])).toBe(false);
+    expect(cleared.getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting'])).toBeGreaterThan(homeStamp);
+    expect(cleared.getIn(['statuses', '30', 'quote_muted'])).toBe(false);
+    expect(quoteMasked(cleared, shownStatus(cleared, '90'))).toBe(false);
+    expect(cleared.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '86', '85', '84', '80']);
+
+    discardExternalFeedSessionForTests();
+    let releaseEarlyList;
+    let releaseLateHome;
+    const reverse = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      timelines: { 'list:4': timelineRecord(['100', '80']) },
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseLateHome = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('155', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('150', '9', { content: '<p>direct</p>' }),
+                  compactStatus('140', '4', { content: '<p>live</p>' }),
+                ],
+                referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+                accounts: [account('8'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: true })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return new Promise(resolve => {
+            releaseEarlyList = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('90', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('85', '9', { content: '<p>direct</p>' }),
+                  compactStatus('84', '4', { content: '<p>neighbour</p>' }),
+                ],
+                referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+                accounts: [account('8'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: false })],
+              },
+            });
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: memberPost,
+    }));
+    reverse.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    reverse.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    releaseEarlyList();
+    await settle();
+    const listStamp = reverse.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting']);
+    expect(listStamp).toBeGreaterThan(0);
+    releaseLateHome();
+    await settle();
+
+    expect(reverse.read().getIn(['relationships', '9', 'muting'])).toBe(false);
+    expect(reverse.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting'])).toBe(listStamp);
+    expect(reverse.read().getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '155', '150', '140', '100']);
+    expect(reverse.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '85', '84', '80']);
   });
 
   it('keeps a cold mute from a note success, then allows a later quiet page to clear it', async () => {

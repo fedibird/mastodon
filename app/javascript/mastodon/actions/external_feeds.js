@@ -654,8 +654,7 @@ const relationshipsKeepingLocalChanges = (current, snapshot, incoming, requestSe
         // the page fill the fields that action does not own.
         const createdByUnknownFetch = !existedAtRequest && !protectedFields.has(key) && fetchedAt === 0 && !localField;
         const changedExisting = existedAtRequest && relationshipValuesDiffer(previousValue, currentValue) && !explainedByEarlierHistory;
-        const confirmedColdVisibility = !existedAtRequest && (key === 'blocking' || key === 'muting' || key === 'blocked_by' || key === 'domain_blocking') && currentValue === true;
-        let keep = protectedFields.has(key) || laterHistory || createdByUnknownFetch || changedExisting || confirmedColdVisibility || merged[key] === undefined;
+        let keep = protectedFields.has(key) || laterHistory || createdByUnknownFetch || changedExisting || merged[key] === undefined;
         const pendingBlock = (touch && touch.get && (touch.getIn(['pending', 'blocking']) || 0) > 0) && touch.get('blockingIntent') === 'block';
         const blockRevisionMoved = ((touch && touch.getIn && (touch.getIn(['fields', 'blocking']) || 0)) !== (beforeTouch && beforeTouch.getIn ? (beforeTouch.getIn(['fields', 'blocking']) || 0) : 0));
 
