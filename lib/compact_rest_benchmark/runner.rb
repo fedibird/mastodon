@@ -161,7 +161,11 @@ module CompactRestBenchmark
       require 'faker'
       require 'sidekiq/testing'
       require 'zlib'
-      Dir[Rails.root.join('spec/fabricators/**/*.rb')].sort.each { |path| require path }
+      Dir[Rails.root.join('spec/fabricators/**/*.rb')].sort.each do |path|
+        require path
+      rescue Fabrication::DuplicateFabricatorError
+        nil
+      end
     end
 
     def run_measured

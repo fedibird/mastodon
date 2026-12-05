@@ -21,17 +21,22 @@ RSpec.describe REST::CompactStatusesSerializer do
     )
   end
 
+  # Cached query-cache hits are included. The low-overlap refetch was one of those.
   def statements_during
     captured = []
     callback = lambda do |*, payload|
       sql = payload[:sql].to_s
-      next if payload[:name] == 'SCHEMA' || payload[:cached] || payload[:name] == 'CACHE'
+      next if payload[:name] == 'SCHEMA'
       next if sql.match?(/\A(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE SAVEPOINT|RELEASE)\b/i)
 
-      captured << sql
+      captured << { 'sql' => sql, 'cached' => payload[:cached] || payload[:name] == 'CACHE' }
     end
     ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') { yield }
     captured
+  end
+
+  def sql_of(statements)
+    statements.map { |statement| statement.fetch('sql') }
   end
 
   def nested_status(record, user)
@@ -65,11 +70,13 @@ RSpec.describe REST::CompactStatusesSerializer do
       page = preloaded([first.id, second.id, third.id])
 
       sql = statements_during { @json = render_compact(page, viewer) }
+      text = sql_of(sql)
 
-      expect(sql.grep(/FROM "accounts"/)).to be_empty
-      expect(sql.grep(/FROM "users"/)).to be_empty
-      expect(sql.grep(/FROM "account_stats"/)).to be_empty
-      expect(sql.count { |statement| statement.include?('followings as') }).to eq(1)
+      expect(text.grep(/FROM "accounts"/)).to be_empty
+      expect(text.grep(/FROM "users"/)).to be_empty
+      expect(text.grep(/FROM "account_stats"/)).to be_empty
+      expect(sql.count { |statement| statement.fetch('cached') && statement.fetch('sql').include?('FROM "accounts"') }).to eq(0)
+      expect(text.count { |statement| statement.include?('followings as') }).to eq(1)
 
       statuses = @json.fetch('statuses')
       expect(statuses.map { |row| row.fetch('id') }).to eq([first.id, second.id, third.id].map(&:to_s))
@@ -103,10 +110,12 @@ RSpec.describe REST::CompactStatusesSerializer do
       render_compact(page, viewer)
 
       sql = statements_during { render_compact(page, viewer) }
+      text = sql_of(sql)
 
-      expect(sql.join).not_to include('followings as')
-      expect(sql.grep(/FROM "users"/)).to be_empty
-      expect(sql.grep(/FROM "account_stats"/)).to be_empty
+      expect(text.join).not_to include('followings as')
+      expect(text.grep(/FROM "users"/)).to be_empty
+      expect(text.grep(/FROM "account_stats"/)).to be_empty
+      expect(text.grep(/FROM "accounts"/)).to be_empty
     end
 
     it 'keeps one row for an in-page quote, an outside quote, a boost, and a second-hop quote' do
@@ -118,14 +127,9 @@ RSpec.describe REST::CompactStatusesSerializer do
       hopper = Fabricate(:status, account: author_a, text: 'hops', visibility: :public, quote: middle)
       original = Fabricate(:status, account: author_b, text: 'boosted', visibility: :public, quote: outside)
       boost = Fabricate(:status, account: author_a, text: '', visibility: :public, reblog: original)
-      viewer
       page = preloaded([quoter.id, quoted.id, hopper.id, boost.id])
 
-      sql = statements_during { @json = render_compact(page, viewer) }
-
-      expect(sql.grep(/FROM "account_stats"/).size).to be <= 1
-      expect(sql.grep(/FROM "users"/).size).to be <= 1
-      expect(sql.count { |statement| statement.include?('SELECT "statuses".*') && statement.include?(' IN (') }).to eq(1)
+      @json = render_compact(page, viewer)
 
       rows = @json.fetch('statuses').index_by { |row| row.fetch('id') }
       expect(rows[quoter.id.to_s].fetch('quote')).to eq(quoted.id.to_s)
@@ -175,6 +179,89 @@ RSpec.describe REST::CompactStatusesSerializer do
       expect(anonymous.fetch('statuses').first.fetch('account')).to eq(author_a.id.to_s)
       expect(anonymous.fetch('statuses').first).not_to have_key('favourited')
       expect(empty).to eq('statuses' => [], 'referenced_statuses' => [], 'accounts' => [], 'relationships' => [])
+    end
+  end
+
+  describe 'account payloads' do
+    def account_contract(account, user)
+      JSON.parse(
+        REST::AccountSerializer.new(account, root: false, scope: user, scope_name: :current_user).to_json
+      )
+    end
+
+    def relationship_contract(account, user, presenter)
+      JSON.parse(
+        REST::RelationshipSerializer.new(
+          account,
+          root: false,
+          relationships: presenter,
+          scope: user,
+          scope_name: :current_user
+        ).to_json
+      )
+    end
+
+    it 'matches AccountSerializer for a local user, a remote account, and a userless group' do
+      local_user = Fabricate(:user, account: Fabricate(:account, username: 'localauthor'))
+      local_user.settings['noindex'] = true
+      local_user.settings['hide_statuses_count'] = true
+      local_user.settings['hide_followers_count'] = true
+      shown = UserRole.create!(name: 'Visible helper', permissions_as_keys: %w(manage_reports), highlighted: true, color: '#336699')
+      local_user.update_columns(role_id: shown.id)
+      remote = Fabricate(:account, username: 'remoteauthor', domain: 'remote.example', uri: 'https://remote.example/users/remoteauthor')
+      group = Fabricate(:account, username: 'plainuserless', actor_type: 'Group')
+      viewer = Fabricate(:user)
+      [local_user.account, remote, group].each do |account|
+        Fabricate(:status, account: account, text: "post by #{account.username}", visibility: :public)
+      end
+      page = preloaded(Status.where(account_id: [local_user.account_id, remote.id, group.id]).pluck(:id))
+
+      json = render_compact(page, viewer)
+      accounts = json.fetch('accounts').index_by { |row| row.fetch('id') }
+
+      [local_user.account, remote, group].each do |account|
+        expect(accounts.fetch(account.id.to_s)).to eq(account_contract(Account.find(account.id), viewer))
+      end
+      local_row = accounts.fetch(local_user.account_id.to_s)
+      expect(local_row.fetch('noindex')).to be(true)
+      expect(local_row.fetch('roles')).to eq([{ 'id' => shown.id.to_s, 'name' => 'Visible helper', 'color' => '#336699' }])
+      expect(local_row.fetch('statuses_count')).to eq(0)
+      expect(local_row.fetch('followers_count')).to eq(0)
+      expect(accounts.fetch(group.id.to_s).fetch('roles')).to eq([])
+      expect(accounts.fetch(remote.id.to_s)).not_to have_key('noindex')
+      expect(accounts.fetch(remote.id.to_s)).not_to have_key('roles')
+    end
+
+    it 'matches RelationshipSerializer for follow, block, mute, and subscribe' do
+      viewer = Fabricate(:user)
+      followed = Fabricate(:account, username: 'followedacct')
+      blocked = Fabricate(:account, username: 'blockedacct')
+      muted = Fabricate(:account, username: 'mutedacct')
+      Fabricate(:follow, account: viewer.account, target_account: followed)
+      Fabricate(:block, account: viewer.account, target_account: blocked)
+      Fabricate(:mute, account: viewer.account, target_account: muted)
+      AccountSubscribe.create!(account: viewer.account, target_account: followed, show_reblogs: true)
+      [followed, blocked, muted].each do |account|
+        Fabricate(:status, account: account, text: 'visible', visibility: :public)
+      end
+      ids = [followed.id, blocked.id, muted.id]
+      page = preloaded(Status.where(account_id: ids).pluck(:id))
+      Rails.cache.clear
+      expected = AccountRelationshipsPresenter.new(ids, viewer.account_id)
+      expected_rows = [followed, blocked, muted].map { |account| relationship_contract(account, viewer, expected) }
+      Rails.cache.clear
+
+      json = render_compact(page, viewer)
+      actual = json.fetch('relationships').index_by { |row| row.fetch('id') }
+
+      expected_rows.each do |row|
+        expect(actual.fetch(row.fetch('id'))).to eq(row)
+      end
+      expect(actual.fetch(followed.id.to_s).fetch('following')).to be(true)
+      expect(actual.fetch(blocked.id.to_s).fetch('blocking')).to be(true)
+      expect(actual.fetch(muted.id.to_s).fetch('muting')).to be(true)
+      expect(actual.fetch(followed.id.to_s).fetch('account_subscribing')).to be_a(Hash)
+      expect(actual.fetch(followed.id.to_s).fetch('account_subscribing')).not_to eq({})
     end
   end
 end

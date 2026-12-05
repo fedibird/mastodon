@@ -101,5 +101,38 @@ RSpec.describe AccountRelationshipsPresenter do
       expect(warm.following[target.id]).to be(true)
       expect(warm.blocking[target.id]).to be_nil
     end
+
+    it 'queries only the uncached id when another id is already cached' do
+      other = Fabricate(:account)
+      described_class.new([target.id], viewer.id)
+
+      mixed = nil
+      mixed_sql = relationship_statements { mixed = described_class.new([target.id, other.id], viewer.id) }
+
+      expect(mixed_sql.size).to eq(1)
+      expect(mixed.following[target.id]).to be(true)
+      expect(mixed.following[other.id]).to be_nil
+    end
+
+    it 'lets an option override a cached value' do
+      described_class.new([target.id], viewer.id)
+
+      overridden = described_class.new([target.id], viewer.id, following_map: { target.id => false })
+
+      expect(overridden.following[target.id]).to be(false)
+    end
+
+    it 'reads the database again after the relationship cache is invalidated' do
+      described_class.new([target.id], viewer.id)
+      expect(Rails.cache.read("relationship:#{viewer.id}:#{target.id}")).to be_a(Hash)
+      Fabricate(:mute, account: viewer, target_account: target)
+
+      refreshed = nil
+      refreshed_sql = relationship_statements { refreshed = described_class.new([target.id], viewer.id) }
+
+      expect(refreshed_sql.size).to eq(1)
+      expect(refreshed.following[target.id]).to be(true)
+      expect(refreshed.muting[target.id]).to be(true)
+    end
   end
 end

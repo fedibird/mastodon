@@ -48,9 +48,9 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
     )
   end
 
-  # Same id set as before: primaries are excluded, and a missing or discarded
-  # reblog/quote stays absent. Records already loaded for this request are
-  # reused; only ids that are not loaded are queried, then preloaded.
+  # Referenced rows stay on Status.where, which is recent + kept + not expired.
+  # A primary that the profile feed loaded with include_expired is not a quote
+  # target: quote? follows the association scope, not membership in the page.
   def referenced_status_records
     return @referenced_status_records if defined?(@referenced_status_records)
 
@@ -60,21 +60,19 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
       return @referenced_status_records
     end
 
-    loaded = loaded_referenced_statuses(ids)
-    missing = ids - loaded.keys
-    if missing.any?
-      Status.where(id: missing).to_a.each { |status| loaded[status.id] = status }
+    records = Status.where(id: ids).to_a
+    if records.any?
+      Status.preload_cacheable_associations(records)
+      preload_association(records, :quote)
+      preload_association(records, :reblog)
     end
-    records = loaded.values
-    needed = records.reject { |status| referenced_associations_ready?(status) }
-    Status.preload_cacheable_associations(needed) if needed.any?
-    @referenced_status_records = records.sort_by { |status| -status.id }
+    @referenced_status_records = records
   end
 
   def referenced_status_ids
     return @referenced_status_ids if defined?(@referenced_status_ids)
 
-    prepare_references!
+    preload_reference_associations!
     primary_ids = object.statuses.map(&:id)
     ids = object.statuses.flat_map { |status| reference_ids_for(status) }
     ids.compact!
@@ -83,22 +81,8 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   end
 
   def reference_ids_for(status)
-    # reblog_of_id / quote_id are columns. Touching reblog reads quote_id from
-    # the preloaded original and does not load that original's quote.
     reblog = status.reblog
     [status.reblog_of_id, status.quote_id, reblog&.quote_id]
-  end
-
-  def loaded_referenced_statuses(ids)
-    found = {}
-    each_related_status do |status|
-      found[status.id] = status if ids.include?(status.id)
-    end
-    found
-  end
-
-  def referenced_associations_ready?(status)
-    status.association(:account).loaded? && status.association(:status_stat).loaded?
   end
 
   def source_accounts
@@ -124,14 +108,14 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   def source_account_ids
     return @source_account_ids if defined?(@source_account_ids)
 
-    prepare_references!
+    preload_reference_associations!
     @source_account_ids = object.statuses.flat_map(&:account_ids).map(&:to_i).uniq
   end
 
   def loaded_accounts_for(ids)
     found = {}
     each_related_status do |status|
-      account = association_target(status, :account)
+      account = loaded_association(status, :account)
       next unless account && ids.include?(account.id)
       next if found[account.id] && account_ready?(found[account.id])
 
@@ -150,58 +134,46 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
     ActiveRecord::Associations::Preloader.new.preload(accounts, [:account_stat, :user])
   end
 
-  # Quote rows are not part of the timeline preload. Attach in-page quotes
-  # without a query, and load every other quote id in one statement so
-  # account_ids does not walk them one by one.
-  def prepare_references!
-    return if defined?(@references_prepared)
+  # Batch-load reblog and quote through their association reflections.
+  # Already-loaded targets, including a scoped nil, are left alone.
+  def preload_reference_associations!
+    return if defined?(@references_preloaded)
 
-    @references_prepared = true
-    known = object.statuses.index_by(&:id)
-    pending = []
-    object.statuses.each do |status|
-      queue_quote(status, known, pending)
-      queue_quote(status.reblog, known, pending)
-    end
-    return if pending.empty?
-
-    found = Status.where(id: pending.map(&:quote_id).uniq).index_by(&:id)
-    Status.preload_cacheable_associations(found.values) if found.any?
-    pending.each { |status| assign_association(status, :quote, found[status.quote_id]) }
+    @references_preloaded = true
+    preload_association(object.statuses, :reblog)
+    preload_association(object.statuses, :quote)
+    reblogs = object.statuses.filter_map { |status| status.reblog if status.association(:reblog).loaded? }
+    preload_association(reblogs, :quote)
   end
 
-  def queue_quote(status, known, pending)
-    return if status.nil? || status.quote_id.nil? || status.association(:quote).loaded?
+  def preload_association(records, name)
+    pending = Array(records).select { |record| preload_association?(record, name) }
+    return if pending.empty?
 
-    known_quote = known[status.quote_id]
-    if known_quote
-      assign_association(status, :quote, known_quote)
-    else
-      pending << status
-    end
+    ActiveRecord::Associations::Preloader.new.preload(pending, name)
+  end
+
+  def preload_association?(record, name)
+    return false if record.nil? || record.association(name).loaded?
+
+    record.read_attribute(record.association(name).reflection.foreign_key).present?
   end
 
   def each_related_status
     object.statuses.each do |status|
       yield status
-      [association_target(status, :reblog), association_target(status, :quote)].compact.each do |related|
+      [loaded_association(status, :reblog), loaded_association(status, :quote)].compact.each do |related|
         yield related
-        nested_quote = association_target(related, :quote)
+        nested_quote = loaded_association(related, :quote)
         yield nested_quote if nested_quote
       end
     end
   end
 
-  def association_target(record, name)
+  def loaded_association(record, name)
     return nil unless record.association(name).loaded?
 
     record.public_send(name)
-  end
-
-  def assign_association(record, name, target)
-    association = record.association(name)
-    association.target = target
-    association.loaded!
   end
 
   def status_relationships
