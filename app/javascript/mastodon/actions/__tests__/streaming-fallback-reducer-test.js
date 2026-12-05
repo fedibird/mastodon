@@ -78,6 +78,7 @@ jest.mock('../external_boosts', () => ({
 
 jest.mock('../external_feeds', () => ({
   bindExternalFeedVisibility: () => ({ type: 'BIND_EXTERNAL' }),
+  noteExternalFeedOutage: jest.fn(),
   noteExternalStatusStream: jest.fn(),
   receiveExternalFeedChanged: () => ({ type: 'EXTERNAL_FEED' }),
   reconcileExternalFeedView: () => ({ type: 'RECONCILE_VIEW' }),

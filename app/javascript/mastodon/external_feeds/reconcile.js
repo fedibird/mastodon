@@ -99,6 +99,15 @@ export const chunkIds = (ids, size) => {
 
 export const HISTORY_PAGE_SIZE = 40;
 
+// Soft re-audit interval. Disconnect fallbacks stay on their 20–40s poll and
+// still fetch the ordinary since_id diff. This constant only decides when a
+// soft trigger may start another full held-range audit after one has settled.
+// Hard control, capability, and visibility changes do not wait. 120s is three
+// to six fallback intervals: long enough that a stable disconnect does not
+// rewalk a finished range on the next poll, short enough that a long outage
+// still rechecks missed deletes, filters, and late posts. It is not a new timer.
+export const SOFT_REAUDIT_INTERVAL_MS = 120000;
+
 // The next slice of ids that this generation has not confirmed. Callers keep
 // the per-request cap and the per-cycle batch budget; the checked set is how
 // the following cycle reaches the tail.
@@ -376,6 +385,283 @@ export const nextExhaustedPage = (statuses, pageSize) => {
   }
 
   return { done: false, cursor: oldest };
+};
+
+const newerId = (left, right) => compareId(left, right) > 0;
+
+export const mergeCoverage = (intervals) => {
+  const ordered = (intervals || [])
+    .filter(item => item && item.lower && item.upper && compareId(item.lower, item.upper) < 0)
+    .slice()
+    .sort((left, right) => compareId(left.lower, right.lower) || compareId(left.upper, right.upper));
+  const merged = [];
+
+  ordered.forEach(item => {
+    const last = merged[merged.length - 1];
+
+    if (!last || compareId(item.lower, last.upper) > 0) {
+      merged.push({ lower: item.lower, upper: item.upper });
+      return;
+    }
+
+    if (compareId(item.upper, last.upper) > 0) {
+      last.upper = item.upper;
+    }
+  });
+
+  return merged;
+};
+
+export const ensureHistoryEntry = (history, scope) => {
+  const current = history[scope];
+
+  if (!current || !Array.isArray(current.covered)) {
+    history[scope] = {
+      covered: [],
+      frozen: null,
+      emptyDone: false,
+      seedExpanded: false,
+      singleId: null,
+      exhausted: null,
+    };
+  }
+
+  return history[scope];
+};
+
+export const freezeHistoryScope = (entry, items) => {
+  if (entry.frozen) {
+    return entry.frozen;
+  }
+
+  entry.frozen = loadedRanges(items).filter(segment => !segment.skip).map(segment => ({
+    upper: segment.newest,
+    lower: segment.oldest,
+    empty: segment.empty === true,
+    single: segment.empty !== true && (!segment.ids || segment.ids.length < 2),
+  }));
+
+  return entry.frozen;
+};
+
+const rangesOverlap = (segment, frozen) => (
+  !segment.empty && !frozen.empty && segment.newest && frozen.upper && segment.oldest && frozen.lower
+  && compareId(segment.newest, frozen.lower) >= 0
+  && compareId(segment.oldest, frozen.upper) <= 0
+);
+
+const spanCovered = (covered, floor, cap) => {
+  if (!floor || !cap || compareId(floor, cap) >= 0) {
+    return true;
+  }
+
+  return (covered || []).some(interval => compareId(interval.lower, floor) <= 0 && compareId(interval.upper, cap) >= 0);
+};
+
+// The next unaudited hole inside [floor, cap). A partial walk continues at its
+// cursor. Coverage above that cursor is not requested again, so a newer head
+// outside this cap cannot pull the cursor back to the top.
+const firstHole = (covered, floor, cap) => {
+  if (!floor || !cap || compareId(floor, cap) >= 0 || spanCovered(covered, floor, cap)) {
+    return null;
+  }
+
+  let cursor = cap;
+  const relevant = (covered || [])
+    .filter(interval => compareId(interval.upper, floor) > 0 && compareId(interval.lower, cap) < 0)
+    .slice()
+    .sort((left, right) => compareId(right.upper, left.upper));
+
+  for (let index = 0; index < relevant.length; index += 1) {
+    const interval = relevant[index];
+    const top = compareId(interval.upper, cursor) < 0 ? interval.upper : cursor;
+
+    if (compareId(top, cursor) < 0) {
+      return { cursor, bound: top };
+    }
+
+    const bottom = newerId(interval.lower, floor) ? interval.lower : floor;
+
+    if (compareId(bottom, cursor) < 0) {
+      cursor = bottom;
+    }
+  }
+
+  if (compareId(floor, cursor) < 0) {
+    return { cursor, bound: floor };
+  }
+
+  return null;
+};
+
+const pieceFor = (segment, frozen) => {
+  const cap = compareId(segment.newest, frozen.upper) < 0 ? segment.newest : frozen.upper;
+  const floor = newerId(segment.oldest, frozen.lower) ? segment.oldest : frozen.lower;
+  const single = frozen.single === true || !segment.ids || segment.ids.length < 2;
+
+  if (!cap || !floor || compareId(floor, cap) > 0) {
+    return null;
+  }
+
+  if (!single && compareId(floor, cap) >= 0) {
+    return null;
+  }
+
+  return {
+    cap,
+    floor,
+    single,
+    oldest: segment.oldest,
+  };
+};
+
+const singleDone = (entry, cap) => !!(entry.singles && entry.singles.has(String(cap)));
+
+// A joined segment can cover several frozen spans. Each span is audited on its
+// own. The gap the user filled between them is not part of this pass.
+const taskForSegment = (entry, segment) => {
+  if (!segment || segment.skip) {
+    return null;
+  }
+
+  if (segment.empty) {
+    const wantsSeed = (entry.frozen || []).some(item => item.empty) && !entry.emptyDone;
+
+    return wantsSeed ? { kind: 'empty', oldest: null } : null;
+  }
+
+  const pieces = (entry.frozen || [])
+    .filter(item => rangesOverlap(segment, item))
+    .map(item => pieceFor(segment, item))
+    .filter(Boolean);
+
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index];
+
+    if (piece.single) {
+      if (singleDone(entry, piece.cap)) {
+        continue;
+      }
+
+      return { kind: 'single', cursor: piece.cap, bound: piece.floor, oldest: piece.oldest };
+    }
+
+    const hole = firstHole(entry.covered, piece.floor, piece.cap);
+
+    if (!hole) {
+      continue;
+    }
+
+    return { kind: 'walk', cursor: hole.cursor, bound: hole.bound, oldest: piece.oldest };
+  }
+
+  return null;
+};
+
+// One page per loaded segment. The caller retries the same pass for the next hole.
+export const nextHistoryTasks = (entry, items) => {
+  const tasks = [];
+
+  loadedRanges(items).forEach(segment => {
+    const task = taskForSegment(entry, segment);
+
+    if (task) {
+      tasks.push(task);
+    }
+  });
+
+  return tasks;
+};
+
+export const commitHistoryPage = (entry, task, statuses, pageSize) => {
+  if (!task || task.kind === 'empty') {
+    entry.emptyDone = true;
+    return { retry: false, expandSeed: true };
+  }
+
+  if (task.kind === 'single') {
+    if (!entry.singles) {
+      entry.singles = new Set();
+    }
+
+    entry.singles.add(String(task.cursor));
+    return { retry: false, expandSeed: false };
+  }
+
+  const cursor = nextHistoryCursor({
+    empty: false,
+    ids: [String(task.cursor), String(task.bound)],
+    oldest: task.bound,
+  }, statuses, pageSize);
+  const previous = task.cursor;
+
+  if (cursor.done || !cursor.cursor || cursor.cursor === previous) {
+    entry.covered = mergeCoverage(entry.covered.concat([{ lower: task.bound, upper: previous }]));
+    return { retry: false, expandSeed: false };
+  }
+
+  entry.covered = mergeCoverage(entry.covered.concat([{ lower: cursor.cursor, upper: previous }]));
+
+  return { retry: !spanCovered(entry.covered, task.bound, previous), expandSeed: false };
+};
+
+export const expandSeededScope = (entry, items) => {
+  if (entry.seedExpanded || !entry.frozen || !entry.frozen.every(item => item.empty)) {
+    return false;
+  }
+
+  const seeded = loadedRanges(items).filter(segment => !segment.skip && !segment.empty);
+
+  if (!seeded.length) {
+    return false;
+  }
+
+  entry.seedExpanded = true;
+  entry.frozen = seeded.map(segment => ({
+    upper: segment.newest,
+    lower: segment.oldest,
+    empty: false,
+    single: !segment.ids || segment.ids.length < 2,
+  }));
+
+  return true;
+};
+
+// The exhausted cursor is the loaded oldest id, not the segment head.
+export const pendingExhaustedCursor = (entry, oldest) => {
+  if (!oldest) {
+    return null;
+  }
+
+  if (!entry.exhausted) {
+    entry.exhausted = { done: false, cursor: String(oldest), edge: String(oldest) };
+  }
+
+  if (entry.exhausted.done) {
+    return null;
+  }
+
+  // A newer loaded tail must not pull the cursor back. A full page that was
+  // not inserted (filter, stream clock, trim) still advanced this cursor.
+  return entry.exhausted.cursor;
+};
+
+export const noteExhaustedPage = (entry, requestedCursor, statuses, pageSize) => {
+  const cursor = nextExhaustedPage(statuses, pageSize);
+
+  if (!entry.exhausted) {
+    entry.exhausted = { done: false, cursor: requestedCursor, edge: requestedCursor };
+  }
+
+  if (cursor.done || !cursor.cursor || cursor.cursor === requestedCursor) {
+    entry.exhausted.done = true;
+    entry.exhausted.cursor = null;
+    return false;
+  }
+
+  entry.exhausted.done = false;
+  entry.exhausted.cursor = cursor.cursor;
+  return true;
 };
 
 // Interior ids stay inside a loaded run. An empty list can be seeded. A single

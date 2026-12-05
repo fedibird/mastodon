@@ -376,7 +376,7 @@ describe('external feed reconnect guard', () => {
     expect(state.getIn(['statuses', '96'])).toBeUndefined();
   });
 
-  it('reads held ids again after reconnect and after the tab returns', async () => {
+  it('reads held ids again after reconnect and after a long-hidden tab return', async () => {
     state = base(ImmutableMap({
       home: loaded(['90']),
       'list:4': loaded(['15']),
@@ -418,11 +418,25 @@ describe('external feed reconnect guard', () => {
     expect(memberships().some(call => (call.payload.ids || []).indexOf('15') !== -1)).toBe(true);
 
     const afterList = bodies().length;
+    const clock = jest.spyOn(Date, 'now');
 
+    clock.mockReturnValue(1000);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    clock.mockReturnValue(1000 + 119000);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await drain();
+    expect(bodies().length).toBe(afterList);
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    clock.mockReturnValue(1000 + 119000 + 120000);
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
     await drain();
     expect(bodies().length).toBeGreaterThan(afterList);
+    clock.mockRestore();
   });
 
   it('keeps a streamed id that sits between the remaining reconnect rows', async () => {

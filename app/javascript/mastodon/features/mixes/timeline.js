@@ -16,7 +16,7 @@ import StatusList from '../../components/status_list';
 import { addColumn, changeColumnParams, moveColumn, removeColumn } from '../../actions/columns';
 import { changeSetting } from '../../actions/settings';
 import { clearMixSplitAnchor, closeMixTimeline, createMixSplit, destroyMixSplit, loadMixTimeline, mixColumnKey, retryMixSource, saveMixSplitAnchor } from '../../actions/mix_timelines';
-import { closeExternalFeedView, openExternalFeedView, resumeExternalFeedViews } from '../../actions/external_feeds';
+import { closeExternalFeedView, nextFeedOwner, openExternalFeedView, resumeExternalFeedViews } from '../../actions/external_feeds';
 import { closeMixStream, openMixStream, pinMixStream, reconcileMixSource, revealMixStream } from '../../actions/mix_streaming';
 import TimelineSplitControllerCore from '../ui/components/timeline_split_controller_core';
 import { defaultColumnWidth, me } from 'mastodon/initial_state';
@@ -328,7 +328,7 @@ export class MixTimelinePage extends React.PureComponent {
       this.props.dispatch(closeMixTimeline(prevProps.columnKey));
 
       if (this.externalFeedToken && this.externalFeedKey) {
-        this.props.dispatch(closeExternalFeedView(this.externalFeedKey, this.externalFeedToken));
+        this.props.dispatch(closeExternalFeedView(this.externalFeedKey, this.externalFeedToken, this.externalFeedOwner));
         this.externalFeedToken = null;
       }
 
@@ -342,7 +342,7 @@ export class MixTimelinePage extends React.PureComponent {
 
   componentWillUnmount () {
     if (this.externalFeedToken && this.externalFeedKey) {
-      this.props.dispatch(closeExternalFeedView(this.externalFeedKey, this.externalFeedToken));
+      this.props.dispatch(closeExternalFeedView(this.externalFeedKey, this.externalFeedToken, this.externalFeedOwner));
       this.externalFeedToken = null;
     }
 
@@ -354,7 +354,7 @@ export class MixTimelinePage extends React.PureComponent {
 
   bindExternalFeed () {
     if (this.externalFeedToken && this.externalFeedKey) {
-      this.props.dispatch(closeExternalFeedView(this.externalFeedKey, this.externalFeedToken));
+      this.props.dispatch(closeExternalFeedView(this.externalFeedKey, this.externalFeedToken, this.externalFeedOwner));
       this.externalFeedToken = null;
     }
 
@@ -362,8 +362,10 @@ export class MixTimelinePage extends React.PureComponent {
       return;
     }
 
+    this.externalFeedOwner = this.externalFeedOwner || nextFeedOwner();
     this.externalFeedKey = `mix:${this.props.columnKey}`;
     this.externalFeedToken = this.props.dispatch(openExternalFeedView(this.externalFeedKey, {
+      owner: this.externalFeedOwner,
       targets: externalTargetsForMix(this.props.mix),
     }));
   }
