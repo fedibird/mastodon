@@ -467,7 +467,7 @@ describe('emoji mute projection', () => {
     const pendingLoad = noteEmojiMutesChanged({ revision: '5' });
     expect(observedEmojiMuteRevision()).toBe('5');
     expect(appliedEmojiMuteRevision()).toBe('4');
-    expect(emojiReactionEventsAccepted()).toBe(false);
+    expect(emojiReactionEventsAccepted()).toBe(true);
     const thumb = {
       id: 'late',
       content: 'edited while the mute document loads',
@@ -481,9 +481,10 @@ describe('emoji mute projection', () => {
     };
     const state = reducer(undefined, { type: STATUS_IMPORT, status: thumb });
     expect(state.getIn(['late', 'content'])).toBe('edited while the mute document loads');
-    expect(state.getIn(['late', 'emoji_reactions'])).toBeUndefined();
-    expect(state.getIn(['late', 'emoji_mutes_revision'])).toBeUndefined();
-    expect(state.getIn(['late', 'emoji_reactions_withheld'])).toBe(true);
+    expect(state.getIn(['late', 'emoji_reactions']).size).toBe(1);
+    expect(state.getIn(['late', 'emoji_reactions', 0, 'name'])).toBe('👍');
+    expect(state.getIn(['late', 'emoji_mutes_revision'])).toBe('4');
+    expect(state.getIn(['late', 'emoji_reactions_withheld'])).toBeUndefined();
     const actions = [];
     const dispatch = action => {
       if (typeof action === 'function') {
@@ -495,8 +496,8 @@ describe('emoji mute projection', () => {
     importFetchedStatuses([{ ...thumb, id: 'fresh' }])(dispatch, () => fromJS({ statuses: {}, accounts: {}, polls: {} }));
     const imported = actions.find(action => action.type === STATUSES_IMPORT).statuses[0];
     expect(imported.content).toBe('edited while the mute document loads');
-    expect(imported.emoji_reactions).toBeUndefined();
-    expect(imported.emoji_reactions_withheld).toBe(true);
+    expect(imported.emoji_reactions).toEqual([{ name: '👍', count: 1, account_ids: ['9'] }]);
+    expect(imported.emoji_reactions_withheld).toBeUndefined();
     release({ data: { revision: '5', emoji_mutes: [] } });
     await pendingLoad;
   });
@@ -1307,8 +1308,10 @@ describe('emoji mute projection', () => {
       readMarkerId: '0',
     });
     await updateNotifications(reaction('50', { name: 'blob', custom_emoji_id: '22' }), {}, 'en')(dispatch, state);
-    expect(notifications.get('items').size).toBe(0);
-    expect(notifications.get('emojiMuteWithheld').size).toBe(1);
+    // The applied document has no hide rule. A newer revision that is only
+    // announced does not withhold this notification.
+    expect(notifications.get('items').map(item => item.get('id')).toJS()).toEqual(['50']);
+    expect(notifications.get('emojiMuteWithheld', fromJS([])).size).toBe(0);
     release({ data: { revision: '5', emoji_mutes: [] } });
     await pendingLoad;
     notifications = notificationsReducer(notifications, { type: EMOJI_MUTES_APPLY, mutes: [] });

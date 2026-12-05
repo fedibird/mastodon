@@ -360,11 +360,10 @@ const withRevision = (status, revision) => {
   return { ...status, emoji_mutes_revision: revision };
 };
 
-// A payload is safe to show when the fetched mute document has caught up
-// with every observed change and the payload revision is at least that
-// document. Equality with the applied revision is not enough while a newer
-// change is still being fetched. An older revision must not bring reactions
-// back or lower the revision stored on the status.
+// Before a snapshot exists, a revisioned status stays withheld. After one
+// exists, a newer observed revision still renders with the applied rules.
+// An older payload must not bring reactions back or lower the revision
+// stored on the status. Server-filtered reactions are not reconstructed.
 export const guardImportedReactions = (previous, status, rules, reactionsAccepted, appliedRevision, observedRevision) => {
   if (!status || typeof status !== 'object') {
     return status;
@@ -372,27 +371,25 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
 
   const incoming = status.emoji_mutes_revision;
   const current = previous && typeof previous.get === 'function' ? previous.get('emoji_mutes_revision') : null;
-  const waitingForDocument = observedRevision !== null && observedRevision !== undefined && (
-    appliedRevision === null || appliedRevision === undefined || revisionStale(observedRevision, appliedRevision)
-  );
+  const hasAppliedRevision = appliedRevision !== null && appliedRevision !== undefined;
+  const observedAhead = hasAppliedRevision && observedRevision !== null && observedRevision !== undefined && revisionStale(observedRevision, appliedRevision);
+  const waitingWithoutSnapshot = !hasAppliedRevision && observedRevision !== null && observedRevision !== undefined;
 
   if (incoming !== null && incoming !== undefined && current !== null && current !== undefined && revisionStale(current, incoming)) {
     return keepPreviousReactions(previous, status);
   }
 
-  if (waitingForDocument) {
+  // No applied snapshot yet, or the viewer has not accepted events: do not
+  // reveal reactions. An established snapshot keeps using its rules.
+  if (waitingWithoutSnapshot || !reactionsAccepted) {
     return keepPreviousReactions(previous, status);
   }
 
-  const globallyStale = incoming !== null && incoming !== undefined && appliedRevision !== null && appliedRevision !== undefined && revisionStale(appliedRevision, incoming);
+  const globallyStale = hasAppliedRevision && incoming !== null && incoming !== undefined && revisionStale(appliedRevision, incoming);
 
-  // A revisioned REST status is not safe while the viewer's mute rules are
-  // still loading. Do not short-circuit before the readiness check.
-  if (!reactionsAccepted) {
-    return keepPreviousReactions(previous, status);
-  }
-
-  if (!globallyStale && incoming !== null && incoming !== undefined) {
+  // A payload from a newer observed revision is not copied raw. The applied
+  // rules still decide visibility until that document is adopted.
+  if (!observedAhead && !globallyStale && incoming !== null && incoming !== undefined) {
     const accepted = { ...status };
     delete accepted.emoji_reactions_withheld;
     return accepted;

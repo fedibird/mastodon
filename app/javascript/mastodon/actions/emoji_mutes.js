@@ -6,6 +6,7 @@ import { submitMarkers } from './markers';
 import { fetchRelationships } from './accounts';
 import {
   appliedEmojiMuteRevision,
+  compareRevision,
   currentEmojiMutes,
   emojiMuteNotificationFetchEpoch,
   emojiMuteDocumentReady,
@@ -24,6 +25,7 @@ import {
   invalidateEmojiMuteNotificationFetches,
   abandonEmojiMutePreferenceConfirmation,
   beginEmojiMutePreferenceConfirmation,
+  emojiMuteDisplaySnapshotEstablished,
   beginEmojiMutePreferenceRead,
   emojiMutePreferenceReadable,
   emojiMutePreferenceConfirmationCurrent,
@@ -164,6 +166,9 @@ function applyAuthoritativeEmojiMutePreference(enabled, explicit, notificationRe
       const explicitOff = explicit === true;
 
       if (boot.availability === 'disabled' && boot.explicit === explicitOff) {
+        // The saved row did not change. Release a reconnect confirmation
+        // that is still open, without touching the snapshot on screen.
+        abandonEmojiMutePreferenceConfirmation();
         return Promise.resolve(null);
       }
 
@@ -905,14 +910,35 @@ export function syncEmojiMutes(options = {}) {
 
     if (options.reconnect && currentEmojiMuteBoot().availability === 'disabled') {
       const confirmation = beginEmojiMutePreferenceConfirmation();
-      noteEmojiMutePreferenceConfirming();
-      dispatch({ type: EMOJI_MUTES_CONFIRM });
+
+      // An established OFF snapshot stays on screen while this read runs.
+      // Flipping the boot to unknown here would hide emoji before the
+      // response, including when the response fails or still says OFF.
+      if (!emojiMuteDisplaySnapshotEstablished()) {
+        noteEmojiMutePreferenceConfirming();
+        dispatch({ type: EMOJI_MUTES_CONFIRM });
+      }
       const generation = beginEmojiMutePreferenceRead();
 
       return dispatch(applyRemoteEmojiMutePreference({
         generation,
         notificationRecovery: options.notificationRecovery,
       })).then(value => {
+        const recovery = options.notificationRecovery;
+
+        // A preference read that did not already refresh notifications still
+        // owes the reconnect its one notification recovery. A read that
+        // turned the feature on or off has reported already.
+        if (recovery && !recovery.reported && !recovery.cancelled) {
+          return refreshEmojiMuteSurfaces({
+            restoreWithheld: true,
+            notificationRecovery: recovery,
+          })(dispatch, getState).then(status => {
+            reportRecovery(status || 'skipped');
+            return value;
+          });
+        }
+
         reportRecovery('skipped');
         return value;
       }).catch(error => {
@@ -1007,13 +1033,21 @@ export function syncEmojiMutes(options = {}) {
         return mutes;
       }
 
-      // A request may resolve successfully while returning a document older
-      // than a streaming revision. An unresolved gap is a failure, not an
-      // endless loading spinner. The WebUI stays mounted and emoji stay hidden.
-      if (!emojiMuteDocumentReady()) {
+      // A fulfilled GET can still be too old to adopt. Before the first
+      // snapshot that gap stays unverified. Afterwards the snapshot stays
+      // on screen and this response does not refresh timelines from it.
+      const appliedNow = appliedEmojiMuteRevision();
+      const observedNow = observedEmojiMuteRevision();
+      const caughtUp = appliedNow !== null && (observedNow === null || compareRevision(appliedNow, observedNow) >= 0);
+
+      if (!emojiMuteDocumentReady() || !caughtUp) {
         if (preferenceGeneration !== emojiMutePreferenceGeneration()) {
           // A newer preference read owns the outcome. Do not adopt this
           // snapshot and do not replace the confirmed failure with ready.
+          return null;
+        }
+
+        if (emojiMuteDisplaySnapshotEstablished() && caughtUp === false && emojiMuteDocumentReady()) {
           return null;
         }
 

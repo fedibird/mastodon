@@ -150,7 +150,7 @@ describe('emoji mute async safety (B5)', () => {
     expect((await run(offline)).get('failure')).toBe('unavailable');
   });
 
-  it('hides a ready document on 401 and 403 and keeps it on a network failure', async () => {
+  it('keeps a ready document on 401, 403, and a network failure', async () => {
     const syncReadyDocument = async error => {
       resetEmojiMuteStoreForTests();
       api().get.mockResolvedValueOnce({ data: { revision: '3', emoji_mutes: [] } });
@@ -178,12 +178,18 @@ describe('emoji mute async safety (B5)', () => {
     const offline = new Error('offline');
 
     const expired = await syncReadyDocument(unauthorized);
-    expect(expired.state.get('phase')).toBe('error');
-    expect(expired.state.get('failure')).toBe('unauthorized');
+    expect(expired.state.get('phase')).toBe('ready');
+    expect(expired.state.get('display')).toBe('apply');
+    expect(expired.state.get('failure')).toBe(null);
+    expect(expired.state.get('syncFailure')).toBe('unauthorized');
+    expect(expired.state.get('appliedRevision')).toBe('3');
 
     const denied = await syncReadyDocument(forbidden);
-    expect(denied.state.get('phase')).toBe('error');
-    expect(denied.state.get('failure')).toBe('forbidden');
+    expect(denied.state.get('phase')).toBe('ready');
+    expect(denied.state.get('display')).toBe('apply');
+    expect(denied.state.get('failure')).toBe(null);
+    expect(denied.state.get('syncFailure')).toBe('forbidden');
+    expect(denied.state.get('appliedRevision')).toBe('3');
 
     const dropped = await syncReadyDocument(offline);
     expect(dropped.state.get('phase')).toBe('ready');
@@ -191,7 +197,7 @@ describe('emoji mute async safety (B5)', () => {
     expect(dropped.actions.some(action => action.type === EMOJI_MUTES_FAIL)).toBe(false);
   });
 
-  it('keeps a rejected session hidden until a later GET adopts the document', async () => {
+  it('keeps a rejected refresh from hiding the applied document until a later GET', async () => {
     const shell = current => ImmutableMap({
       emojiMutes: current,
       notifications: ImmutableMap({ lastReadId: '0', unread: 0 }),
@@ -239,18 +245,22 @@ describe('emoji mute async safety (B5)', () => {
 
       gate = 'deny';
       await expect(syncEmojiMutes()(dispatch, getState)).rejects.toBe(denied);
-      expect(state.get('phase')).toBe('error');
-      expect(state.get('failure')).toBe(failure);
-      expect(emojiMuteDocumentReady()).toBe(false);
-      expect(reducer(state, { type: EMOJI_MUTES_APPLY, revision: '3', mutes: [] }).get('phase')).toBe('error');
-      expect(reducer(state, { type: EMOJI_MUTES_LOAD, verify: true }).get('failure')).toBe(failure);
+      expect(state.get('phase')).toBe('ready');
+      expect(state.get('display')).toBe('apply');
+      expect(state.get('failure')).toBe(null);
+      expect(state.get('syncFailure')).toBe(failure);
+      expect(state.get('appliedRevision')).toBe('3');
+      expect(emojiMuteDocumentReady()).toBe(true);
+      expect(reducer(state, { type: EMOJI_MUTES_LOAD, verify: true }).get('display')).toBe('apply');
+      expect(reducer(state, { type: EMOJI_MUTES_LOAD, verify: true }).get('appliedRevision')).toBe('3');
 
       const getsAfterRejection = muteGets();
       await syncEmojiMutes({ changed: { revision: '3' } })(dispatch, getState);
       expect(muteGets()).toBe(getsAfterRejection);
-      expect(state.get('phase')).toBe('error');
-      expect(state.get('failure')).toBe(failure);
-      expect(emojiMuteDocumentReady()).toBe(false);
+      expect(state.get('phase')).toBe('ready');
+      expect(state.get('display')).toBe('apply');
+      expect(state.get('appliedRevision')).toBe('3');
+      expect(emojiMuteDocumentReady()).toBe(true);
 
       gate = 'ok';
       await syncEmojiMutes()(dispatch, getState);
@@ -329,12 +339,14 @@ describe('emoji mute async safety (B5)', () => {
     const late = deferred();
     api().get.mockImplementationOnce(() => late.promise);
     const pending = noteEmojiMutesChanged({ revision: '5' });
-    expect(emojiMuteDocumentReady()).toBe(false);
+    expect(emojiMuteDocumentReady()).toBe(true);
+    expect(observedEmojiMuteRevision()).toBe('5');
     late.resolve({ data: document('4', 'older') });
     await pending;
     expect(appliedEmojiMuteRevision()).toBe('4');
     expect(currentEmojiMutes()).toEqual(document('4', 'old').emoji_mutes);
-    expect(emojiMuteDocumentReady()).toBe(false);
+    expect(emojiMuteDocumentReady()).toBe(true);
+    expect(observedEmojiMuteRevision()).toBe('5');
   });
 
   it('invalidates an in-flight request at the session boundary', async () => {
@@ -368,8 +380,11 @@ describe('emoji mute async safety (B5)', () => {
 
     state = reducer(state, { type: EMOJI_MUTES_REVISION, revision: '3' });
     expect(state.get('revision')).toBe('3');
-    expect(state.get('phase')).toBe('stale');
+    expect(state.get('phase')).toBe('ready');
+    expect(state.get('display')).toBe('apply');
+    expect(state.get('syncPhase')).toBe('stale');
     expect(state.get('appliedRevision')).toBe('2');
+    expect(state.get('rules').toJS()).toEqual(oldRule);
     const stale = state;
 
     state = reducer(state, { type: EMOJI_MUTES_APPLY, revision: '2', mutes: [] });
@@ -380,13 +395,16 @@ describe('emoji mute async safety (B5)', () => {
     expect(state.get('appliedRevision')).toBe('3');
 
     expect(reducer(state, { type: EMOJI_MUTES_APPLY, revision: '1', mutes: [] })).toBe(state);
-    expect(reducer(state, { type: EMOJI_MUTES_FAIL }).get('phase')).toBe('error');
-    expect(reducer(state, { type: EMOJI_MUTES_FAIL, failure: 'unauthorized' }).get('failure')).toBe('unauthorized');
-    expect(reducer(state, { type: EMOJI_MUTES_FAIL, failure: 'forbidden' }).get('failure')).toBe('forbidden');
+    expect(reducer(state, { type: EMOJI_MUTES_FAIL }).get('phase')).toBe('ready');
+    expect(reducer(state, { type: EMOJI_MUTES_FAIL }).get('display')).toBe('apply');
+    expect(reducer(state, { type: EMOJI_MUTES_FAIL }).get('syncFailure')).toBe('unavailable');
+    expect(reducer(state, { type: EMOJI_MUTES_FAIL, failure: 'unauthorized' }).get('syncFailure')).toBe('unauthorized');
+    expect(reducer(state, { type: EMOJI_MUTES_FAIL, failure: 'forbidden' }).get('syncFailure')).toBe('forbidden');
+    expect(reducer(state, { type: EMOJI_MUTES_FAIL, failure: 'forbidden' }).get('failure')).toBe(null);
     expect(reducer(state, { type: EMOJI_MUTES_RESET })).toEqual(reducer(undefined, { type: '@@INIT' }));
   });
 
-  it('shows a retryable Redux error instead of spinning on a stale successful GET', async () => {
+  it('keeps the applied snapshot when a successful GET is older than the observed revision', async () => {
     api().get.mockResolvedValueOnce({ data: document('4', 'original') });
     await loadEmojiMutes();
 
@@ -407,9 +425,11 @@ describe('emoji mute async safety (B5)', () => {
 
     expect(state.get('revision')).toBe('5');
     expect(state.get('appliedRevision')).toBe('4');
-    expect(state.get('phase')).toBe('error');
-    expect(actions.map(action => action.type)).toContain(EMOJI_MUTES_FAIL);
-    expect(emojiMuteDocumentReady()).toBe(false);
+    expect(state.get('phase')).toBe('ready');
+    expect(state.get('display')).toBe('apply');
+    expect(actions.map(action => action.type)).not.toContain(EMOJI_MUTES_FAIL);
+    expect(emojiMuteDocumentReady()).toBe(true);
+    expect(state.get('rules').toJS()).toEqual(document('4', 'original').emoji_mutes);
 
     api().get.mockResolvedValueOnce({ data: document('5', 'current') });
     await syncEmojiMutes({ bootstrap: true })(dispatch, () => ImmutableMap({ emojiMutes: state }));
@@ -417,7 +437,7 @@ describe('emoji mute async safety (B5)', () => {
     expect(state.get('appliedRevision')).toBe('5');
   });
 
-  it('gates the cached display while reconnect verification is pending', async () => {
+  it('keeps the cached display while reconnect verification is pending', async () => {
     api().get.mockResolvedValueOnce({ data: document('6', 'current') });
     await loadEmojiMutes();
 
@@ -436,17 +456,24 @@ describe('emoji mute async safety (B5)', () => {
     api().get.mockImplementationOnce(() => pending.promise);
 
     const verifying = syncEmojiMutes({ bootstrap: true, verify: true })(dispatch, getState);
-    expect(state.get('phase')).toBe('loading');
+    expect(state.get('phase')).toBe('ready');
+    expect(state.get('display')).toBe('apply');
+    expect(state.get('syncPhase')).toBe('loading');
     expect(state.get('appliedRevision')).toBe('6');
 
     pending.resolve({ data: document('6', 'current') });
     await verifying;
     expect(state.get('phase')).toBe('ready');
+    expect(state.get('display')).toBe('apply');
+    expect(state.get('syncPhase')).toBe('idle');
 
-    // A lagging server is not proof that the current document is valid.
+    // A lagging server does not retire the snapshot already on screen.
     api().get.mockResolvedValueOnce({ data: document('5', 'old') });
     await expect(syncEmojiMutes({ bootstrap: true, verify: true })(dispatch, getState)).rejects.toThrow('revision');
-    expect(state.get('phase')).toBe('error');
+    expect(state.get('phase')).toBe('ready');
+    expect(state.get('display')).toBe('apply');
+    expect(state.get('appliedRevision')).toBe('6');
+    expect(state.get('syncFailure')).toBe('unavailable');
   });
 
   it('does not let a failed old-session sync damage the next Redux viewer', async () => {

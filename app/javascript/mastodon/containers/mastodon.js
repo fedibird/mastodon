@@ -249,10 +249,10 @@ export default class Mastodon extends React.PureComponent {
     }
   };
 
-  // A newer streaming revision suppresses emoji in Redux. The module-level
-  // subscriber already removed the previous images and labels from the live
-  // document. This observer only moves the notice and isolates a changed
-  // session. The WebUI stays mounted, and compose drafts stay in their fields.
+  // A background refresh records its own progress. It does not replace an
+  // established snapshot, so this observer must not turn that refresh into
+  // the boot-failure card. A real account change still isolates the session.
+  // The WebUI stays mounted, and compose drafts stay in their fields.
   observeEmojiMuteState = () => {
     if (!this.mounted || this.sessionChanged) {
       return;

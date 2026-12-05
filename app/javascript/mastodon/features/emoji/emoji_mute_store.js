@@ -24,6 +24,9 @@ let appliedRevision = null;
 let mutes = [];
 let request = null;
 let settled = false;
+// True after this viewer has a complete applied document or a confirmed OFF
+// snapshot. A newer observed revision or a failed refresh does not clear it.
+let snapshotEstablished = false;
 let notificationFetchEpoch = 0;
 let requestVersion = 0;
 let sessionVersion = 0;
@@ -128,15 +131,25 @@ export function blockEmojiMuteAuthorization(failure) {
   notifyEmojiMuteDocument();
 }
 
-export function emojiMuteDocumentReady() {
-  // Reconnect confirmation has already hidden emoji in Redux. The module
-  // must not keep accepting reactions from the previous OFF snapshot.
-  if (preferenceConfirming) {
-    return false;
-  }
+export function emojiMuteDisplaySnapshotEstablished() {
+  return snapshotEstablished && appliedRevision !== null;
+}
 
+export function emojiMuteDocumentReady() {
   if (rulesFetchSkipped()) {
     return true;
+  }
+
+  // The applied snapshot stays usable while a refresh is in flight, failed,
+  // or merely announced. The observed gap stays open for the next reconnect
+  // or revision event. A viewer that has never adopted a document does not
+  // take this path.
+  if (snapshotEstablished && appliedRevision !== null) {
+    return true;
+  }
+
+  if (preferenceConfirming) {
+    return false;
   }
 
   if (authorizationFailure) {
@@ -161,7 +174,21 @@ export function beginEmojiMutePreferenceConfirmation() {
   preferenceConfirmGeneration += 1;
   requestVersion += 1;
   request = null;
-  settled = false;
+
+  // Known OFF is already a display snapshot. Keep it while the preference
+  // read is in flight. Only an unverified viewer drops settled state.
+  if (currentEmojiMuteBoot().availability === 'disabled') {
+    if (appliedRevision === null) {
+      appliedRevision = '0';
+    }
+
+    mutes = [];
+    settled = true;
+    snapshotEstablished = true;
+  } else if (!snapshotEstablished) {
+    settled = false;
+  }
+
   notifyEmojiMuteDocument();
   return preferenceConfirmGeneration;
 }
@@ -207,6 +234,7 @@ export function resetEmojiMuteSession() {
   mutes = [];
   request = null;
   settled = false;
+  snapshotEstablished = false;
   authorizationFailure = null;
   temporaryIgnore = false;
   invalidateEmojiMuteNotificationFetches();
@@ -214,16 +242,34 @@ export function resetEmojiMuteSession() {
 }
 
 export function beginEmojiMuteEnabledFetch() {
+  // Confirmed OFF is a snapshot even if this tab has not copied it yet.
+  // The rules GET that follows must not make the module look unfetched.
+  if (currentEmojiMuteBoot().availability === 'disabled') {
+    if (appliedRevision === null) {
+      appliedRevision = '0';
+    }
+
+    mutes = [];
+    settled = true;
+    snapshotEstablished = true;
+  }
+
   noteEmojiMuteEnabledLocally();
   releaseEmojiMutePreferenceConfirmation();
   beginEmojiMutePreferenceRead();
   temporaryIgnore = false;
   requestVersion += 1;
   request = null;
-  settled = false;
-  appliedRevision = null;
-  mutes = [];
   authorizationFailure = null;
+
+  // Turning the feature on must not erase a snapshot the viewer is already
+  // showing. The rules GET replaces it only when a complete document arrives.
+  if (!snapshotEstablished) {
+    settled = false;
+    appliedRevision = null;
+    mutes = [];
+  }
+
   notifyEmojiMuteDocument();
 }
 
@@ -235,6 +281,7 @@ export function applyEmojiMuteDisabledDocument(explicit = false) {
   requestVersion += 1;
   request = null;
   settled = true;
+  snapshotEstablished = true;
   appliedRevision = appliedRevision || '0';
   observedRevision = appliedRevision;
   mutes = [];
@@ -249,6 +296,7 @@ export function ignoreEmojiMutesForThisView() {
   requestVersion += 1;
   request = null;
   settled = true;
+  snapshotEstablished = false;
   appliedRevision = appliedRevision || '0';
   observedRevision = appliedRevision;
   mutes = [];
@@ -263,6 +311,7 @@ export function clearEmojiMuteTemporaryIgnore() {
 
   temporaryIgnore = false;
   settled = false;
+  snapshotEstablished = false;
   appliedRevision = null;
   mutes = [];
   notifyEmojiMuteDocument();
@@ -342,6 +391,7 @@ function adopt(document, minRevision, preferenceGeneration) {
   if (observedRevision === null || compareRevision(appliedRevision, observedRevision) >= 0) {
     observedRevision = appliedRevision;
     settled = true;
+    snapshotEstablished = true;
     authorizationFailure = null;
   }
 
@@ -356,6 +406,10 @@ export function loadEmojiMutes(options = {}) {
     appliedRevision = appliedRevision || '0';
     if (emojiMuteBypassEnabled() || temporaryIgnore || currentEmojiMuteBoot().availability === 'disabled') {
       mutes = [];
+    }
+
+    if (currentEmojiMuteBoot().availability === 'disabled') {
+      snapshotEstablished = true;
     }
 
     if (changed) {
@@ -621,6 +675,7 @@ export function installEmojiMutesForTests(document) {
   mutes = document.emoji_mutes || [];
   request = null;
   settled = true;
+  snapshotEstablished = true;
   authorizationFailure = null;
   notifyEmojiMuteDocument();
 }
