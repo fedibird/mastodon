@@ -348,7 +348,11 @@ export function applyEmojiMuteDisabledDocument(explicit = false, options = {}) {
   enabledRulesAdopted = false;
   setProjectionEffects(false);
   appliedRevision = appliedRevision || '0';
-  observedRevision = appliedRevision;
+  // Effects-off does not move the collection. A newer notice that has not
+  // been fetched yet stays the watermark.
+  if (observedRevision === null || compareRevision(appliedRevision, observedRevision) > 0) {
+    observedRevision = appliedRevision;
+  }
   mutes = [];
   authorizationFailure = null;
   notifyEmojiMuteDocument();
@@ -550,7 +554,11 @@ function adopt(document, minRevision, preferenceGeneration) {
 
     applyEmojiMuteDisabledDocument(document.explicit === true, { keepPreferenceGeneration: true });
     appliedRevision = next;
-    observedRevision = next;
+
+    if (observedRevision === null || compareRevision(next, observedRevision) >= 0) {
+      observedRevision = next;
+    }
+
     notePreferenceRevision(document.preference_revision);
     notifyEmojiMuteDocument();
     return mutes;

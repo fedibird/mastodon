@@ -231,7 +231,11 @@ while effects are off, and that stamp is current for OFF. A later ON with
 the same collection revision still refreshes the visible reactions. A
 status fetched under an older effect mode does not replace reactions
 accepted under a later mode, including a normal status read that started
-before the mode changed. The text in that payload is still imported.
+before the mode changed. Timeline arrays, compact search, and conversation
+`last_status` values carry that same request generation. Nested boosts and
+quotes do too. Announcement HTML is left untouched. The text in that payload
+is still imported. Turning effects off does not forget a newer collection
+revision that has already been observed.
 Revision 0 is also a current empty rule list, so a same-mode update is kept.
 A rules list carries the same preference revision as the preference read.
 An older preference stamp does not change the snapshot. A list from before

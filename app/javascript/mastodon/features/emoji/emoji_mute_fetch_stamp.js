@@ -10,14 +10,23 @@ export function currentEmojiMuteFetchGeneration() {
   return readGeneration();
 }
 
-const looksLikeStatus = value => !!(
-  value && typeof value === 'object' && !Array.isArray(value) && (
-    Object.prototype.hasOwnProperty.call(value, 'content') ||
-    Object.prototype.hasOwnProperty.call(value, 'emoji_reactions') ||
-    Object.prototype.hasOwnProperty.call(value, 'reblog') ||
-    Object.prototype.hasOwnProperty.call(value, 'emoji_mutes_revision')
-  )
-);
+// Content alone is not a status. Announcements and other HTML payloads
+// also have content, and must not receive a fetch generation.
+const looksLikeStatus = value => {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.id === undefined || value.id === null) {
+    return false;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(value, 'emoji_reactions') ||
+      Object.prototype.hasOwnProperty.call(value, 'reblog') ||
+      Object.prototype.hasOwnProperty.call(value, 'quote') ||
+      Object.prototype.hasOwnProperty.call(value, 'emoji_mutes_revision')) {
+    return true;
+  }
+
+  return Object.prototype.hasOwnProperty.call(value, 'account') &&
+    (Object.prototype.hasOwnProperty.call(value, 'created_at') || Object.prototype.hasOwnProperty.call(value, 'visibility'));
+};
 
 // Tag a status payload with the effect-mode generation captured when its
 // HTTP request started. Nested boosts and quotes share that request.
@@ -31,18 +40,9 @@ export function stampEmojiMuteFetchPayload(data, generation) {
     return data;
   }
 
-  if (looksLikeStatus(data)) {
-    data.emoji_mute_fetch_generation = generation;
-
-    if (data.reblog) {
-      stampEmojiMuteFetchPayload(data.reblog, generation);
-    }
-
-    if (data.quote) {
-      stampEmojiMuteFetchPayload(data.quote, generation);
-    }
-
-    return data;
+  // Compact search returns statuses as { statuses, referenced_statuses }.
+  if (data.statuses && typeof data.statuses === 'object' && !Array.isArray(data.statuses)) {
+    stampEmojiMuteFetchPayload(data.statuses, generation);
   }
 
   ['ancestors', 'descendants', 'references', 'statuses', 'referenced_statuses'].forEach(key => {
@@ -53,6 +53,24 @@ export function stampEmojiMuteFetchPayload(data, generation) {
 
   if (data.status && typeof data.status === 'object') {
     stampEmojiMuteFetchPayload(data.status, generation);
+  }
+
+  if (data.last_status && typeof data.last_status === 'object') {
+    stampEmojiMuteFetchPayload(data.last_status, generation);
+  }
+
+  if (!looksLikeStatus(data)) {
+    return data;
+  }
+
+  data.emoji_mute_fetch_generation = generation;
+
+  if (data.reblog) {
+    stampEmojiMuteFetchPayload(data.reblog, generation);
+  }
+
+  if (data.quote) {
+    stampEmojiMuteFetchPayload(data.quote, generation);
   }
 
   return data;

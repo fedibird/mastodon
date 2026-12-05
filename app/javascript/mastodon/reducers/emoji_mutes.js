@@ -143,12 +143,14 @@ export default function emojiMutes(state = initialState, action) {
   case EMOJI_MUTES_RESET:
     return initialState;
   case EMOJI_MUTES_DISABLE:
+    // Turning effects off is not a collection revision. Keep the watermark
+    // already observed, and do not replace it with the status projection 0.
     return withDisplay(state
       .set('availability', 'disabled')
       .set('phase', 'ready')
       .set('failure', null)
       .set('rules', ImmutableList())
-      .set('appliedRevision', '0')
+      .set('appliedRevision', validRevision(state.get('appliedRevision')) ? state.get('appliedRevision') : '0')
       .set('established', true)
       .set('syncPhase', 'idle')
       .set('syncFailure', null));
