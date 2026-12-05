@@ -25,25 +25,42 @@ module CompactRestBenchmark
     end
 
     def local_test_redis?
-      return false unless ENV['REDIS_NAMESPACE'].to_s.start_with?('mastodon_test')
-
-      url = ENV['REDIS_URL'].to_s
-      return true if url.empty?
-
-      uri = URI(url)
-      return true if uri.scheme == 'unix'
-
-      LOCAL_HOSTS.include?(uri.host)
-    rescue URI::InvalidURIError
+      RedisConfiguration.with { |client| isolated_redis_client?(client) }
+    rescue StandardError
       false
+    end
+
+    def isolated_redis_client?(client)
+      return false unless redis_namespace(client).start_with?('mastodon_test')
+
+      raw = client.respond_to?(:redis) ? client.redis : client
+      location = raw.respond_to?(:_client) ? raw._client : nil
+      return false if location.nil?
+
+      local_redis_location?(location)
+    end
+
+    def redis_namespace(client)
+      return client.namespace.to_s if client.respond_to?(:namespace)
+
+      ENV.fetch('REDIS_NAMESPACE', '').to_s
+    end
+
+    def local_redis_location?(location)
+      path = location.respond_to?(:path) ? location.path.to_s : ''
+      host = location.respond_to?(:host) ? location.host.to_s : ''
+      return local_socket?(path) if path.present?
+
+      LOCAL_HOSTS.include?(host)
+    end
+
+    def local_socket?(path)
+      path.start_with?('/') && (File.socket?(path) || File.exist?(path))
     end
 
     def local_filesystem_storage?
       options = Paperclip::Attachment.default_options
-      return false unless options[:storage].to_s == 'filesystem'
-
-      options[:path] = Rails.root.join('spec/test_files/:class/:id_partition/:style.:extension').to_s
-      true
+      options[:storage].to_s == 'filesystem'
     end
 
     def raise_refusal(check)

@@ -65,8 +65,8 @@ module CompactRestBenchmark
     end
 
     def modes(rows, phase, layer)
-      selected = rows.select { |sample| sample['phase'] == phase && sample['layer'] == layer && sample['cohort'] == 'equivalent' }
-      inequivalent = rows.select { |sample| sample['phase'] == phase && sample['layer'] == layer && sample['cohort'] == 'inequivalent' }
+      selected = rows.select { |sample| sample['ok'] && sample['phase'] == phase && sample['layer'] == layer && sample['cohort'] == 'equivalent' }
+      inequivalent = rows.select { |sample| sample['ok'] && sample['phase'] == phase && sample['layer'] == layer && sample['cohort'] == 'inequivalent' }
       block = {
         'nested' => metric_summary(selected.select { |sample| sample['mode'] == 'nested' }),
         'compact' => metric_summary(selected.select { |sample| sample['mode'] == 'compact' }),
@@ -102,7 +102,7 @@ module CompactRestBenchmark
 
     def orders(rows)
       %w(ab ba).index_with do |order|
-        chosen = rows.select { |sample| sample['phase'] == 'warm' && sample['cohort'] == 'equivalent' && sample['layer'] == 'http_timeline' && sample['order'] == order }
+        chosen = rows.select { |sample| sample['ok'] && sample['phase'] == 'warm' && sample['cohort'] == 'equivalent' && sample['layer'] == 'http_timeline' && sample['order'] == order }
         {
           'nested_wall_ms' => Statistics.summarize(chosen.select { |sample| sample['mode'] == 'nested' }.map { |sample| sample.dig('metrics', 'wall_ms') }),
           'compact_wall_ms' => Statistics.summarize(chosen.select { |sample| sample['mode'] == 'compact' }.map { |sample| sample.dig('metrics', 'wall_ms') }),
@@ -128,7 +128,7 @@ module CompactRestBenchmark
 
     def index_equivalent(rows, layer, mode)
       chosen = rows.select do |sample|
-        sample['phase'] == 'warm' && sample['layer'] == layer && sample['mode'] == mode && sample['cohort'] == 'equivalent'
+        sample['ok'] && sample['phase'] == 'warm' && sample['layer'] == layer && sample['mode'] == mode && sample['cohort'] == 'equivalent' && sample['relationship_fields_match'] != false
       end
       chosen.index_by { |sample| sample['pair'] }
     end

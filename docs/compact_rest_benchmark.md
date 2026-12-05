@@ -6,7 +6,7 @@
 
 ## サーバ
 
-テスト環境だけで動きます。合成したローカル投稿をトランザクションに入れ、終了時にロールバックします。Sidekiq は実行しません。ホームとリストへの投入は `FeedManager` の直接挿入です。配信ワーカーのコストは含みません。本番 Redis の flush はしません。テスト用 feed キーだけを削除します。
+テスト環境だけで動きます。合成したローカル投稿を savepoint（`requires_new`）に入れ、終了時にそこまでロールバックします。外側のトランザクションには参加して残しません。Sidekiq は実行しません。拒否時は Sidekiq のモードを変えません。後始末が失敗してもモードは戻し、失敗は成功にしません。ホームとリストへの投入は `FeedManager` の直接挿入です。配信ワーカーのコストは含みません。Redis は全消ししません。消すキーは、この実行が作った feed ID の完全一致と、その ID の後ろに `:` が付く付随キーだけです。添付は専用の一時ディレクトリに書き、終了時に設定を戻してそのディレクトリだけ消します。
 
 ```sh
 RAILS_ENV=test bundle exec rails runner script/compact_rest_benchmark.rb
@@ -28,7 +28,7 @@ RAILS_ENV=test bundle exec rails runner script/compact_rest_benchmark.rb
 | `home_page_max_id` | 40 件のうち 2 ページ目。`max_id` は出力しない |
 | `list_full_page` | リスト 20 件 |
 
-キャッシュを flush せず fixture 作成時に feed を読むため、cold は未測定です。HTTP の最初の AB と BA は `first_pass`（cache uncontrolled）として warm に混ぜません。serializer は HTTP の測定が終わった後に別枠で測ります。p95 は n=20 でも参考値です。中央値の差と paired 差分は別の欄です。429 は失敗として記録し、以降の計測を止めます。206、200 以外、JSON 不正、primary id 列の不一致は成功標本に混ぜません。p95 は件数 20 未満では `small_sample_reference_only` です。閾値は CI に固定しません。
+キャッシュを flush せず fixture 作成時に feed を読むため、cold は未測定です。HTTP の最初の AB と BA は `first_pass`（cache uncontrolled）として warm に混ぜません。serializer は HTTP の測定が終わった後に別枠で測ります。p95 は n=20 でも参考値です。出力の `p95_note` は常に `reference_only` です。中央値の差と paired 差分は別の欄です。429 は失敗として記録し、以降の計測を止めます。206、200 以外、JSON 不正、primary id 列の不一致は成功標本に混ぜません。閾値は CI に固定しません。
 
 層は分けます。
 
@@ -73,8 +73,11 @@ RAILS_ENV=test bundle exec rails runner script/compact_rest_benchmark.rb
 既定の `expandTimeline` は `compact=true` を付けます。配列応答はフォールバックです。履歴再照合は、挿入された行だけを `importFetchedStatuses` し、`fetchRelationshipsFromStatuses` は呼びません。#882 の前の基準はここです。#882 の後は同じ関数を同じ fixture で再実行します。
 
 ```sh
-yarn jest app/javascript/mastodon/performance/__tests__/compact_rest_benchmark-test.js --runInBand
+yarn jest app/javascript/mastodon/performance/__tests__/compact_rest_benchmark-test.js app/javascript/mastodon/performance/__tests__/compact_rest_benchmark_report-test.js --runInBand
+COMPACT_REST_WEBUI_REPORT=1 yarn jest app/javascript/mastodon/performance/__tests__/compact_rest_benchmark_report-test.js --runInBand
 ```
+
+2 番目のコマンドは `tmp/compact_rest_benchmark/webui-report.json` に、0/1/20/40 件、低重複、高重複、ブースト、引用、cold state、warm state、AB/BA、simulated import、実 `expandTimeline`（compact 応答と配列フォールバック）、simulated history の 0/1/複数を書きます。mock の待ちは `settle_wait_ms` であり、import 時間には入れません。終端は返ってきた promise と、そのあと追跡した in-flight です。#882 の実履歴経路とブラウザの切替は未測定です。
 
 Jest は実 importer、normalizer、reducer を呼びます。数えるものは次です。
 
@@ -106,6 +109,7 @@ Jest は実 importer、normalizer、reducer を呼びます。数えるものは
 - compact の `account` / `reblog` / `quote` は ID です。
 - タイムライン応答の `RelationshipSerializer` は compact だけがソースアカウントごとに作ります。通常形式の追加関係は、WebUI の `fetchRelationshipsFromStatuses` と同じ ID 抽出で別 GET します。ブーストでは元投稿のアカウントを見に行き、ブーストしたアカウントは含めません。compact の relationships はそのブーストしたアカウントも含みます。重なる ID の関係フィールドは比較します。
 - 小さい JSON では `gzip_bytes` が `raw_bytes` より大きくなることがあります。Rack::Deflater の本体長とも別です。
+- 通常形式が同じ元投稿をブーストの数だけ埋め込むのは、参照先 ID の集合が同じなら非等価ではありません。埋め込み回数は `nested_embed_count`、compact の参照行の重複は `compact_duplicate_referenced_rows` です。compact の重複行は非等価です。
 
 ## ログ集計
 
@@ -113,7 +117,7 @@ Jest は実 importer、normalizer、reducer を呼びます。数えるものは
 
 `LogSummary` は home と list だけを残し、list の ID、`max_id` / `since_id` / `min_id` の値、IP、本文を捨てます。残すクエリは compact、limit、only_media と、カーソルの種類だけです。
 
-運営者が `request_id=` と `allocations=` または `bytes=` を持つ別ファイルを渡したときだけ、同じ request id を結合します。一致しない行は unmatched として件数だけ数え、値は作りません。
+運営者が別ファイルを渡したときだけ、同じ request id が rails 側と sidecar 側に一つずつあり、status、only_media、compact、limit、cursor が矛盾しない場合に結合します。cursor は `none`、`unknown`、`absent`、または `max_id` / `since_id` / `min_id` の組み合わせだけです。hour は `YYYY-MM-DDTHH` だけです。それ以外、重複、status や only_media の矛盾は結合せず、任意の文字列は出力しません。query が無い rails 行は `unknown`、sidecar に項目が無いものは `absent` です。`coverage` は request id がある rails 行のうち結合できた割合です。一致しない行は unmatched として件数だけ数え、値は作りません。
 
 ```ruby
 require Rails.root.join('lib/compact_rest_benchmark')

@@ -37,15 +37,19 @@ module CompactRestBenchmark
 
     def compare
       problems = [Envelope.problem(@nested, :nested), Envelope.problem(@compact, :compact)].compact
-      return base.merge('equivalent' => false, 'shape_errors' => problems) if problems.any?
+      if problems.any?
+        return base.merge('equivalent' => false, 'shape_errors' => problems, 'compact_duplicate_referenced_rows' => compact_duplicate_referenced_rows)
+      end
 
-      mismatches = content_mismatches + binding_mismatches + reference_mismatches
+      mismatches = collected_mismatches
+      sets_match = referenced_id_set == compact_referenced_id_set
       base.merge(
-        'equivalent' => mismatches.empty? && primary_ids == compact_primary_ids && referenced_multiset == compact_referenced_multiset,
+        'equivalent' => mismatches.empty? && primary_ids == compact_primary_ids && sets_match && compact_duplicate_referenced_rows.zero?,
         'primary_ids_match' => primary_ids == compact_primary_ids,
         'primary_count' => primary_ids.size,
-        'referenced_ids_match' => referenced_multiset == compact_referenced_multiset,
-        'referenced_duplicate_count' => duplicate_count(referenced_multiset) + duplicate_count(compact_referenced_multiset),
+        'referenced_ids_match' => sets_match,
+        'nested_embed_count' => nested_embed_count,
+        'compact_duplicate_referenced_rows' => compact_duplicate_referenced_rows,
         'account_bindings_match' => binding_mismatches.empty?,
         'content_field_mismatches' => mismatches.uniq.sort,
         'uncompared' => UNCOMPARED
@@ -56,11 +60,14 @@ module CompactRestBenchmark
       left = index_relationships(compact_rows)
       right = index_relationships(endpoint_rows)
       shared = left.keys & right.keys
+      mismatches = shared_mismatches(left, right, shared)
       {
         'ids_match' => left.keys.sort == right.keys.sort,
         'compact_only_count' => (left.keys - right.keys).size,
         'endpoint_only_count' => (right.keys - left.keys).size,
-        'shared_field_mismatches' => shared_mismatches(left, right, shared),
+        'known_extra_relationship_ids' => (left.keys - right.keys).size,
+        'shared_values_match' => mismatches.empty?,
+        'shared_field_mismatches' => mismatches,
       }
     end
 
@@ -82,36 +89,75 @@ module CompactRestBenchmark
       @compact['statuses'].map { |row| row['id'] }
     end
 
-    def referenced_multiset
-      collect_ids(@nested).sort - primary_ids
+    def referenced_id_set
+      (reference_targets(@nested) - primary_ids).uniq.sort
     end
 
-    def compact_referenced_multiset
-      @compact['referenced_statuses'].map { |row| row['id'] }.sort
+    def compact_referenced_id_set
+      @compact['referenced_statuses'].map { |row| row['id'] }.uniq.sort
     end
 
-    def collect_ids(rows)
-      Array(rows).flat_map do |row|
-        next [] unless row.is_a?(Hash) && row['id'].is_a?(String)
+    def compact_duplicate_referenced_rows
+      rows = @compact.is_a?(Hash) ? @compact['referenced_statuses'] : nil
+      return nil unless rows.is_a?(Array)
 
-        [row['id']] + collect_ids([row['reblog']]) + collect_ids([row['quote']])
-      end
-    end
-
-    def duplicate_count(ids)
+      ids = rows.map { |row| row.is_a?(Hash) ? row['id'] : nil }
       ids.size - ids.uniq.size
     end
 
-    def content_mismatches
-      quote_nodes = quote_node_ids(@nested)
-      ids = primary_ids | referenced_multiset.uniq
-      ids.flat_map do |id|
-        left = find_node(@nested, id)
-        right = find_node(@compact['statuses'] + @compact['referenced_statuses'], id)
-        next ['missing_node'] if left.nil? || right.nil?
+    def nested_embed_count
+      reference_targets(@nested).count { |id| !primary_ids.include?(id) }
+    end
 
-        field_names(left, right, quote_nodes.include?(id))
+    def reference_targets(rows)
+      Array(rows).flat_map do |row|
+        next [] unless row.is_a?(Hash)
+
+        [reference(row, 'reblog'), reference(row, 'quote')].compact + reference_targets([row['reblog'], row['quote']])
       end
+    end
+
+    def content_mismatches
+      ids = (primary_ids | referenced_id_set | compact_referenced_id_set).uniq
+      ids.flat_map { |id| compare_id(id) }
+    end
+
+    def collected_mismatches
+      found = content_mismatches + binding_mismatches + reference_mismatches + account_set_mismatches
+      found << 'compact_duplicate_referenced_row' if compact_duplicate_referenced_rows.positive?
+      found
+    end
+
+    def compare_id(id)
+      compact = compact_nodes(id)
+      found = occurrences(@nested).select { |item| item[:id] == id }
+      return ['missing_node'] if compact.empty? || found.empty?
+
+      full = found.reject { |item| item[:role] == 'nested_quote' }
+      quotes = found.select { |item| item[:role] == 'nested_quote' }
+      compared = (full.empty? ? quotes : full).map { |item| item[:node] }
+      names = []
+      names << 'projection_conflict' if signatures(compared).uniq.size > 1 || signatures(compact).uniq.size > 1
+      canonical = compact.first
+      full.each { |item| names.concat(field_names(item[:node], canonical, false)) }
+      quotes.each { |item| names.concat(field_names(item[:node], canonical, true)) }
+      names
+    end
+
+    def compact_nodes(id)
+      (@compact['statuses'] + @compact['referenced_statuses']).select { |row| row['id'] == id }
+    end
+
+    def occurrences(rows, role = 'primary')
+      Array(rows).flat_map do |row|
+        next [] unless row.is_a?(Hash) && row['id'].is_a?(String)
+
+        [{ id: row['id'], node: row, role: role }] + occurrences([row['reblog']], 'reblog') + occurrences([row['quote']], 'nested_quote')
+      end
+    end
+
+    def signatures(nodes)
+      nodes.map { |node| CONTENT_FIELDS.map { |field| node[field] } }
     end
 
     def field_names(left, right, nested_quote)
@@ -128,32 +174,43 @@ module CompactRestBenchmark
 
     def binding_mismatches
       accounts = @compact['accounts'].index_by { |row| row['id'] }
-      (primary_ids | referenced_multiset.uniq).each_with_object([]) do |id, found|
-        left = find_node(@nested, id)
-        right = find_node(@compact['statuses'] + @compact['referenced_statuses'], id)
-        next if left.nil? || right.nil?
-
-        nested_account = left['account']
-        compact_id = right['account']
-        compact_account = accounts[compact_id]
-        found << 'account_binding' unless nested_account.is_a?(Hash) && nested_account['id'] == compact_id && compact_account
-        next unless nested_account.is_a?(Hash) && compact_account
-
-        ACCOUNT_FIELDS.each do |field|
-          found << "account_#{field}" unless nested_account[field] == compact_account[field]
+      (primary_ids | referenced_id_set).flat_map do |id|
+        compact_nodes(id).flat_map do |right|
+          full_nodes(id).flat_map { |left| bind_pair(left, right, accounts) }
         end
       end
     end
 
-    def reference_mismatches
+    def full_nodes(id)
+      occurrences(@nested).select { |item| item[:id] == id && item[:role] != 'nested_quote' }.map { |item| item[:node] }
+    end
+
+    def bind_pair(left, right, accounts)
+      nested_account = left['account']
+      compact_id = right['account']
+      compact_account = accounts[compact_id]
       found = []
-      compact_ids = (compact_primary_ids + compact_referenced_multiset).uniq
-      @compact['statuses'].each do |row|
-        [reference(row, 'reblog'), reference(row, 'quote')].compact.each do |target|
-          found << 'unresolved_reference' unless compact_ids.include?(target)
-        end
-      end
+      found << 'account_binding' unless nested_account.is_a?(Hash) && nested_account['id'] == compact_id && compact_account
+      return found unless nested_account.is_a?(Hash) && compact_account
+
+      ACCOUNT_FIELDS.each { |field| found << "account_#{field}" unless nested_account[field] == compact_account[field] }
       found
+    end
+
+    def account_set_mismatches
+      used = (@compact['statuses'] + @compact['referenced_statuses']).map { |row| row['account'] }.grep(String).uniq
+      listed = @compact['accounts'].map { |row| row['id'] }
+      found = []
+      found << 'missing_account' if (used - listed).any?
+      found << 'extra_account' if (listed - used).any?
+      found
+    end
+
+    def reference_mismatches
+      known = (compact_primary_ids + compact_referenced_id_set).uniq
+      (@compact['statuses'] + @compact['referenced_statuses']).flat_map do |row|
+        [reference(row, 'reblog'), reference(row, 'quote')].compact.map { |target| 'unresolved_reference' unless known.include?(target) }
+      end.compact
     end
 
     def reference(node, key)
@@ -204,29 +261,6 @@ module CompactRestBenchmark
 
     def reaction_names(node)
       Array(node['emoji_reactions']).map { |row| row.is_a?(Hash) ? [row['name'], row['count']] : nil }
-    end
-
-    def quote_node_ids(rows)
-      Array(rows).flat_map do |row|
-        next [] unless row.is_a?(Hash)
-
-        ids = quote_node_ids([row['reblog']])
-        quote = row['quote']
-        ids << quote['id'] if quote.is_a?(Hash) && quote['id'].is_a?(String)
-        ids + (quote.is_a?(Hash) ? quote_node_ids([quote]) : [])
-      end
-    end
-
-    def find_node(rows, id)
-      Array(rows).each do |row|
-        next unless row.is_a?(Hash)
-
-        return row if row['id'] == id
-
-        found = find_node([row['reblog'], row['quote']], id)
-        return found if found
-      end
-      nil
     end
 
     def index_relationships(rows)

@@ -20,7 +20,7 @@ module CompactRestBenchmark
       {
         'source' => 'lograge_key_value',
         'api_timing_log_writer_in_repo' => false,
-        'sidecar_spec' => 'request_id status bytes ua_class compact limit cursor hour; join only on a unique request_id',
+        'sidecar_spec' => 'request_id status bytes ua_class compact limit only_media cursor hour. cursor is none, unknown, absent, or max_id/since_id/min_id joined by +. hour is YYYY-MM-DDTHH. status and only_media must not contradict the rails line. invalid, duplicate, and conflicting rows are not joined. coverage is matched divided by rails events that have a request_id.',
         'unrecognized_lines' => unrecognized,
         'join' => joined[:report],
         'groups' => groups(joined[:events]),
@@ -113,7 +113,7 @@ module CompactRestBenchmark
 
     def join_sidecar(events)
       rows = sidecar_rows
-      report = { 'matched' => 0, 'unmatched_sidecar' => 0, 'duplicate_request_id' => 0, 'contradiction' => 0, 'coverage' => 0 }
+      report = { 'matched' => 0, 'unmatched_sidecar' => 0, 'duplicate_request_id' => 0, 'contradiction' => 0, 'invalid_sidecar' => @invalid_sidecar.to_i, 'coverage' => 0 }
       grouped = events.group_by { |event| event['request_id'] }
       sidecar_groups = rows.group_by { |row| row['request_id'] }
       sidecar_groups.each do |request_id, group|
@@ -135,37 +135,117 @@ module CompactRestBenchmark
     end
 
     def contradict?(event, row)
-      %w(compact limit cursor).any? do |key|
-        row[key] && row[key] != 'unknown' && event[key] != 'unknown' && event[key] != row[key]
-      end
+      return true if known_conflict?(event['status'], row['status'])
+      return true if known_conflict?(event['only_media'], row['only_media'])
+
+      %w(compact limit cursor).any? { |key| known_conflict?(event[key], row[key]) }
+    end
+
+    def known_conflict?(left, right)
+      return false if unmarked?(left) || unmarked?(right)
+
+      left != right
+    end
+
+    def unmarked?(value)
+      value.nil? || value == 'unknown'
     end
 
     def apply_sidecar(event, row)
-      event['bytes'] = row['bytes']
-      event['ua_class'] = row['ua_class'] if row['ua_class']
-      event['hour'] ||= row['hour']
-      %w(compact limit cursor).each do |key|
-        event[key] = row[key] if event[key] == 'unknown' && row[key] && row[key] != 'unknown'
+      event['bytes'] = row['bytes'] if row['bytes']
+      event['ua_class'] = row['ua_class'] if row['ua_class'] && row['ua_class'] != 'unknown'
+      event['hour'] ||= row['hour'] if hour_value?(row['hour'])
+      %w(compact limit cursor only_media).each do |key|
+        event[key] = row[key] if event[key] == 'unknown' && usable_sidecar_value?(row[key])
       end
     end
 
+    def usable_sidecar_value?(value)
+      !value.nil? && value != 'unknown' && value != :invalid
+    end
+
     def sidecar_rows
+      @invalid_sidecar = 0
       return [] if @sidecar.strip.empty?
 
       @sidecar.each_line.filter_map do |line|
         fields = fields_for(line)
         next if fields['request_id'].blank?
 
-        {
-          'request_id' => fields['request_id'],
-          'bytes' => integer_or_nil(fields['bytes']),
-          'ua_class' => ua_class(fields['ua_class']),
-          'compact' => fields.key?('compact') ? bool_flag(fields['compact']) : nil,
-          'limit' => integer_or_nil(fields['limit']),
-          'cursor' => fields['cursor'],
-          'hour' => fields['hour'],
-        }
+        row = sidecar_row(fields)
+        @invalid_sidecar += 1 if row.nil?
+        row
       end
+    end
+
+    def sidecar_row(fields)
+      pieces = {
+        'cursor' => cursor_value(fields),
+        'hour' => hour_value(fields),
+        'status' => status_value(fields),
+        'only_media' => flag_value(fields, 'only_media'),
+        'compact' => flag_value(fields, 'compact'),
+        'limit' => fields.key?('limit') ? limit_value(fields['limit']) : nil,
+      }
+      return nil if pieces.value?(:invalid)
+
+      pieces.merge(
+        'request_id' => fields['request_id'],
+        'bytes' => integer_or_nil(fields['bytes']),
+        'ua_class' => ua_class(fields['ua_class'])
+      )
+    end
+
+    def cursor_value(fields)
+      return nil unless fields.key?('cursor')
+
+      value = fields['cursor']
+      return 'unknown' if value == 'unknown'
+      return 'none' if value == 'none'
+      return 'absent' if value.blank?
+
+      parts = value.split('+')
+      return :invalid unless parts == parts.uniq && parts.all? { |part| %w(max_id min_id since_id).include?(part) }
+
+      parts.sort.join('+')
+    end
+
+    def hour_value(fields)
+      return nil unless fields.key?('hour')
+
+      value = fields['hour']
+      return 'unknown' if value == 'unknown'
+      return :invalid unless value.match?(/\A\d{4}-\d{2}-\d{2}T\d{2}\z/)
+
+      value
+    end
+
+    def hour_value?(value)
+      value.is_a?(String) && value.match?(/\A\d{4}-\d{2}-\d{2}T\d{2}\z/)
+    end
+
+    def status_value(fields)
+      return nil unless fields.key?('status')
+
+      parsed = integer_or_nil(fields['status'])
+      parsed.nil? ? :invalid : parsed
+    end
+
+    def flag_value(fields, key)
+      return nil unless fields.key?(key)
+      return 'absent' if fields[key].blank? || fields[key] == 'absent'
+      return 'unknown' if fields[key] == 'unknown'
+
+      parsed = bool_flag(fields[key])
+      parsed == 'unknown' ? :invalid : parsed
+    end
+
+    def limit_value(value)
+      return 'unknown' if value == 'unknown'
+      return 'absent' if value.blank?
+
+      parsed = integer_or_nil(value)
+      parsed.nil? ? :invalid : parsed
     end
 
     def ua_class(value)

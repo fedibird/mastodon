@@ -8,18 +8,22 @@ module CompactRestBenchmark
       tally = @notes[page.name]['equivalence'][layer]
       unless nested && nested['ok'] && compact && compact['ok']
         tally['unpaired'] += 1
-        mark_cohort(pair, layer, 'unpaired')
+        mark_cohort(page, pair, layer, 'unpaired')
         return
       end
 
       report = Equivalence.compare(nested['json'], compact['json'])
       tally['compared_pairs'] += 1
-      if report['equivalent']
+      pagination_ok = pagination_equal?(page, layer)
+      if report['equivalent'] && pagination_ok
         tally['equivalent_pairs'] += 1
-        mark_cohort(pair, layer, 'equivalent')
+        mark_cohort(page, pair, layer, 'equivalent')
+      elsif !pagination_ok && report['equivalent']
+        tally['pagination_mismatch_pairs'] = tally.fetch('pagination_mismatch_pairs', 0) + 1
+        mark_cohort(page, pair, layer, 'pagination_mismatch')
       else
         tally['inequivalent_pairs'] += 1
-        mark_cohort(pair, layer, 'inequivalent')
+        mark_cohort(page, pair, layer, 'inequivalent')
         Array(report['content_field_mismatches']).each do |field|
           tally['mismatch_fields'][field] = tally['mismatch_fields'].fetch(field, 0) + 1
         end
@@ -27,12 +31,12 @@ module CompactRestBenchmark
         tally['mismatch_fields']['referenced_ids'] = tally['mismatch_fields'].fetch('referenced_ids', 0) + 1 unless report['referenced_ids_match']
         tally['mismatch_fields']['account_binding'] = tally['mismatch_fields'].fetch('account_binding', 0) + 1 if report['account_bindings_match'] == false
       end
-      @relationship_rows[pair] = compact['json']['relationships'] if layer == 'http_timeline'
+      @relationship_rows["#{page.name}|#{pair}"] = compact['json']['relationships'] if layer == 'http_timeline'
     end
 
-    def mark_cohort(pair, layer, cohort)
+    def mark_cohort(page, pair, layer, cohort)
       @samples.each do |sample|
-        next unless sample['pair'] == pair && sample['layer'] == layer && sample['ok']
+        next unless sample['case'] == page.name && sample['pair'] == pair && sample['layer'] == layer && sample['ok']
 
         sample['cohort'] = cohort
       end
@@ -52,18 +56,36 @@ module CompactRestBenchmark
         box['difference_kinds'] |= report['differences']
       end
       box['expected_compact_query_flag'] = report['expected_compact_query_flag']
+      box['last_equal'] = report['equal']
     end
 
     def remember_relationship(page, pair, endpoint_json)
-      rows = @relationship_rows.delete(pair)
+      rows = @relationship_rows.delete("#{page.name}|#{pair}")
       return if rows.nil?
 
-      @notes[page.name]['relationships'] = Equivalence.compare_relationships(rows, endpoint_json)
+      report = Equivalence.compare_relationships(rows, endpoint_json)
+      @notes[page.name]['relationships'] = report
+      fields_match = report['shared_field_mismatches'].empty?
+      @samples.each do |sample|
+        next unless sample['case'] == page.name && sample['pair'] == pair && sample['layer'] == 'http_relationships'
+
+        sample['relationship_fields_match'] = fields_match
+        sample['cohort'] = 'inequivalent' if sample['ok'] && !fields_match
+      end
     end
 
-    def cohort_for(pair)
-      sample = @samples.find { |row| row['pair'] == pair && row['layer'] == 'http_timeline' && row['mode'] == 'nested' }
+    def cohort_for(page, pair)
+      sample = @samples.find do |row|
+        row['case'] == page.name && row['pair'] == pair && row['layer'] == 'http_timeline' && row['mode'] == 'nested' && row['ok']
+      end
       sample && sample['cohort']
+    end
+
+    def pagination_equal?(page, layer)
+      return true unless layer == 'http_timeline'
+
+      box = @notes[page.name]['pagination']
+      box.nil? || box['last_equal'] != false
     end
 
     def relationship_ids(json)

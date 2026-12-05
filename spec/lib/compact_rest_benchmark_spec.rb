@@ -105,6 +105,96 @@ RSpec.describe CompactRestBenchmark do
       expect(report['equivalent']).to eq(false)
       expect(report['content_field_mismatches']).to include('quote_id')
     end
+
+    it 'treats repeated nested embeds as the same referenced set' do
+      originals = (1..5).map { |index| row_for("o#{index}", "author#{index}") }
+      boosts = (1..40).map do |index|
+        row_for("b#{index}", "booster#{index}", 'reblog' => originals[(index - 1) % 5])
+      end
+
+      report = CompactRestBenchmark::Equivalence.compare(boosts, compact_from(boosts, originals))
+
+      expect(report['equivalent']).to eq(true)
+      expect(report['nested_embed_count']).to eq(40)
+      expect(report['compact_duplicate_referenced_rows']).to eq(0)
+      expect(report['referenced_ids_match']).to eq(true)
+    end
+
+    it 'rejects a wrong target, a missing reference, a duplicate compact row, and a conflicting embed' do
+      original = row_for('o1', 'author1')
+      other = row_for('o2', 'author2')
+      boost = row_for('b1', 'booster', 'reblog' => original)
+      wrong = compact_from([boost], [other])
+      wrong['statuses'][0]['reblog'] = 'o2'
+      missing = compact_from([boost], [])
+      duplicate = compact_from([boost], [original, original.deep_dup])
+      conflicted = row_for('b2', 'booster2', 'reblog' => original.deep_dup.merge('content' => '<p>changed</p>'))
+
+      expect(CompactRestBenchmark::Equivalence.compare([boost], wrong)['equivalent']).to eq(false)
+      expect(CompactRestBenchmark::Equivalence.compare([boost], missing)['equivalent']).to eq(false)
+      expect(CompactRestBenchmark::Equivalence.compare([boost], duplicate)['compact_duplicate_referenced_rows']).to eq(1)
+      expect(CompactRestBenchmark::Equivalence.compare([boost], duplicate)['equivalent']).to eq(false)
+      expect(CompactRestBenchmark::Equivalence.compare([boost, conflicted], compact_from([boost, conflicted], [original]))['content_field_mismatches']).to include('projection_conflict')
+    end
+
+    it 'compares a primary fully when that id is also a nested quote' do
+      quoted = row_for('s1', 'author1', 'quote' => nil)
+      nested_quote = quoted.merge('quote' => nil, 'quote_muted' => true)
+      quoter = row_for('q1', 'quoter', 'quote' => nested_quote)
+      compact = compact_from([quoter], [quoted])
+      changed = compact.deep_dup
+      changed['referenced_statuses'][0]['content'] = '<p>changed</p>'
+
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], compact)['equivalent']).to eq(true)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], changed)['equivalent']).to eq(false)
+    end
+
+    it 'separates extra relationship ids from shared field mismatches' do
+      extra = CompactRestBenchmark::Equivalence.compare_relationships(
+        [{ 'id' => 'a', 'following' => false }, { 'id' => 'b', 'following' => false }],
+        [{ 'id' => 'a', 'following' => false }]
+      )
+      shared = CompactRestBenchmark::Equivalence.compare_relationships(
+        [{ 'id' => 'a', 'following' => true }],
+        [{ 'id' => 'a', 'following' => false }]
+      )
+
+      expect(extra['ids_match']).to eq(false)
+      expect(extra['known_extra_relationship_ids']).to eq(1)
+      expect(extra['shared_values_match']).to eq(true)
+      expect(shared['shared_values_match']).to eq(false)
+      expect(shared['shared_field_mismatches']).to eq(['following'])
+    end
+
+    def row_for(id, username, extra = {})
+      person = { 'id' => username, 'username' => username, 'acct' => username, 'display_name' => username }
+      nested_status.merge('id' => id, 'account' => person, 'reblog' => nil, 'quote' => nil).merge(extra)
+    end
+
+    def compact_from(rows, referenced = [])
+      accounts = {}
+      (rows + referenced).each do |row|
+        [row, row['reblog'], row['quote']].each do |node|
+          next unless node.is_a?(Hash) && node['account'].is_a?(Hash)
+
+          accounts[node['account']['id']] = node['account']
+        end
+      end
+      {
+        'statuses' => rows.map { |row| compact_node(row) },
+        'referenced_statuses' => referenced.map { |row| compact_node(row) },
+        'accounts' => accounts.values,
+        'relationships' => [],
+      }
+    end
+
+    def compact_node(row)
+      row.merge(
+        'account' => row['account'].is_a?(Hash) ? row['account']['id'] : row['account'],
+        'reblog' => row['reblog'].is_a?(Hash) ? row['reblog']['id'] : row['reblog'],
+        'quote' => row['quote'].is_a?(Hash) ? row['quote']['id'] : row['quote']
+      )
+    end
   end
 
   describe CompactRestBenchmark::LogSummary do
@@ -141,6 +231,36 @@ RSpec.describe CompactRestBenchmark do
       expect(text).not_to include('/api/v1/timelines/list/42')
       expect(text).not_to include('/api/v1/accounts/7')
     end
+
+    it 'does not join a conflicting, duplicate, or invalid sidecar value' do
+      sidecar = <<~LOG
+        request_id=req-home-0001 status=500 bytes=9999 cursor=leak-token hour=yesterday
+        request_id=req-list-0002 status=200 bytes=10 cursor=since_id+max_id hour=2026-12-05T02
+        request_id=req-list-0002 status=200 bytes=11 cursor=since_id
+      LOG
+      summary = CompactRestBenchmark::LogSummary.parse(rails_log, sidecar)
+      text = JSON.generate(summary)
+      home = summary['groups'].find { |row| row['endpoint'] == '/api/v1/timelines/home' }
+
+      expect(summary.dig('join', 'contradiction')).to eq(0)
+      expect(summary.dig('join', 'invalid_sidecar')).to eq(1)
+      expect(summary.dig('join', 'duplicate_request_id')).to eq(1)
+      expect(summary.dig('join', 'matched')).to eq(0)
+      expect(home['bytes']['n']).to eq(0)
+      expect(text).not_to include('leak-token')
+      expect(text).not_to include('yesterday')
+      expect(text).not_to include('9999')
+
+      conflict = CompactRestBenchmark::LogSummary.parse(rails_log, "request_id=req-home-0001 status=500 bytes=9999 cursor=max_id\n")
+      filled = CompactRestBenchmark::LogSummary.parse(rails_log, "request_id=req-list-0002 compact=false cursor=since_id+max_id status=200 only_media=true\n")
+      list = filled['groups'].find { |row| row['endpoint'] == '/api/v1/timelines/list/:id' }
+
+      expect(conflict.dig('join', 'contradiction')).to eq(1)
+      expect(JSON.generate(conflict)).not_to include('9999')
+      expect(list['compact']).to eq(false)
+      expect(list['cursor']).to eq('max_id+since_id')
+      expect(list['only_media']).to eq(true)
+    end
   end
 
   describe CompactRestBenchmark::Aggregate do
@@ -157,6 +277,19 @@ RSpec.describe CompactRestBenchmark do
       expect(nested['median']).to eq(10)
       expect(report['warmup_samples_excluded']).to eq(1)
       expect(report['failures'].map { |row| row.dig('failure', 'kind') }).to eq(['rate_limited'])
+    end
+
+    it 'keeps a failed relationship sample out of the combined success count' do
+      rows = [
+        sample('warm', true, 10).merge('pair' => 'warm-0', 'mode' => 'nested'),
+        sample('warm', true, 4).merge('pair' => 'warm-0', 'mode' => 'compact'),
+        sample('warm', false, 80).merge('layer' => 'http_relationships', 'pair' => 'warm-0', 'cohort' => 'equivalent', 'relationship_fields_match' => true),
+      ]
+      report = CompactRestBenchmark::Aggregate.report(rows, {})
+      combined = report.dig('cases', 0, 'timeline_plus_relationship_get', 'paired_nested_plus_relationship_minus_compact', 'wall_ms')
+
+      expect(report.dig('cases', 0, 'warm', 'http_relationships', 'nested', 'samples')).to eq(0)
+      expect(combined['n']).to eq(0)
     end
   end
 
@@ -223,5 +356,178 @@ RSpec.describe CompactRestBenchmark do
       expect(text).not_to include('bench target')
       expect(text).not_to include('Bearer')
     end
+
+    it 'rolls the fixture back while an outer transaction stays open' do
+      outer = Fabricate(:account)
+      before = Account.count
+      ActiveRecord::Base.transaction do
+        CompactRestBenchmark::Runner.new(pairs: 1, warmup: 0, cases: %w(home_empty)).call
+        expect(Account.count).to eq(before)
+      end
+      expect(Account.exists?(outer.id)).to be(true)
+    end
+
+    it 'restores sidekiq mode and the paperclip path when cleanup fails' do
+      path = Paperclip::Attachment.default_options[:path]
+      Sidekiq::Testing.inline!
+      runner = CompactRestBenchmark::Runner.new(pairs: 1, warmup: 0, cases: %w(home_empty))
+      allow_any_instance_of(CompactRestBenchmark::Fixtures).to receive(:cleanup_runtime!).and_wrap_original do |method, *args|
+        method.call(*args)
+        raise 'cleanup failed'
+      end
+
+      expect { runner.call }.to raise_error(RuntimeError, 'cleanup failed')
+      expect(Sidekiq::Testing.__test_mode).to eq(:inline)
+      expect(Paperclip::Attachment.default_options[:path]).to eq(path)
+    end
+
+    it 'does not change sidekiq mode when the guard rejects the run' do
+      Sidekiq::Testing.inline!
+      expect { CompactRestBenchmark::Runner.new(pairs: 0, warmup: 0).call }.to raise_error(ArgumentError)
+      expect(Sidekiq::Testing.__test_mode).to eq(:inline)
+    end
   end
+
+  describe CompactRestBenchmark::Preflight do
+    it 'reads the live redis client and does not rewrite paperclip storage' do
+      path = Paperclip::Attachment.default_options[:path]
+      local = double(namespace: 'mastodon_test', redis: double(_client: double(host: '127.0.0.1', path: nil)))
+      remote = double(namespace: 'mastodon_test', redis: double(_client: double(host: 'redis.internal', path: nil)))
+      other = double(namespace: 'production', redis: double(_client: double(host: '127.0.0.1', path: nil)))
+      preflight = CompactRestBenchmark::Preflight.new
+
+      expect(preflight.send(:isolated_redis_client?, local)).to be(true)
+      expect(preflight.send(:isolated_redis_client?, remote)).to be(false)
+      expect(preflight.send(:isolated_redis_client?, other)).to be(false)
+      CompactRestBenchmark::Preflight.assert!
+      expect(Paperclip::Attachment.default_options[:path]).to eq(path)
+    end
+  end
+
+  describe CompactRestBenchmark::Fixtures do
+    it 'deletes the exact feed key and its suffixes without neighboring ids' do
+      redis = FeedManager.instance.redis
+      manager = FeedManager.instance
+      exact = manager.key(:home, 123)
+      side = manager.key(:home, 123, 'reblogs')
+      neighbor = manager.key(:home, 1234)
+      far = manager.key(:home, 12345)
+      neighbor_side = manager.key(:home, 1234, 'reblogs')
+      keys = [exact, side, neighbor, far, neighbor_side]
+      keys.each { |key| redis.set(key, '1') }
+
+      CompactRestBenchmark::Fixtures.allocate.send(:delete_feed, :home, 123)
+
+      expect(redis.get(exact)).to be_nil
+      expect(redis.get(side)).to be_nil
+      expect(redis.get(neighbor)).to eq('1')
+      expect(redis.get(far)).to eq('1')
+      expect(redis.get(neighbor_side)).to eq('1')
+    ensure
+      keys&.each { |key| redis&.del(key) }
+    end
+  end
+
+  describe 'case cohorts' do
+    it 'does not let a later case or a later pair rewrite an earlier cohort' do
+      harness = CohortHarness.new
+      good = compact_page(nested_page)
+      bad = good.deep_dup
+      bad['statuses'][0]['content'] = '<p>nope</p>'
+      harness.add('alpha', 'warm-0', [nested_page], good)
+      harness.add('beta', 'warm-0', [nested_page], bad)
+      harness.add('gamma', 'warm-0', [nested_page], good)
+      harness.add('alpha', 'warm-1', [nested_page], bad)
+      report = CompactRestBenchmark::Aggregate.report(harness.samples, harness.notes)
+      alpha = report['cases'].find { |row| row['name'] == 'alpha' }
+
+      expect(harness.cohorts('alpha', 'warm-0')).to eq(['equivalent'])
+      expect(harness.cohorts('beta', 'warm-0')).to eq(['inequivalent'])
+      expect(harness.cohorts('gamma', 'warm-0')).to eq(['equivalent'])
+      expect(harness.cohorts('alpha', 'warm-1')).to eq(['inequivalent'])
+      expect(alpha.dig('warm', 'http_timeline', 'nested', 'samples')).to eq(1)
+    end
+
+    it 'drops a relationship field mismatch from the combined equivalent count' do
+      harness = CohortHarness.new
+      page = compact_page(nested_page)
+      page['relationships'] = [{ 'id' => 'a1', 'following' => false }]
+      harness.add('alpha', 'warm-0', [nested_page], page)
+      harness.add_relationship('alpha', 'warm-0')
+      harness.remember_relationship(Struct.new(:name).new('alpha'), 'warm-0', [{ 'id' => 'a1', 'following' => true }])
+      report = CompactRestBenchmark::Aggregate.report(harness.samples, harness.notes)
+      combined = report.dig('cases', 0, 'timeline_plus_relationship_get', 'paired_nested_plus_relationship_minus_compact', 'wall_ms')
+
+      expect(harness.samples.find { |row| row['layer'] == 'http_relationships' }['cohort']).to eq('inequivalent')
+      expect(combined['n']).to eq(0)
+    end
+  end
+end
+
+class CohortHarness
+  include CompactRestBenchmark::SessionSupport
+
+  def initialize
+    @samples = []
+    @notes = {}
+    @relationship_rows = {}
+  end
+
+  attr_reader :samples, :notes
+
+  def add(name, pair, nested, compact)
+    prepare(name)
+    %w(nested compact).each do |mode|
+      @samples << {
+        'case' => name, 'pair' => pair, 'layer' => 'http_timeline', 'mode' => mode,
+        'ok' => true, 'phase' => 'warm', 'order' => 'ab', 'cohort' => nil,
+        'metrics' => { 'wall_ms' => 1, 'sql_count' => 1, 'raw_bytes' => 1, 'allocations' => 1, 'redis_command_count' => 0, 'requests' => 1 },
+      }
+    end
+    assign_comparison(Struct.new(:name, :limit).new(name, 20), { nested: { 'ok' => true, 'json' => nested }, compact: { 'ok' => true, 'json' => compact } }, 'http_timeline', pair)
+  end
+
+  def add_relationship(name, pair)
+    @samples << {
+      'case' => name, 'pair' => pair, 'layer' => 'http_relationships', 'mode' => 'nested',
+      'ok' => true, 'phase' => 'warm', 'order' => 'ab', 'cohort' => cohort_for(Struct.new(:name).new(name), pair),
+      'relationship_fields_match' => true,
+      'metrics' => { 'wall_ms' => 1, 'sql_count' => 0, 'raw_bytes' => 1, 'allocations' => 1, 'redis_command_count' => 0, 'requests' => 1 },
+    }
+  end
+
+  def cohorts(name, pair)
+    @samples.select { |row| row['case'] == name && row['pair'] == pair && row['layer'] == 'http_timeline' }.map { |row| row['cohort'] }.uniq
+  end
+
+  private
+
+  def prepare(name)
+    @notes[name] ||= {
+      'equivalence' => {
+        'http_timeline' => { 'compared_pairs' => 0, 'equivalent_pairs' => 0, 'inequivalent_pairs' => 0, 'unpaired' => 0, 'mismatch_fields' => {} },
+      },
+      'pagination' => { 'equal' => 0, 'unequal' => 0, 'difference_kinds' => [], 'last_equal' => true },
+    }
+  end
+end
+
+def nested_page
+  {
+    'id' => 's1', 'content' => '<p>c</p>', 'spoiler_text' => '', 'visibility' => 'public',
+    'sensitive' => false, 'language' => 'en', 'favourited' => false, 'reblogged' => false,
+    'muted' => false, 'bookmarked' => false, 'pinned' => false, 'replies_count' => 0,
+    'reblogs_count' => 0, 'favourites_count' => 0,
+    'account' => { 'id' => 'a1', 'username' => 'a', 'acct' => 'a', 'display_name' => 'A' },
+    'reblog' => nil, 'quote' => nil, 'media_attachments' => [], 'filtered' => [],
+  }
+end
+
+def compact_page(row)
+  {
+    'statuses' => [row.merge('account' => row['account']['id'])],
+    'referenced_statuses' => [],
+    'accounts' => [row['account']],
+    'relationships' => [],
+  }
 end

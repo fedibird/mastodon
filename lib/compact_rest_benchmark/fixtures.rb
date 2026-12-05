@@ -148,9 +148,11 @@ module CompactRestBenchmark
 
       manager = FeedManager.instance
       redis = manager.redis
-      prefix = manager.key(type, id)
-      redis.del(prefix)
-      redis.scan_each(match: "#{prefix}*") { |key| redis.del(key) }
+      exact = manager.key(type, id)
+      suffix = "#{exact}:"
+      found = [exact]
+      redis.scan_each(match: "#{exact}:*") { |key| found << key }
+      found.uniq.each { |key| redis.del(key) if key == exact || key.start_with?(suffix) }
     end
   end
 end

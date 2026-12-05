@@ -80,6 +80,25 @@ function reduceState(state, action) {
     .set('timelines', timelinesReducer(state.get('timelines'), action));
 }
 
+const inflight = new Set();
+
+export function trackRequest(promise) {
+  const tracked = Promise.resolve(promise);
+  inflight.add(tracked);
+  return tracked;
+}
+
+export async function drainInflight() {
+  let guard = 0;
+
+  while (inflight.size > 0 && guard < 20) {
+    guard += 1;
+    const pending = Array.from(inflight);
+    await Promise.all(pending.map(item => item.then(() => undefined, () => undefined)));
+    pending.forEach(item => inflight.delete(item));
+  }
+}
+
 export function runDispatch(state, work) {
   const actions = [];
   const timing = { syncReducer: 0, followupReducer: 0, phase: 'sync' };
@@ -122,7 +141,7 @@ export function runDispatch(state, work) {
   };
 }
 
-export async function settleRun(run) {
+export async function settleRun(run, flush) {
   run.timing.phase = 'followup';
   const started = clock();
 
@@ -130,11 +149,18 @@ export async function settleRun(run) {
     await run.pending;
   }
 
-  await new Promise(resolve => setImmediate(resolve));
-  run.followup_import_ms = Math.max(0, clock() - started - run.timing.followupReducer);
+  await drainInflight();
+
+  if (typeof flush === 'function') {
+    await flush();
+    await drainInflight();
+  }
+
   run.followup_reducer_ms = run.timing.followupReducer;
+  run.settle_wait_ms = Math.max(0, clock() - started - run.timing.followupReducer);
   run.followup_actions = run.actions.slice(run.sync_action_count);
-  run.settled_phases_sum_ms = run.phases_sum_ms + run.followup_import_ms + run.followup_reducer_ms;
+  run.settled_phases_sum_ms = run.phases_sum_ms + run.followup_reducer_ms;
+  run.terminal = 'returned_promise_and_tracked_inflight';
   run.mock_network = 'not_real_http';
   return run;
 }

@@ -20,20 +20,17 @@ module CompactRestBenchmark
       guard!
       Preflight.assert!
       load_support
-      prepare_sidekiq
-      result = nil
-      fixtures = nil
-      Chewy.strategy(:bypass) do
-        ActiveRecord::Base.transaction do
-          fixtures = RichFixtures.new.prepare
-          result = execute(fixtures)
-          raise ActiveRecord::Rollback
-        end
+      previous_path = Paperclip::Attachment.default_options[:path]
+      @storage_dir = nil
+      @fixtures = nil
+      begin
+        @storage_dir = Dir.mktmpdir('compact-rest-benchmark')
+        Paperclip::Attachment.default_options[:path] = File.join(@storage_dir, ':class/:id_partition/:style.:extension')
+        prepare_sidekiq
+        run_measured
+      ensure
+        release(previous_path)
       end
-      result
-    ensure
-      cleanup(fixtures)
-      restore_sidekiq
     end
 
     private
@@ -123,6 +120,35 @@ module CompactRestBenchmark
       Dir[Rails.root.join('spec/fabricators/**/*.rb')].sort.each { |path| require path }
     end
 
+    def run_measured
+      result = nil
+      Chewy.strategy(:bypass) do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          @fixtures = RichFixtures.new
+          @fixtures.prepare
+          result = execute(@fixtures)
+          raise ActiveRecord::Rollback
+        end
+      end
+      result
+    end
+
+    def release(previous_path)
+      error = nil
+      begin
+        cleanup(@fixtures, @storage_dir)
+      rescue StandardError => e
+        error = e
+      end
+      begin
+        restore_sidekiq
+      rescue StandardError => e
+        error ||= e
+      end
+      Paperclip::Attachment.default_options[:path] = previous_path
+      raise error if error
+    end
+
     def prepare_sidekiq
       @sidekiq_mode = Sidekiq::Testing.__test_mode
       @sidekiq_jobs = snapshot_jobs
@@ -130,6 +156,8 @@ module CompactRestBenchmark
     end
 
     def restore_sidekiq
+      return if @sidekiq_mode.nil?
+
       restore_jobs
       case @sidekiq_mode
       when :inline then Sidekiq::Testing.inline!
@@ -154,25 +182,34 @@ module CompactRestBenchmark
       @sidekiq_jobs[:klass].each { |name, jobs| Sidekiq::Queues.jobs_by_class[name].replace(jobs) }
     end
 
-    def cleanup(fixtures)
-      return if fixtures.nil?
-
-      fixtures.cleanup_runtime!
-      delete_artifacts(fixtures.artifact_paths)
+    def cleanup(fixtures, storage_dir)
+      error = nil
+      begin
+        fixtures&.cleanup_runtime!
+      rescue StandardError => e
+        error = e
+      end
+      begin
+        remove_storage(fixtures, storage_dir)
+      rescue StandardError => e
+        error ||= e
+      end
+      raise error if error
     end
 
-    def delete_artifacts(paths)
-      root = "#{Rails.root.join('spec/test_files')}/"
-      Array(paths).each do |path|
-        next if path.blank?
+    def remove_storage(fixtures, storage_dir)
+      root = storage_dir.present? ? "#{File.expand_path(storage_dir)}/" : nil
+      Array(fixtures&.artifact_paths).each { |path| delete_owned_file(path, root) }
+      FileUtils.remove_entry(storage_dir) if storage_dir.present? && File.directory?(storage_dir)
+    end
 
-        full = Pathname(path)
-        next unless full.file? && full.realpath.to_s.start_with?(root)
+    def delete_owned_file(path, root)
+      return if path.blank? || root.nil?
 
-        File.delete(full)
-      end
-    rescue SystemCallError
-      nil
+      full = Pathname(path)
+      return unless full.file? && full.realpath.to_s.start_with?(root)
+
+      File.delete(full)
     end
   end
 end
