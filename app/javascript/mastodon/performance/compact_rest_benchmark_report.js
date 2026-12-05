@@ -507,8 +507,10 @@ async function runPhase(samples, fixture, phase, count, calls, counters, prefill
 
       for (let viaIndex = 0; viaIndex < 2; viaIndex += 1) {
         const via = viaIndex === 0 ? 'simulated_import' : 'expandTimeline';
+        const warmKey = `${via}:${mode}`;
+        const prefillFailed = phase === 'warm_state' && !Object.prototype.hasOwnProperty.call(prefilled, warmKey);
         const sample = await measureSample({
-          state: phase === 'warm_state' ? prefilled[`${via}:${mode}`] : createImportState(),
+          state: phase === 'warm_state' && !prefillFailed ? prefilled[warmKey] : createImportState(),
           mode,
           fixture,
           via,
@@ -518,6 +520,7 @@ async function runPhase(samples, fixture, phase, count, calls, counters, prefill
         sample.phase = phase === 'warmup' ? 'warmup' : phase;
         sample.order = order[0] === 'nested' ? 'ab' : 'ba';
         sample.pair = `${sample.phase}-${index}`;
+        sample.prefill_failed = prefillFailed;
         samples.push(sample);
       }
     }
@@ -542,10 +545,11 @@ async function prefillStates(fixture, calls, counters) {
         counters,
         calls,
       });
-      if (sample.terminal !== 'returned_promise_and_tracked_inflight') {
+      if (sample.terminal !== 'returned_promise_and_tracked_inflight' || hasFailureAction(sample)) {
         incomplete += 1;
+      } else {
+        prefilled[`${via}:${mode}`] = sample.state;
       }
-      prefilled[`${via}:${mode}`] = sample.state;
     }
   }
 
@@ -555,7 +559,7 @@ async function prefillStates(fixture, calls, counters) {
 const TERMINAL_OK = 'returned_promise_and_tracked_inflight';
 
 export function pairCohort(left, right) {
-  const failed = hasFailureAction(left) || hasFailureAction(right);
+  const failed = hasFailureAction(left) || hasFailureAction(right) || left.prefill_failed || right.prefill_failed;
   const terminalOk = left.terminal === TERMINAL_OK && right.terminal === TERMINAL_OK;
   if (!terminalOk || failed) {
     return 'failed';
@@ -614,6 +618,7 @@ async function runCase(name, fixture, pairs, warmup, calls, counters) {
       api_calls: sample.api_calls,
       actions: sample.actions,
       terminal: sample.terminal,
+      failed: hasFailureAction(sample),
     });
   }
 

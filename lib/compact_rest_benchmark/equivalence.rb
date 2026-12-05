@@ -203,15 +203,38 @@ module CompactRestBenchmark
     end
 
     def quote_field_mismatches(left, right, nested_quote)
-      names = []
-      left_id = explicit_quote_id(left)
-      right_id = explicit_quote_id(right)
-      if nested_quote
-        names << 'quote_id' if left_id != right_id
-      else
-        names << 'quote_id' unless (left_id || embedded_quote_id(left)) == (right_id || embedded_quote_id(right))
-      end
-      names
+      quote_id_pair_mismatches(left, right) + quote_embed_mismatches(left, right, nested_quote)
+    end
+
+    def quote_id_pair_mismatches(left, right)
+      left_kind, left_value = quote_id_kind(left)
+      right_kind, right_value = quote_id_kind(right)
+      return ['quote_id'] if left_kind == :invalid || right_kind == :invalid
+      return ['quote_id'] if left_kind != right_kind
+      return ['quote_id'] if left_kind == :string && left_value != right_value
+
+      []
+    end
+
+    def quote_id_kind(node)
+      return [:absent, nil] unless node.is_a?(Hash) && node.key?('quote_id')
+
+      value = node['quote_id']
+      return [:absent, nil] if value.nil?
+      return [:string, value] if value.is_a?(String) && !value.empty?
+
+      [:invalid, nil]
+    end
+
+    def quote_embed_mismatches(left, right, nested_quote)
+      return [] if nested_quote
+      return [] if official_quote_omission?(left) || official_quote_omission?(right)
+
+      embedded_quote_id(left) == embedded_quote_id(right) ? [] : ['quote']
+    end
+
+    def official_quote_omission?(node)
+      node.is_a?(Hash) && !node.key?('quote') && quote_id_kind(node).first == :string
     end
 
     def quote_id_conflicts(rows)
@@ -310,12 +333,28 @@ module CompactRestBenchmark
 
     def reference_mismatches
       known = (compact_primary_ids + compact_referenced_id_set).uniq
+      optional = optional_second_hop_quotes
       compact_rows.flat_map do |row|
         %w(reblog quote).filter_map do |key|
           target = compact_reference_id(row, key)
-          'unresolved_reference' unless target.nil? || known.include?(target)
+          next if target.nil? || known.include?(target)
+          next if key == 'quote' && optional.include?(target)
+
+          'unresolved_reference'
         end
       end
+    end
+
+    def optional_second_hop_quotes
+      quoted = compact_rows.filter_map { |row| compact_reference_id(row, 'quote') }
+      quoted.uniq - collected_quote_ids
+    end
+
+    def collected_quote_ids
+      Array(@compact.is_a?(Hash) ? @compact['statuses'] : nil).flat_map do |row|
+        reblog = compact_rows.find { |item| item.is_a?(Hash) && item['id'] == compact_reference_id(row, 'reblog') }
+        [compact_reference_id(row, 'quote'), explicit_quote_id(row), reblog && compact_reference_id(reblog, 'quote'), reblog && explicit_quote_id(reblog)]
+      end.compact.uniq
     end
 
     def compact_reference_shape_mismatches

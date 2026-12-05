@@ -237,6 +237,7 @@ describe('compact REST web report', () => {
             expect(row.layers[layer][mode][phase].incomplete).toBe(0);
             expect(row.layers[layer][mode][phase].inequivalent).toBe(0);
             expect(row.layers[layer][mode][phase].failed).toBe(0);
+            expect(row.history.every(item => item.failed === false)).toBe(true);
           });
         });
       });
@@ -305,12 +306,17 @@ describe('compact REST web report', () => {
     expect(nested.action_types).toContain('TIMELINE_EXPAND_FAIL');
     expect(compact.action_types).toContain('TIMELINE_EXPAND_FAIL');
     expect(pairCohort(nested, compact)).toBe('failed');
+    expect(pairCohort(
+      { terminal: 'returned_promise_and_tracked_inflight', view_match: { match: true }, action_types: [], prefill_failed: true },
+      { terminal: 'returned_promise_and_tracked_inflight', view_match: { match: true }, action_types: [], prefill_failed: false },
+    )).toBe('failed');
 
     const report = await buildReport({ calls: recorded, pairs: 1, warmup: 0, counters });
     report.cases.forEach(row => {
       const warm = row.layers.expandTimeline.nested.warm_state;
       expect(warm.failed).toBe(1);
       expect(warm.n).toBe(0);
+      expect(row.prefill_incomplete).toBeGreaterThan(0);
       expect(row.paired.expandTimeline.warm_state.sync_import_ms.n).toBe(0);
     });
   }, 60000);

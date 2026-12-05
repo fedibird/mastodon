@@ -122,7 +122,7 @@ RSpec.describe CompactRestBenchmark do
       report = CompactRestBenchmark::Equivalence.compare([left], compact)
 
       expect(report['equivalent']).to eq(false)
-      expect(report['content_field_mismatches']).to include('quote_id')
+      expect(report['content_field_mismatches']).to include('quote')
     end
 
     it 'treats repeated nested embeds as the same referenced set' do
@@ -210,25 +210,43 @@ RSpec.describe CompactRestBenchmark do
       expect(report['shared_field_mismatches']).to include('account_subscribing')
     end
 
-    it 'keeps a second-hop quote id out of the referenced set and still checks quote_id' do
-      inner = row_for('b1', 'authorb', 'quote' => nil, 'quote_id' => 'c1')
-      quoter = row_for('a1', 'authora', 'quote' => inner, 'quote_id' => 'b1')
-      compact = compact_from([quoter], [inner])
-      conflict = compact.deep_dup
-      conflict['statuses'][0]['quote_id'] = 'c1'
-      shaped = compact.deep_dup
-      shaped['statuses'][0]['reblog'] = { 'id' => 'z1' }
+    it 'compares quote_id on its own and accepts a real compact second hop' do
       target = row_for('c1', 'authorc')
-      primary = inner.merge('quote' => target, 'quote_id' => 'c1')
-      both = compact_from([quoter, primary], [target])
-      wrong_primary = both.deep_dup
-      wrong_primary['statuses'][1]['quote_id'] = 'z9'
+      quoted = row_for('b1', 'authorb', 'quote' => target, 'quote_id' => 'c1')
+      projected = quoted.merge('quote' => nil)
+      quoter = row_for('a1', 'authora', 'quote' => projected, 'quote_id' => 'b1')
+      compact = compact_from([quoter], [quoted])
+      compact['accounts'].reject! { |row| row['id'] == 'authorc' }
+      compact['relationships'].reject! { |row| row['id'] == 'authorc' }
+      dropped = compact.deep_dup
+      dropped['statuses'][0].delete('quote_id')
+      typed = compact.deep_dup
+      typed['statuses'][0]['quote_id'] = false
+      other = compact.deep_dup
+      other['statuses'][0]['quote_id'] = 'z9'
+      quote_only = compact.deep_dup
+      quote_only['statuses'][0]['quote'] = nil
+      bad_inner = compact.deep_dup
+      bad_inner['referenced_statuses'][0]['quote_id'] = 'z9'
+      also = row_for('d1', 'authord', 'quote' => target, 'quote_id' => 'c1')
+      missing_required = compact_from([quoter, also], [quoted])
+      present = compact_from([quoter, also], [quoted, target])
+      official = compact.deep_dup
+      official['statuses'][0].delete('quote')
 
+      expect(compact['referenced_statuses'][0]['quote']).to eq('c1')
       expect(CompactRestBenchmark::Equivalence.compare([quoter], compact)['equivalent']).to eq(true)
-      expect(CompactRestBenchmark::Equivalence.compare([quoter], conflict)['equivalent']).to eq(false)
-      expect(CompactRestBenchmark::Equivalence.compare([quoter], shaped)['content_field_mismatches']).to include('compact_reference_shape')
-      expect(CompactRestBenchmark::Equivalence.compare([quoter, primary], both)['equivalent']).to eq(true)
-      expect(CompactRestBenchmark::Equivalence.compare([quoter, primary], wrong_primary)['equivalent']).to eq(false)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], official)['equivalent']).to eq(true)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], dropped)['content_field_mismatches']).to include('quote_id')
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], typed)['content_field_mismatches']).to include('quote_id')
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], other)['equivalent']).to eq(false)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], quote_only)['content_field_mismatches']).to include('quote')
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], bad_inner)['equivalent']).to eq(false)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter, also], missing_required)['equivalent']).to eq(false)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter, also], present)['equivalent']).to eq(true)
+      boost = row_for('r1', 'booster', 'reblog' => quoted)
+      expect(CompactRestBenchmark::Equivalence.compare([boost], compact_from([boost], [quoted]))['equivalent']).to eq(false)
+      expect(CompactRestBenchmark::Equivalence.compare([boost], compact_from([boost], [quoted, target]))['equivalent']).to eq(true)
     end
 
     it 'rejects an empty compact relationship list when the endpoint has the accounts' do
