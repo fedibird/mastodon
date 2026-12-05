@@ -75,6 +75,7 @@ jest.mock('mastodon/actions/external_boosts', () => ({
 
 jest.mock('mastodon/actions/external_feeds', () => ({
   bindExternalFeedVisibility: () => ({ type: 'TEST_FEED' }),
+  noteExternalFeedOutage: () => {},
   noteExternalStatusStream: () => {},
   receiveExternalFeedChanged: () => ({ type: 'TEST_FEED' }),
   reconcileExternalFeedView: () => ({ type: 'TEST_FEED' }),
