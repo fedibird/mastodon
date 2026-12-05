@@ -87,6 +87,9 @@ const bumpHistoryTouch = (state, id, pendingDelta, fields) => {
   return state.setIn([HISTORY_TOUCH, key], ImmutableMap({ revision, pending, fields: owned }));
 };
 
+const FOLLOW_RELATIONSHIP_FIELDS = ['following', 'requested', 'delivery_following', 'showing_reblogs', 'notifying', 'notifying_reblogs', 'languages'];
+const BLOCK_SIDE_EFFECT_FIELDS = ['following', 'requested', 'subscribing'];
+
 const bumpHistoryTouchList = (state, ids, pendingDelta, fields) => {
   const list = ids && ids.toArray ? ids.toArray() : ids;
 
@@ -97,18 +100,57 @@ const bumpHistoryTouchList = (state, ids, pendingDelta, fields) => {
   return state;
 };
 
+const noteHistoryAdoption = (state, relationships) => {
+  (relationships || []).forEach(relationship => {
+    if (!relationship || relationship.id === undefined || relationship.id === null) {
+      return;
+    }
+
+    const key = String(relationship.id);
+    const current = state.getIn([HISTORY_TOUCH, key], ImmutableMap());
+
+    state = state.setIn([HISTORY_TOUCH, key], current.set('adopted', (current.get('adopted') || 0) + 1));
+  });
+
+  return state;
+};
+
+const keepPendingRelationshipFields = (previous, next, relationships) => {
+  (relationships || []).forEach(relationship => {
+    if (!relationship || relationship.id === undefined || relationship.id === null) {
+      return;
+    }
+
+    const key = String(relationship.id);
+    const pending = previous.getIn([HISTORY_TOUCH, key, 'pending']);
+    const before = previous.get(key);
+
+    if (!pending || !pending.forEach || !before || !before.get) {
+      return;
+    }
+
+    pending.forEach((count, field) => {
+      if (count > 0 && before.has(field)) {
+        next = next.setIn([key, field], before.get(field));
+      }
+    });
+  });
+
+  return next;
+};
+
 const initialState = ImmutableMap({ updateCount: 0 });
 
 export default function relationships(state = initialState, action) {
   switch(action.type) {
   case ACCOUNT_FOLLOW_REQUEST:
-    return bumpHistoryTouch(state.getIn([action.id, 'following']) ? state : state.setIn([action.id, action.locked ? 'requested' : 'following'], true), action.id, 1, ['following', 'requested']);
+    return bumpHistoryTouch(state.getIn([action.id, 'following']) ? state : state.setIn([action.id, action.locked ? 'requested' : 'following'], true), action.id, 1, FOLLOW_RELATIONSHIP_FIELDS);
   case ACCOUNT_FOLLOW_FAIL:
-    return bumpHistoryTouch(state.setIn([action.id, action.locked ? 'requested' : 'following'], false), action.id, -1, ['following', 'requested']);
+    return bumpHistoryTouch(state.setIn([action.id, action.locked ? 'requested' : 'following'], false), action.id, -1, FOLLOW_RELATIONSHIP_FIELDS);
   case ACCOUNT_UNFOLLOW_REQUEST:
-    return bumpHistoryTouch(state.setIn([action.id, 'following'], false), action.id, 1, ['following']);
+    return bumpHistoryTouch(state.setIn([action.id, 'following'], false), action.id, 1, FOLLOW_RELATIONSHIP_FIELDS);
   case ACCOUNT_UNFOLLOW_FAIL:
-    return bumpHistoryTouch(state.setIn([action.id, 'following'], true), action.id, -1, ['following']);
+    return bumpHistoryTouch(state.setIn([action.id, 'following'], true), action.id, -1, FOLLOW_RELATIONSHIP_FIELDS);
   case ACCOUNT_SUBSCRIBE_REQUEST:
     return bumpHistoryTouch(state.setIn([action.id, 'subscribing'], true), action.id, 1, ['subscribing']);
   case ACCOUNT_SUBSCRIBE_FAIL:
@@ -125,7 +167,12 @@ export default function relationships(state = initialState, action) {
     return bumpHistoryTouch(state, action.id, -1, ['blocking']);
   case ACCOUNT_BLOCK_SUCCESS:
   case ACCOUNT_UNBLOCK_SUCCESS:
-    return bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, -1, ['blocking']);
+    return bumpHistoryTouch(
+      bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, -1, ['blocking']),
+      action.relationship && action.relationship.id,
+      0,
+      BLOCK_SIDE_EFFECT_FIELDS,
+    );
   case ACCOUNT_MUTE_SUCCESS:
   case ACCOUNT_UNMUTE_SUCCESS:
     return bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, 0, ['muting', 'muting_notifications']);
@@ -135,14 +182,13 @@ export default function relationships(state = initialState, action) {
   case ACCOUNT_NOTE_SUBMIT_SUCCESS:
     return normalizeRelationship(state, action.relationship);
   case ACCOUNT_FOLLOW_SUCCESS:
-    return bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, ['following', 'requested']);
   case ACCOUNT_UNFOLLOW_SUCCESS:
-    return bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, ['following']);
+    return bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, FOLLOW_RELATIONSHIP_FIELDS);
   case ACCOUNT_SUBSCRIBE_SUCCESS:
   case ACCOUNT_UNSUBSCRIBE_SUCCESS:
     return bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, ['subscribing']);
   case RELATIONSHIPS_FETCH_SUCCESS:
-    return normalizeRelationships(state, action.relationships);
+    return noteHistoryAdoption(keepPendingRelationshipFields(state, normalizeRelationships(state, action.relationships), action.relationships), action.relationships);
   case DOMAIN_BLOCK_SUCCESS:
     return bumpHistoryTouchList(setDomainBlocking(state, action.accounts, true).update('updateCount', nextRelationshipGeneration), action.accounts, 0, ['domain_blocking']);
   case DOMAIN_UNBLOCK_SUCCESS:

@@ -2272,9 +2272,13 @@ describe('normal home and list history compact pages', () => {
         relationships: [wireRelationship('9', { muting: true, muting_notifications: true })],
       }),
     });
+    remute.dispatch(importFetchedStatuses([
+      status('30', { account: account('9'), content: '<p>quoted</p>', quote_muted: false }),
+    ]));
     const remutePage = deferHistory({
-      statuses: [compactStatus('90', '9', { content: '<p>author</p>' })],
-      accounts: [account('9')],
+      statuses: [compactStatus('85', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' })],
+      referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+      accounts: [account('8'), account('9')],
       relationships: [wireRelationship('9', { muting: true, muting_notifications: false })],
     });
 
@@ -2287,8 +2291,10 @@ describe('normal home and list history compact pages', () => {
     });
     remutePage.release();
     await settle();
+    expect(remute.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '80']);
     expect(remute.read().getIn(['relationships', '9', 'muting'])).toBe(true);
     expect(remute.read().getIn(['relationships', '9', 'muting_notifications'])).toBe(true);
+    expect(remute.read().getIn(['statuses', '30', 'quote_muted'])).toBe(true);
 
     discardExternalFeedSessionForTests();
     const omitted = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
@@ -2313,6 +2319,131 @@ describe('normal home and list history compact pages', () => {
     expect(omittedState.getIn(['statuses', '30', 'quote_muted'])).toBe(false);
     expect(omittedState.getIn(['statuses', '30', 'content'])).toBe('<p>NEW</p>');
     expect(quoteMasked(omittedState, parent)).toBe(false);
+
+    discardExternalFeedSessionForTests();
+    const cachedFalse = harness({
+      key: 'list:4',
+      items: ['100', '80'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('3')],
+      }),
+    });
+
+    cachedFalse.dispatch(importFetchedStatuses([
+      status('30', { account: account('3'), content: '<p>NEW</p>', quote_muted: true, poll }),
+      status('90', { account: account('3'), content: '<p>primary</p>', quote_muted: true }),
+    ]));
+    mockApi(() => ({
+      status: 200,
+      data: {
+        statuses: [
+          compactStatus('85', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+          compactStatus('90', '3', { content: '<p>primary</p>' }),
+        ],
+        referenced_statuses: [compactStatus('30', '3', { content: '<p>NEW</p>', poll })],
+        accounts: [account('8'), account('3')],
+        relationships: [{ id: '3', subscribing: true }],
+      },
+    }));
+    cachedFalse.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    expect(cachedFalse.read().getIn(['statuses', '30', 'quote_muted'])).toBe(true);
+    expect(cachedFalse.read().getIn(['statuses', '90', 'quote_muted'])).toBe(true);
+    expect(quoteMasked(cachedFalse.read(), shownStatus(cachedFalse.read(), '85'))).toBe(true);
+  });
+
+  it('does not let an older home page clear a mute a later list adopted', async () => {
+    let releaseHome;
+    const both = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      timelines: { 'list:4': timelineRecord(['100', '80']) },
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseHome = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('150', '9', { content: '<p>hidden</p>' }),
+                  compactStatus('140', '4', { content: '<p>live</p>' }),
+                ],
+                accounts: [account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: false, following: false })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              statuses: [compactStatus('85', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' })],
+              referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+              accounts: [account('8'), account('9')],
+              relationships: [wireRelationship('9', { muting: true })],
+            },
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    both.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    both.dispatch({ type: ACCOUNT_FOLLOW_REQUEST, id: '9', locked: false });
+    both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    releaseHome();
+    await settle();
+    const state = both.read();
+    const listParent = shownStatus(state, '85');
+
+    expect(state.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '140', '100']);
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '80']);
+    expect(state.getIn(['relationships', '9', 'following'])).toBe(true);
+    expect(state.getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(state.getIn(['statuses', '30', 'quote_muted'])).toBe(true);
+    expect(quoteMasked(state, listParent)).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    const quiet = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      relationships: state.get('relationships'),
+      statuses: { 30: state.getIn(['statuses', '30']) },
+    });
+
+    mockApi((path) => {
+      if (path !== '/api/v1/timelines/home') {
+        return { status: 200, data: [] };
+      }
+
+      return {
+        status: 200,
+        data: {
+          statuses: [compactStatus('150', '9', { content: '<p>visible</p>' }), compactStatus('140', '4', { content: '<p>live</p>' })],
+          accounts: [account('9'), account('4')],
+          relationships: [wireRelationship('9', { muting: false, following: true })],
+        },
+      };
+    });
+    quiet.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await settle();
+    expect(quiet.read().getIn(['relationships', '9', 'muting'])).toBe(false);
+    expect(quiet.read().getIn(['timelines', 'home', 'items']).toArray()).toContain('150');
   });
 
   it('drops a late body when the stream clock moves and does not import it from the page', async () => {

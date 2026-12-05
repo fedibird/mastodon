@@ -618,9 +618,12 @@ const relationshipsKeepingLocalChanges = (current, snapshot, incoming) => {
       const previousValue = before && before.get ? plainRelationshipValue(before.get(key)) : undefined;
 
       const existedAtRequest = before && before.get;
+      const adoptedNow = relationshipTouch(current, normalized.id) && relationshipTouch(current, normalized.id).get('adopted') || 0;
+      const adoptedBefore = relationshipTouch(snapshot, normalized.id) && relationshipTouch(snapshot, normalized.id).get('adopted') || 0;
+      const newerFetch = adoptedNow !== adoptedBefore;
       const writtenByAnotherHistory = !existedAtRequest && protectedFields.size === 0;
 
-      if (protectedFields.has(key) || writtenByAnotherHistory || (existedAtRequest && relationshipValuesDiffer(previousValue, currentValue)) || merged[key] === undefined) {
+      if (protectedFields.has(key) || newerFetch || writtenByAnotherHistory || (existedAtRequest && relationshipValuesDiffer(previousValue, currentValue)) || merged[key] === undefined) {
         merged[key] = currentValue;
       }
     });
@@ -861,23 +864,52 @@ const QUOTE_MASK_FLAGS = ['blocking', 'blocked_by', 'muting', 'domain_blocking']
 // quote nested inside it. components/status reads this field on the quoted row.
 // A complete relationship has all four flags. Anything less must not clear a
 // stored true. Compact statuses omit quote_muted, so this OR is the mute.
-const quoteMuteFromRelationship = (relationships, stored) => {
+const relationshipFlagValue = (row, key) => {
+  if (!row) {
+    return undefined;
+  }
+
+  return row.get ? row.get(key) : row[key];
+};
+
+const relationshipFlagsComplete = (row) => QUOTE_MASK_FLAGS.every(key => typeof relationshipFlagValue(row, key) === 'boolean');
+
+const relationshipConceals = (row) => QUOTE_MASK_FLAGS.some(key => relationshipFlagValue(row, key) === true);
+
+const pageRelationshipFor = (pageRelationships, accountId) => {
+  const match = (pageRelationships || []).find(item => item && String(item.id) === String(accountId));
+
+  return match ? withReduxSubscription(match) : null;
+};
+
+// A stored true is cleared only by this page's complete relationship, a newer
+// adopted or locally confirmed result, or an explicit legacy quote_muted false.
+// A cached row that merely has four false flags is not that authority.
+const quoteMuteFromRelationship = (relationships, stored, authority) => {
   const accountId = referenceId(stored && stored.get && stored.get('account'));
   const relationship = accountId && relationships && relationships.get && relationships.get(accountId);
 
-  if (!relationship || !relationship.get || !relationship.has) {
-    return null;
+  if (relationshipConceals(relationship)) {
+    return true;
   }
 
-  if (!QUOTE_MASK_FLAGS.every(key => relationship.has(key) && typeof relationship.get(key) === 'boolean')) {
-    return null;
+  const pageRow = authority && pageRelationshipFor(authority.pageRelationships, accountId);
+  const currentRow = authority && authority.current && authority.current.get && authority.current.get(accountId);
+  const adoptedNow = relationshipTouch(authority && authority.current, accountId);
+  const adoptedBefore = relationshipTouch(authority && authority.snapshot, accountId);
+  const newerFetch = ((adoptedNow && adoptedNow.get('adopted')) || 0) !== ((adoptedBefore && adoptedBefore.get('adopted')) || 0);
+  const localMask = protectedRelationshipFields(authority && authority.snapshot, authority && authority.current, accountId);
+  const newerLocalMask = QUOTE_MASK_FLAGS.some(key => localMask.has(key));
+
+  if (relationshipFlagsComplete(pageRow) || ((newerFetch || newerLocalMask) && relationshipFlagsComplete(currentRow))) {
+    return false;
   }
 
-  return QUOTE_MASK_FLAGS.some(key => relationship.get(key) === true);
+  return null;
 };
 
-const quoteMuteAnnotation = (stored, relationships) => {
-  const quoteMute = quoteMuteFromRelationship(relationships, stored);
+const quoteMuteAnnotation = (stored, relationships, authority) => {
+  const quoteMute = quoteMuteFromRelationship(relationships, stored, authority);
 
   if (quoteMute === null || !stored || !stored.get || stored.get('quote_muted') === quoteMute) {
     return null;
@@ -922,7 +954,7 @@ const normalizePageFiltered = (filtered) => {
 
 // Page metadata only. A current filterMatches overlay is not copied onto
 // filtered: the selector reads that overlay, including a later clear.
-const storedAnnotation = (state, stored, body, filtersAtRequest, relationships) => {
+const storedAnnotation = (state, stored, body, filtersAtRequest, relationships, authority) => {
   const verdict = filterTargetVerdict(stored, body, state.get('polls'));
   const generation = state.getIn(['filterMatches', 'generation'], 0);
   const rulesCurrent = generation === filtersAtRequest;
@@ -937,7 +969,7 @@ const storedAnnotation = (state, stored, body, filtersAtRequest, relationships) 
     update.unknownIds = normalized.unknownIds;
   }
 
-  const quoteMute = quoteMuteFromRelationship(relationships, stored);
+  const quoteMute = quoteMuteFromRelationship(relationships, stored, authority);
 
   if (quoteMute !== null) {
     update.quote_muted = quoteMute;
@@ -1045,9 +1077,14 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
       const storedCandidate = referencedById.get(id) || primaryById.get(id);
       const storedBody = protectStatusBodies(storedCandidate ? [storedCandidate] : [], movedSince)[0];
       const relationships = resolvedRelationships && resolvedRelationships.map;
+      const quoteAuthority = {
+        pageRelationships: page.relationships,
+        snapshot: relationshipsAtRequest,
+        current: getState().get('relationships'),
+      };
       const annotation = storedBody
-        ? storedAnnotation(state, stored, storedBody, filtersAtRequest, relationships)
-        : quoteMuteAnnotation(stored, relationships);
+        ? storedAnnotation(state, stored, storedBody, filtersAtRequest, relationships, quoteAuthority)
+        : quoteMuteAnnotation(stored, relationships, quoteAuthority);
 
       if (annotation) {
         annotations.push(annotation);
@@ -1064,7 +1101,13 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
       continue;
     }
 
-    dependencies.push(body);
+    const quoteMute = quoteMuteFromRelationship(resolvedRelationships && resolvedRelationships.map, fromJS(body), {
+      pageRelationships: page.relationships,
+      snapshot: relationshipsAtRequest,
+      current: getState().get('relationships'),
+    });
+
+    dependencies.push(quoteMute === null ? body : { ...body, quote_muted: quoteMute });
     importedIds.add(id);
     collectAccount(body, { relationship: true });
     dependencyIdsOf(body).forEach(dep => queue.push(dep));
@@ -1091,7 +1134,17 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
       return status;
     }
 
-    if (quoteMuteFromRelationship(resolvedRelationships && resolvedRelationships.map, stored) !== null) {
+    const quoteMute = quoteMuteFromRelationship(resolvedRelationships && resolvedRelationships.map, stored, {
+      pageRelationships: page.relationships,
+      snapshot: relationshipsAtRequest,
+      current: getState().get('relationships'),
+    });
+
+    if (quoteMute === false) {
+      return { ...status, quote_muted: false };
+    }
+
+    if (quoteMute !== null) {
       return status;
     }
 
