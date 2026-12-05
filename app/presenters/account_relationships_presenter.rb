@@ -27,7 +27,9 @@ class AccountRelationshipsPresenter
     @account_note         = cached[:account_note]
     @languages            = cached[:languages]
 
-    if current_account_id.present? && !account_ids.empty?
+    # Cache hits are already merged. The statement only fills uncached ids, so an
+    # empty uncached set would bind IN (NULL) and throw the result away.
+    if current_account_id.present? && @uncached_account_ids.present?
       result = ActiveRecord::Base.connection.select_all(ActiveRecord::Base.sanitize_sql_array([<<-SQL.squish, account_ids: @uncached_account_ids, current_account_id: @current_account_id])).to_a.first
       with
         followings as (select * from follows where account_id = :current_account_id and target_account_id in (:account_ids)),
