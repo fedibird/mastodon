@@ -187,7 +187,7 @@ export function invalidateExternalFeedView (key) {
 }
 
 const clearExternalFeedTimers = () => {
-  retries.forEach(timer => clearTimeout(timer));
+  retries.forEach(record => clearTimeout(record && record.timer));
   retries.clear();
 
   if (capabilityTimer) {
@@ -399,6 +399,24 @@ const accountedMembership = (chunk, planned) => {
   return chunk.every(id => accounted.has(String(id)));
 };
 
+const rowsForChunk = (rows, chunk) => {
+  const requested = new Set((chunk || []).map(id => String(id)));
+
+  return (rows || []).filter(row => row && requested.has(String(row.id)));
+};
+
+const timelinePage = (data) => {
+  if (Array.isArray(data)) {
+    return data;
+  }
+
+  if (data && Array.isArray(data.statuses)) {
+    return data.statuses;
+  }
+
+  return null;
+};
+
 const retainHistoryScopes = (progress, scopes) => {
   const keep = new Set(scopes);
 
@@ -417,6 +435,7 @@ function runExternalReconcile (key, token) {
 
     clearRetry(key);
 
+    const claimedStamp = externalFeedSession.passStamp(key, token);
     let outcome = halted();
 
     try {
@@ -424,8 +443,9 @@ function runExternalReconcile (key, token) {
     } catch (error) {
       const status = error && error.response && error.response.status;
 
-      if (responsePreservesDisplayed(status)) {
-        outcome = { retry: status === 429, settled: false };
+      // Axios rejects a normal 429. Retry only while this claim's pass is still current.
+      if (status === 429 && claimedStamp && externalFeedSession.passStamp(key, token) === claimedStamp) {
+        outcome = { retry: true, settled: false, stamp: claimedStamp };
       }
     } finally {
       const finished = externalFeedSession.finish(key, token);
@@ -620,7 +640,7 @@ async function reconcileTimeline (dispatch, getState, spec) {
     }
 
     const planned = planMembership({
-      rows: body.results,
+      rows: rowsForChunk(body.results, chunk),
       movedSince: (id) => externalFeedSession.statusMovedSince(id, snapshot.streamClock),
     });
 
@@ -714,7 +734,11 @@ async function refreshBodies (dispatch, getState, client, ids, snapshot, key, pr
       return { stop: true, retry: false };
     }
 
-    const statuses = Array.isArray(response.data) ? response.data : [];
+    if (!Array.isArray(response.data)) {
+      return { stop: true, retry: false };
+    }
+
+    const statuses = response.data;
     const fresh = freshStatuses(statuses, snapshot.streamClock);
     const stable = chunk.filter(id => !externalFeedSession.statusMovedSince(id, snapshot.streamClock));
 
@@ -807,7 +831,12 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
     return { pages, retry: false, stop: !gate || !live };
   }
 
-  const statuses = Array.isArray(response.data) ? response.data : (response.data && response.data.statuses) || [];
+  const statuses = timelinePage(response.data);
+
+  if (!statuses) {
+    return { pages, retry: false, stop: true };
+  }
+
   const currentItems = listOf(getState().getIn(['timelines', range.timeline, 'items']));
   const gated = freshStatuses(statuses, snapshot.streamClock);
   const placed = placeReconcileIds(currentItems, gated.map(status => status.id), { extendExhaustedTail: true });
@@ -911,7 +940,11 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
         break;
       }
 
-      const statuses = Array.isArray(response.data) ? response.data : (response.data && response.data.statuses) || [];
+      const statuses = timelinePage(response.data);
+
+      if (!statuses) {
+        return { stop: true, retry: false };
+      }
       const currentItems = listOf(getState().getIn(['timelines', range.timeline, 'items']));
       const gated = freshStatuses(statuses, snapshot.streamClock);
       const placed = placeReconcileIds(currentItems, gated.map(status => status.id), { seed: task.kind === 'empty' });
@@ -1141,18 +1174,12 @@ async function reconcileMix (dispatch, getState, key, token) {
       }
 
       const planned = planMembership({
-        rows: body.results,
+        rows: rowsForChunk(body.results, chunk),
         movedSince: (id) => externalFeedSession.statusMovedSince(id, snapshot.streamClock),
       });
 
       if (planned.staleIds.length) {
         retry = true;
-      }
-
-      markIds(live.membershipChecked, planned.checkedIds.map(id => mixSourceTag(keyForSource, id)));
-
-      if (!accountedMembership(chunk, planned)) {
-        return halted();
       }
 
       if (planned.removeIds.length) {
@@ -1164,6 +1191,12 @@ async function reconcileMix (dispatch, getState, key, token) {
           definitionFingerprint: snapshot.definitionFingerprint,
           removeIds: planned.removeIds,
         });
+      }
+
+      markIds(live.membershipChecked, planned.checkedIds.map(id => mixSourceTag(keyForSource, id)));
+
+      if (!accountedMembership(chunk, planned)) {
+        return halted();
       }
     }
 

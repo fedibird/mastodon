@@ -776,4 +776,246 @@ describe('external feed reconcile review', () => {
     expect(state.getIn(['mix_timelines', 'col', 'sources', key, 'ids']).toArray()).toEqual(['300', '200', '100', '75', '50']);
     expect(externalFeedSession.snapshot('mix:col', token, {}).settledPasses).toBe(1);
   });
+
+  it('retries a rejected 429 on the same pass and drops it after close', async () => {
+    const ids = idsFrom(80, 60);
+    let homePosts = 0;
+    let historyGets = 0;
+    let bodyGets = 0;
+
+    api.mockImplementation(() => ({
+      post: (_path, body) => {
+        homePosts += 1;
+        const posted = (body && body.ids) || [];
+
+        if (homePosts === 2) {
+          return Promise.reject({ response: { status: 429 } });
+        }
+
+        return Promise.resolve({
+          status: 200,
+          data: { outcome: 'complete', results: posted.map(id => ({ id, outcome: 'member' })) },
+        });
+      },
+      get: (path) => {
+        if (path === '/api/v1/statuses') {
+          bodyGets += 1;
+
+          if (bodyGets === 1) {
+            return Promise.reject({ response: { status: 429 } });
+          }
+
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        historyGets += 1;
+
+        if (historyGets === 1) {
+          return Promise.reject({ response: { status: 429 } });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+    }));
+
+    const state = ImmutableMap({
+      externalFeeds: ImmutableMap({ permitted: true }),
+      settings: ImmutableMap({ home: ImmutableMap({ shows: ImmutableMap() }) }),
+      timelines: ImmutableMap({
+        'list:11': fromJS({ items: ids, pendingItems: [], hasMore: true }),
+      }),
+      statuses: ImmutableMap({ 80: ImmutableMap({ id: '80', visibility: 'external' }) }),
+    });
+    const dispatch = (action) => (typeof action === 'function' ? action(dispatch, () => state) : action);
+    const token = dispatch(openExternalFeedView('list:11', { targets: [{ type: 'list', id: '11' }] }));
+
+    await drain();
+    expect(externalFeedSession.snapshot('list:11', token, {}).settledPasses).toBe(0);
+    jest.advanceTimersByTime(2000);
+    await drain();
+    jest.advanceTimersByTime(2000);
+    await drain();
+    jest.advanceTimersByTime(2000);
+    await drain();
+    expect(homePosts).toBe(3);
+    expect(bodyGets).toBe(2);
+    expect(historyGets).toBe(2);
+    expect(externalFeedSession.snapshot('list:11', token, {}).settledPasses).toBe(1);
+
+    let rejectLate;
+    let latePosts = 0;
+
+    api.mockImplementation(() => ({
+      post: () => {
+        latePosts += 1;
+
+        if (latePosts === 1) {
+          return new Promise((_resolve, reject) => {
+            rejectLate = () => reject({ response: { status: 429 } });
+          });
+        }
+
+        return Promise.resolve({ status: 500, data: {} });
+      },
+      get: () => Promise.resolve({ status: 200, data: [] }),
+    }));
+    dispatch(receiveExternalFeedChanged({
+      version: 1,
+      reason: 'routes_updated',
+      targets: [{ type: 'list', id: '11' }],
+      feed_routes_revision: '8',
+      subscription_id: '1',
+    }));
+    await drain();
+    dispatch(receiveExternalFeedChanged({
+      version: 1,
+      reason: 'routes_updated',
+      targets: [{ type: 'list', id: '11' }],
+      feed_routes_revision: '9',
+      subscription_id: '1',
+    }));
+    rejectLate();
+    await drain();
+    const afterHard = latePosts;
+
+    jest.advanceTimersByTime(2000);
+    await drain();
+    expect(latePosts).toBe(afterHard);
+  });
+
+  it('removes answered mix rows before an incomplete membership batch settles', async () => {
+    const sourceA = listSource('4');
+    const sourceB = listSource('5');
+    const keyA = sourceKey(sourceA);
+    const keyB = sourceKey(sourceB);
+    let pass = 0;
+
+    api.mockImplementation(() => ({
+      post: (_path, body) => {
+        pass += 1;
+        const ids = (body && body.ids) || [];
+        const results = pass === 1
+          ? [
+            { id: '30', outcome: 'not_in_source' },
+            { id: '25', outcome: 'not_visible' },
+            { id: '99', outcome: 'not_found' },
+          ]
+          : ids.map(id => ({ id, outcome: String(id) === '20' ? 'not_found' : 'member' }));
+
+        return Promise.resolve({ status: 200, data: { outcome: 'partial', results } });
+      },
+      get: () => Promise.resolve({ status: 200, data: { statuses: [] } }),
+    }));
+
+    let state = ImmutableMap({
+      externalFeeds: ImmutableMap({ permitted: true }),
+      meta: ImmutableMap({ me: '1' }),
+      settings: ImmutableMap({
+        mixes: ImmutableList([fromJS({
+          id: 'm1',
+          version: 1,
+          title: 'Desk',
+          sources: [sourceA, sourceB],
+        })]),
+      }),
+      statuses: ImmutableMap(),
+      mix_timelines: ImmutableMap({
+        col: ImmutableMap({
+          mixId: 'm1',
+          sessionId: 's',
+          definitionFingerprint: 'fp',
+          sources: ImmutableMap({
+            [keyA]: ImmutableMap({ ids: ImmutableList(['30', '25', '20']), hasMore: true, gap: false, partial: false }),
+            [keyB]: ImmutableMap({ ids: ImmutableList(['30', '25']), hasMore: true, gap: false, partial: false }),
+          }),
+        }),
+      }),
+    });
+    const dispatch = (action) => {
+      if (typeof action === 'function') {
+        return action(dispatch, () => state);
+      }
+
+      if (action && action.type === MIX_EXTERNAL_RECONCILE) {
+        state = state.set('mix_timelines', mixTimelines(state.get('mix_timelines'), action));
+      }
+
+      return action;
+    };
+    const token = dispatch(openExternalFeedView('mix:col', {
+      targets: [{ type: 'list', id: '4' }, { type: 'list', id: '5' }],
+    }));
+
+    await drain();
+    expect(state.getIn(['mix_timelines', 'col', 'sources', keyA, 'ids']).toArray()).toEqual(['20']);
+    expect(state.getIn(['mix_timelines', 'col', 'sources', keyB, 'ids']).toArray()).toEqual(['30', '25']);
+    expect(externalFeedSession.snapshot('mix:col', token, {}).settledPasses).toBe(0);
+
+    dispatch(resumeExternalFeedViews({ cause: 'soft', keys: ['mix:col'] }));
+    await drain();
+    expect(state.getIn(['mix_timelines', 'col', 'sources', keyA, 'ids']).toArray()).toEqual([]);
+    expect(state.getIn(['mix_timelines', 'col', 'sources', keyB, 'ids']).toArray()).toEqual(['30', '25']);
+    expect(externalFeedSession.snapshot('mix:col', token, {}).settledPasses).toBe(1);
+  });
+
+  it('does not finish history on a malformed 200 and clears retry timers on reset', async () => {
+    let malformed = true;
+    const calls = [];
+
+    api.mockImplementation(() => ({
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+      get: (_path, config) => {
+        calls.push(config && config.params && config.params.max_id);
+
+        if (malformed) {
+          return Promise.resolve({ status: 200, data: {} });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+    }));
+
+    const state = ImmutableMap({
+      externalFeeds: ImmutableMap({ permitted: false }),
+      settings: ImmutableMap({ home: ImmutableMap({ shows: ImmutableMap() }) }),
+      timelines: ImmutableMap({
+        'list:12': fromJS({ items: ['40', '30'], pendingItems: [], hasMore: true }),
+      }),
+      statuses: ImmutableMap(),
+    });
+    const dispatch = (action) => (typeof action === 'function' ? action(dispatch, () => state) : action);
+    const token = dispatch(openExternalFeedView('list:12', { targets: [{ type: 'list', id: '12' }] }));
+
+    await drain();
+    expect(externalFeedSession.snapshot('list:12', token, {}).settledPasses).toBe(0);
+
+    malformed = false;
+    dispatch(resumeExternalFeedViews({ cause: 'soft', keys: ['list:12'] }));
+    await drain();
+    expect(calls).toContain('40');
+    expect(externalFeedSession.snapshot('list:12', token, {}).settledPasses).toBe(1);
+
+    const clearTimeoutSpy = jest.spyOn(global, 'clearTimeout');
+
+    api.mockImplementation(() => ({
+      post: () => Promise.reject({ response: { status: 429 } }),
+      get: () => Promise.resolve({ status: 200, data: [] }),
+    }));
+    dispatch(receiveExternalFeedChanged({
+      version: 1,
+      reason: 'routes_updated',
+      targets: [{ type: 'list', id: '12' }],
+      feed_routes_revision: '2',
+      subscription_id: '1',
+    }));
+    await drain();
+    discardExternalFeedSessionForTests();
+    expect(clearTimeoutSpy.mock.calls.some(([value]) => value && value.stamp && value.timer)).toBe(false);
+    clearTimeoutSpy.mockRestore();
+    jest.advanceTimersByTime(2000);
+    await drain();
+  });
 });
