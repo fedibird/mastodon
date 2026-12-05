@@ -119,14 +119,8 @@ const noteHistoryAdoption = (state, relationships) => {
 
     const key = String(relationship.id);
     const current = state.getIn([HISTORY_TOUCH, key], ImmutableMap());
-    const complete = ['blocking', 'blocked_by', 'muting', 'domain_blocking'].every(flag => typeof relationship[flag] === 'boolean');
-    let next = current.set('adopted', (current.get('adopted') || 0) + 1);
 
-    if (complete) {
-      next = next.set('confirmedAdopted', (current.get('confirmedAdopted') || 0) + 1);
-    }
-
-    state = state.setIn([HISTORY_TOUCH, key], next);
+    state = state.setIn([HISTORY_TOUCH, key], current.set('adopted', (current.get('adopted') || 0) + 1));
   });
 
   return state;
@@ -207,9 +201,9 @@ export default function relationships(state = initialState, action) {
   case RELATIONSHIPS_FETCH_SUCCESS:
     return noteHistoryAdoption(keepPendingRelationshipFields(state, normalizeRelationships(state, action.relationships), action.relationships), action.relationships);
   case DOMAIN_BLOCK_SUCCESS:
-    return bumpHistoryTouchList(setDomainBlocking(state, action.accounts, true).update('updateCount', nextRelationshipGeneration), action.accounts, 0, ['domain_blocking'], true);
+    return bumpHistoryTouchList(setDomainBlocking(state, action.accounts, true).update('updateCount', nextRelationshipGeneration), action.accounts, 0, ['domain_blocking']);
   case DOMAIN_UNBLOCK_SUCCESS:
-    return bumpHistoryTouchList(setDomainBlocking(state, action.accounts, false).update('updateCount', nextRelationshipGeneration), action.accounts, 0, ['domain_blocking'], true);
+    return bumpHistoryTouchList(setDomainBlocking(state, action.accounts, false).update('updateCount', nextRelationshipGeneration), action.accounts, 0, ['domain_blocking']);
   default:
     return state;
   }

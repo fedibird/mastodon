@@ -882,9 +882,10 @@ const pageRelationshipFor = (pageRelationships, accountId) => {
   return match ? withReduxSubscription(match) : null;
 };
 
-// A stored true is cleared only by this page's complete relationship, a newer
-// adopted or locally confirmed result, or an explicit legacy quote_muted false.
-// A cached row that merely has four false flags is not that authority.
+// A stored true is cleared only by this page's own complete raw relationship,
+// or by an explicit legacy quote_muted false on the status. A row completed
+// from cache, a partial adoption, and a single-flag success such as a domain
+// unblock are not that authority. A newer true still conceals.
 const quoteMuteFromRelationship = (relationships, stored, authority) => {
   const accountId = referenceId(stored && stored.get && stored.get('account'));
   const relationship = accountId && relationships && relationships.get && relationships.get(accountId);
@@ -896,18 +897,6 @@ const quoteMuteFromRelationship = (relationships, stored, authority) => {
   const pageRow = authority && pageRelationshipFor(authority.pageRelationships, accountId);
 
   if (relationshipFlagsComplete(pageRow) && !relationshipConceals(pageRow)) {
-    return false;
-  }
-
-  const currentRow = authority && authority.current && authority.current.get && authority.current.get(accountId);
-  const touchNow = relationshipTouch(authority && authority.current, accountId);
-  const touchBefore = relationshipTouch(authority && authority.snapshot, accountId);
-  const confirmedFetch = ((touchNow && touchNow.get('confirmedAdopted')) || 0) !== ((touchBefore && touchBefore.get('confirmedAdopted')) || 0);
-  const confirmedNow = touchNow && touchNow.get('confirmed');
-  const confirmedBefore = touchBefore && touchBefore.get('confirmed');
-  const confirmedLocal = QUOTE_MASK_FLAGS.some(key => ((confirmedNow && confirmedNow.get(key)) || 0) !== ((confirmedBefore && confirmedBefore.get(key)) || 0));
-
-  if ((confirmedFetch || confirmedLocal) && relationshipFlagsComplete(currentRow) && !relationshipConceals(currentRow)) {
     return false;
   }
 

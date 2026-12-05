@@ -46,7 +46,7 @@ import { List as ImmutableList, Map as ImmutableMap, fromJS } from 'immutable';
 
 import api from '../../api';
 import { ACCOUNT_BLOCK_FAIL, ACCOUNT_BLOCK_REQUEST, ACCOUNT_BLOCK_SUCCESS, ACCOUNT_FOLLOW_REQUEST, ACCOUNT_FOLLOW_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_SUBSCRIBE_FAIL, ACCOUNT_SUBSCRIBE_REQUEST, ACCOUNT_SUBSCRIBE_SUCCESS, ACCOUNT_UNBLOCK_REQUEST, ACCOUNT_UNFOLLOW_FAIL, ACCOUNT_UNFOLLOW_REQUEST, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNSUBSCRIBE_REQUEST, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
-import { DOMAIN_BLOCK_SUCCESS } from '../domain_blocks';
+import { DOMAIN_BLOCK_SUCCESS, DOMAIN_UNBLOCK_SUCCESS } from '../domain_blocks';
 import { externalFeedSession } from '../../external_feeds/session';
 import { ACCOUNTS_IMPORT, FILTERS_IMPORT, importFetchedAccounts, importFetchedStatuses, POLLS_IMPORT, STATUSES_IMPORT } from '../importer';
 import { FILTERS_FETCH_SUCCESS } from '../filter_definitions';
@@ -2567,6 +2567,129 @@ describe('normal home and list history compact pages', () => {
     expect(run.read().getIn(['relationships', '9', 'note'])).toBe('from page');
     expect(run.read().getIn(['relationships', '9', 'subscribing'])).toBe(true);
     expect(run.read().getIn(['timelines', 'home', 'items']).toArray()).toContain('150');
+  });
+
+  it('keeps a stored quote mute when another history only completes the relationship from cache', async () => {
+    let releaseHome;
+    const cached = relationshipsReducer(undefined, {
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [wireRelationship('3')],
+    });
+    const stored = {
+      30: fromJS(status('30', { account: account('3'), content: '<p>quoted</p>', quote_muted: true, poll })),
+      160: fromJS(status('160', { account: account('3'), content: '<p>primary</p>', quote_muted: true })),
+    };
+    const both = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      relationships: cached,
+      statuses: stored,
+      timelines: { 'list:4': timelineRecord(['100', '80']) },
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseHome = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('160', '3', { content: '<p>primary</p>' }),
+                  compactStatus('150', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('140', '4', { content: '<p>live</p>' }),
+                ],
+                referenced_statuses: [compactStatus('30', '3', { content: '<p>quoted</p>', poll })],
+                accounts: [account('3'), account('8'), account('4')],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              statuses: [
+                compactStatus('90', '3', { content: '<p>author</p>' }),
+                compactStatus('85', '4', { content: '<p>neighbour</p>' }),
+              ],
+              accounts: [account('3'), account('4')],
+              relationships: [{ id: '3', subscribing: true }],
+            },
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    both.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    releaseHome();
+    await settle();
+    const state = both.read();
+    const homeItems = state.getIn(['timelines', 'home', 'items']).toArray();
+
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '85', '80']);
+    expect(homeItems).toEqual(['200', '160', '150', '140', '100']);
+    expect(state.getIn(['statuses', '30', 'quote_muted'])).toBe(true);
+    expect(state.getIn(['statuses', '160', 'quote_muted'])).toBe(true);
+    expect(quoteMasked(state, shownStatus(state, '150'))).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    let releaseDomain;
+    const domain = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      relationships: cached,
+      statuses: stored,
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path !== '/api/v1/timelines/home') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          releaseDomain = () => resolve({
+            status: 200,
+            data: {
+              statuses: [
+                compactStatus('160', '3', { content: '<p>primary</p>' }),
+                compactStatus('150', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                compactStatus('140', '4', { content: '<p>live</p>' }),
+              ],
+              referenced_statuses: [compactStatus('30', '3', { content: '<p>quoted</p>', poll })],
+              accounts: [account('3'), account('8'), account('4')],
+            },
+          });
+        });
+      },
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    domain.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    domain.dispatch({ type: DOMAIN_UNBLOCK_SUCCESS, domain: 'example.com', accounts: ['3'] });
+    releaseDomain();
+    await settle();
+    const unblocked = domain.read();
+
+    expect(unblocked.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '160', '150', '140', '100']);
+    expect(unblocked.getIn(['statuses', '30', 'quote_muted'])).toBe(true);
+    expect(unblocked.getIn(['statuses', '160', 'quote_muted'])).toBe(true);
+    expect(quoteMasked(unblocked, shownStatus(unblocked, '150'))).toBe(true);
   });
 
   it('drops a late body when the stream clock moves and does not import it from the page', async () => {
