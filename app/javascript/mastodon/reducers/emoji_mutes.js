@@ -151,9 +151,7 @@ export default function emojiMutes(state = initialState, action) {
       .set('failure', null)
       .set('rules', ImmutableList())
       .set('appliedRevision', validRevision(state.get('appliedRevision')) ? state.get('appliedRevision') : '0')
-      .set('established', true)
-      .set('syncPhase', 'idle')
-      .set('syncFailure', null));
+      .set('established', true));
   case EMOJI_MUTES_CONFIRM:
     if (snapshotEstablished(state)) {
       return noteSync(state, 'confirming', null);

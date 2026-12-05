@@ -414,6 +414,8 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
   const fetchFromOlderMode = fetchGeneration !== null && fetchGeneration !== undefined &&
     storedGeneration !== null && storedGeneration !== undefined &&
     Number(fetchGeneration) < Number(storedGeneration);
+  const fetchBehindCurrentMode = fetchGeneration !== null && fetchGeneration !== undefined &&
+    Number(projectionGeneration) > 0 && Number(fetchGeneration) < Number(projectionGeneration);
   const hasAppliedRevision = appliedRevision !== null && appliedRevision !== undefined;
   const observedAhead = hasAppliedRevision && observedRevision !== null && observedRevision !== undefined && revisionStale(observedRevision, appliedRevision);
   const waitingWithoutSnapshot = !hasAppliedRevision && observedRevision !== null && observedRevision !== undefined;
@@ -424,7 +426,7 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
   // reactions accepted under a later mode. Text from that payload still lands.
   const serverOff = offProjection === true && String(incoming) === '0';
 
-  if (fetchFromOlderMode) {
+  if (fetchFromOlderMode || fetchBehindCurrentMode) {
     return keepPreviousReactions(previous, status);
   }
 
@@ -486,7 +488,11 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
     const kept = withRevision(keepPreviousReactions(previous, status), globallyStale ? appliedRevision : null);
 
     if (payloadAhead && kept && typeof kept === 'object') {
-      return { ...kept, emoji_reactions_restore_at: String(incoming) };
+      return {
+        ...kept,
+        emoji_reactions_restore_at: String(incoming),
+        emoji_mutes_revision: String(incoming),
+      };
     }
 
     return kept;

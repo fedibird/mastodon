@@ -15,6 +15,18 @@ import {
 // wait until the applied document has caught up.
 
 const REVISION = /^(?:0|[1-9]\d*)$/;
+
+function decimalRevision(value) {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 0 ? String(value) : null;
+  }
+
+  if (typeof value === 'string' && REVISION.test(value)) {
+    return value;
+  }
+
+  return null;
+}
 // Axios has no request timeout by default. A stalled request must release
 // the initial/stream revision gate to a retryable error state.
 const EMOJI_MUTES_GET_TIMEOUT_MS = 20000;
@@ -475,7 +487,7 @@ function presentRule(rule) {
     return false;
   }
 
-  if (rule.revision !== undefined && rule.revision !== null && !REVISION.test(String(rule.revision))) {
+  if (rule.revision !== undefined && rule.revision !== null && decimalRevision(rule.revision) === null) {
     return false;
   }
 
@@ -483,7 +495,7 @@ function presentRule(rule) {
 }
 
 function presentDocument(document) {
-  if (!document || !Array.isArray(document.emoji_mutes) || !REVISION.test(String(document.revision))) {
+  if (!document || !Array.isArray(document.emoji_mutes) || decimalRevision(document.revision) === null) {
     return false;
   }
 
@@ -501,7 +513,7 @@ function presentDocument(document) {
     return false;
   }
 
-  if (document.preference_revision !== undefined && document.preference_revision !== null && document.preference_revision !== '' && !REVISION.test(String(document.preference_revision))) {
+  if (document.preference_revision !== undefined && document.preference_revision !== null && document.preference_revision !== '' && decimalRevision(document.preference_revision) === null) {
     return false;
   }
 
@@ -509,11 +521,11 @@ function presentDocument(document) {
 }
 
 function adopt(document, minRevision, preferenceGeneration) {
-  if (!document || !REVISION.test(String(document.revision))) {
+  const next = document && decimalRevision(document.revision);
+
+  if (!document || next === null) {
     throw new Error('Invalid emoji mute document');
   }
-
-  const next = String(document.revision);
   const preference = documentPreference(document);
 
   // An older list must not turn the feature on or off after a newer list.
@@ -665,9 +677,9 @@ export function noteEmojiMutesChanged(payload) {
     return Promise.resolve(mutes);
   }
 
-  const next = payload && payload.revision !== undefined && payload.revision !== null ? String(payload.revision) : '';
+  const next = decimalRevision(payload && payload.revision);
 
-  if (!REVISION.test(next)) {
+  if (next === null) {
     return Promise.resolve(mutes);
   }
 
@@ -679,7 +691,9 @@ export function noteEmojiMutesChanged(payload) {
     changed = true;
   }
 
-  if (appliedRevision !== null && compareRevision(appliedRevision, observedRevision) >= 0) {
+  const onRulesUnadopted = currentEmojiMuteBoot().availability === 'enabled' && !enabledRulesAdopted;
+
+  if (appliedRevision !== null && compareRevision(appliedRevision, observedRevision) >= 0 && !onRulesUnadopted) {
     if (!settled) {
       changed = true;
     }
@@ -741,7 +755,13 @@ export function preferenceRevisionStale(revision) {
     return false;
   }
 
-  return compareRevision(String(revision), appliedPreferenceRevision) < 0;
+  const next = decimalRevision(revision);
+
+  if (next === null) {
+    return true;
+  }
+
+  return compareRevision(next, appliedPreferenceRevision) < 0;
 }
 
 export function notePreferenceRevision(revision) {
@@ -749,9 +769,9 @@ export function notePreferenceRevision(revision) {
     return;
   }
 
-  const next = String(revision);
+  const next = decimalRevision(revision);
 
-  if (!REVISION.test(next)) {
+  if (next === null) {
     return;
   }
 
@@ -765,7 +785,7 @@ export function emojiMutePreferenceReadable(data) {
     return false;
   }
 
-  if (data.preference_revision !== undefined && data.preference_revision !== null && data.preference_revision !== '' && !REVISION.test(String(data.preference_revision))) {
+  if (data.preference_revision !== undefined && data.preference_revision !== null && data.preference_revision !== '' && decimalRevision(data.preference_revision) === null) {
     return false;
   }
 

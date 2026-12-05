@@ -945,15 +945,27 @@ function changedNoticeNeedsFetch(payload) {
   const observed = observedEmojiMuteRevision();
   const applied = appliedEmojiMuteRevision();
 
+  if (emojiMuteRulesRequestInFlight() && !(observed === null || compareRevision(next, observed) > 0)) {
+    return false;
+  }
+
   if (observed === null || compareRevision(next, observed) > 0) {
     return true;
   }
 
-  // The revision is already observed and still not adopted, and nothing is
-  // fetching it. A repeat notice can recover. A duplicate of an in-flight
-  // GET, or a notice at or below the applied revision, must not.
-  return compareRevision(next, observed) === 0 &&
-    !emojiMuteRulesRequestInFlight() &&
+  if (compareRevision(next, observed) !== 0) {
+    return false;
+  }
+
+  // The OFF snapshot can keep this collection revision while the ON rules
+  // are still unadopted. A same-revision notice must fetch those rules.
+  // An in-flight GET, or an ON document already adopted at this revision,
+  // does not start another one.
+  if (currentEmojiMuteBoot().availability === 'enabled' && !emojiMuteEnabledRulesAdopted()) {
+    return !emojiMuteRulesRequestInFlight();
+  }
+
+  return !emojiMuteRulesRequestInFlight() &&
     (applied === null || compareRevision(applied, observed) < 0);
 }
 
@@ -1198,8 +1210,9 @@ export function syncEmojiMutes(options = {}) {
       const observedNow = observedEmojiMuteRevision();
       const caughtUp = appliedNow !== null && (observedNow === null || compareRevision(appliedNow, observedNow) >= 0);
       const adoptedThisCall = emojiMuteAdoptionSerial() !== adoptionBefore;
+      const onDocumentMissing = currentEmojiMuteBoot().availability === 'enabled' && !emojiMuteEnabledRulesAdopted();
 
-      if (!adoptedThisCall || !emojiMuteDocumentReady() || !caughtUp) {
+      if (!adoptedThisCall || !emojiMuteDocumentReady() || !caughtUp || onDocumentMissing) {
         if (preferenceGeneration !== emojiMutePreferenceGeneration()) {
           // A newer preference read owns the outcome. Do not adopt this
           // snapshot and do not replace the confirmed failure with ready.
@@ -1213,7 +1226,7 @@ export function syncEmojiMutes(options = {}) {
         // A cached list is not a new adoption. An older 200 or a document
         // that never became ready is a sync gap. Established snapshots stay
         // on screen; the first unverified load still fails closed.
-        if (!caughtUp || !emojiMuteDocumentReady()) {
+        if (!caughtUp || !emojiMuteDocumentReady() || onDocumentMissing) {
           releaseSync();
           dispatch({
             type: EMOJI_MUTES_FAIL,
@@ -1221,7 +1234,9 @@ export function syncEmojiMutes(options = {}) {
           });
         }
 
-        if (options.awaitAdoption && options.changed && !explicitRevisionSatisfied(options.changed.revision)) {
+        const explicitTarget = options.changed && options.changed.revision ? options.changed.revision : observedNow;
+
+        if (options.awaitAdoption && !explicitRevisionSatisfied(explicitTarget)) {
           throw syncNotAdoptedError();
         }
 
