@@ -1,0 +1,126 @@
+# compact REST 独立ベンチマーク
+
+測定専用です。compact が速いことは前提にしません。通常リクエスト、API の既定、WebUI の既定クエリ、レート制限、DB schema / index は変えません。この文書の数値例はスキーマ説明であり、測定値ではありません。測定値は明示実行の出力だけを使います。
+
+基準コミットは実行開始時の `HEAD` です。出力 JSON の `baseline_sha`、`ruby`、`rails`、`rails_env` を記録します。Node とブラウザの版は WebUI 手順の実行時に別記します。
+
+## サーバ
+
+テスト環境だけで動きます。合成したローカル投稿をトランザクションに入れ、終了時にロールバックします。Sidekiq は実行しません。ホームとリストへの投入は `FeedManager` の直接挿入です。配信ワーカーのコストは含みません。本番 Redis の flush はしません。テスト用 feed キーだけを削除します。
+
+```sh
+RAILS_ENV=test bundle exec rails runner script/compact_rest_benchmark.rb
+```
+
+`PAIRS` は 1 から 40、初期値 20 です。`WARMUP` は 0 から 5、初期値 2 で、集計から除外します。`CASES` はカンマ区切りです。未指定時は次の代表ケースです。
+
+| ケース | 内容 |
+| --- | --- |
+| `home_empty` | 0 件、limit 20 |
+| `home_one` | 1 件 |
+| `home_quote_pair` | 引用先と引用が同一ページ |
+| `home_20_low_overlap` | 投稿者 20 人、20 件 |
+| `home_20_high_overlap` | 投稿者 2 人、20 件 |
+| `home_40_reblogs` | 5 件の原投稿に対するブースト 40 件。閲覧者のブースト集約はオフ |
+| `home_quotes_in_page` | 同一ページ内の引用 4 組 |
+| `home_rich` | 本文、投票、カスタム絵文字、キーワードフィルタ、添付の混在 |
+| `home_only_media` | 添付あり 5 件と本文のみ 5 件。`only_media` |
+| `home_page_max_id` | 40 件のうち 2 ページ目。`max_id` は出力しない |
+| `list_full_page` | リスト 20 件 |
+
+各ケースは cold を AB と BA の各 1 回、その後 warmup、その後 warm を交互に測ります。429 は失敗として記録し、以降の計測を止めます。206、200 以外、JSON 不正、primary id 列の不一致は成功標本に混ぜません。p95 は件数 20 未満では `small_sample_reference_only` です。閾値は CI に固定しません。
+
+層は分けます。
+
+- `serializer`: feed の読み出しと preload の後。`StatusSerializer` または `CompactStatusesSerializer` と、コントローラと同じ presenter 構築。
+- `http_timeline`: 認証済みの in-process GET。feed 読み出しを含む。
+- `http_relationships`: ネスト形式の応答から、WebUI の `fetchRelationshipsFromStatuses` と同じアカウント ID で `/api/v1/accounts/relationships` を 1 回。ID が無いときはリクエストしない。
+- `timeline_plus_relationship_get`: 上の 2 つの wall を足し、compact の timeline wall を引いたペア差。1 本の通信の waterfall ではありません。
+- `rack_deflater`: タイミング表の外。`Accept-Encoding: gzip` の別リクエスト。
+
+指標:
+
+| キー | 意味 |
+| --- | --- |
+| `wall_ms` | `CLOCK_MONOTONIC`。CPU 時間ではない |
+| `process_cpu_ms` | この Ruby プロセスの `CLOCK_PROCESS_CPUTIME_ID`。Postgres と Redis の CPU は含まない |
+| `allocations` | `GC.stat(:total_allocated_objects)` の差 |
+| `gc_count_delta` | GC 回数の差。`gc_time_ms` は測らない |
+| `sql_count` | `sql.active_record`。`SCHEMA` とトランザクション制御は除く。キャッシュヒットは 1 回だけ数え、`sql_cached_count` にも分ける |
+| `redis_command_count` | `Redis::Client#process` のコマンド数。probe を入れられないときは null であり 0 ではない |
+| `db_runtime_ms` / `view_runtime_ms` | `process_action` が 1 回のときだけ。wall に足さない。複数回なら null |
+| `raw_bytes` | JSON のバイト数 |
+| `gzip_bytes` | その文字列の `Zlib.gzip`。計測区間の後に計算する。HTTP フレーム長ではない |
+| `paired_nested_minus_compact` | 正なら、そのペアではネストの方が大きい |
+
+出力は `tmp/compact_rest_benchmark/result-<pid>.json` と標準出力の要約です。本文、トークン、アカウント ID、生の URL は出しません。
+
+このリポジトリのテスト実行では次を測れません。`http_client_ttfb_ms`、`http_client_wall_ms`、nginx の転送バイト、ブラウザの React commit / GC / peak memory、Postgres と Redis プロセスの CPU、`gc_time_ms`。テストの cache store は memory store であり、本番の Redis cache ではありません。in-process HTTP にネットワーク RTT はありません。
+
+### 運営者の HTTP クライアント測定
+
+本番や nightly へこのスクリプトから自動送信はしません。運営者が明示して行う場合だけ、次を守ります。
+
+- 直列。並行にしない。
+- 1 実行の GET は 8 回以内。429、206、200 以外で止める。
+- トークン、生 URL、応答本文、アカウント ID をログに残さない。
+- TTFB は `curl -s -o /dev/null -w 'ttfb_s=%{time_starttransfer} wall_s=%{time_total} code=%{http_code}\n'` のように転送時間と status だけを見る。
+- compact の有無、limit、ページを揃え、warmup を別にし、AB と BA を交互にする。
+- 通常形式の比較に relationships GET を含める表と、タイムラインだけの表を両方残す。
+
+## WebUI
+
+既定の `expandTimeline` は `compact=true` を付けます。配列応答はフォールバックです。履歴再照合は、挿入された行だけを `importFetchedStatuses` し、`fetchRelationshipsFromStatuses` は呼びません。#882 の前の基準はここです。#882 の後は同じ関数を同じ fixture で再実行します。
+
+```sh
+yarn jest app/javascript/mastodon/performance/__tests__/compact_rest_benchmark-test.js --runInBand
+```
+
+Jest は実 importer、normalizer、reducer を呼びます。数えるものは次です。
+
+- `JSON.parse` の時間。import の時間には足さない。`phases_sum_ms` は import と reducer の和であり、parse を含みません。
+- `normalizeStatus` と `normalizeAccount` の呼び出し回数。
+- `STATUSES_IMPORT` などの action 回数。
+- compact の relationships GET は 0。ネストの cold は未保持 ID への 1 GET。warm は 0。重複投稿者は ID を 1 回だけ送る。
+- 履歴の挿入 0 / 1 / 複数。追加の relationships GET は 0。
+- `filterMatches.baseline` があるときの `/api/v2/filters`。
+- 同じ `updated_at` と本文の再 import で translation が残ること。
+- primary だけが timeline items に入ること。参照先は status state に入る。
+
+`runtime` は `not_a_browser_profile` です。Jest のミリ秒をブラウザ実測と呼ばないでください。React commit、GC、peak memory は Jest では未測定です。
+
+### ブラウザの Performance 手順
+
+開発用の WebUI で行います。debug 画面や一般向け endpoint は追加していません。
+
+1. 開発者ツールの Performance で、ホームを再読み込みする区間を記録する。
+2. Main で Redux の dispatch と React の commit を分けて見る。Network で `/api/v1/timelines/home` の waiting と content download を、JS の時間と足さない。
+3. Memory で timeline を開く前後の heap snapshot を比較する。GC は同じ記録の GC イベントを見る。
+4. 配列フォールバックは通常のホーム読み込みでは出ません。配列と compact の importer 比較は上記 Jest です。ブラウザで配列経路を見るのは、compact でない履歴 GET が残っている間のそのリクエストに限る。
+5. 取れた数値と、記録できなかった指標を分けて書く。
+
+## 形の差
+
+比較器は本文・CW・公開範囲・自分の操作状態・投票・添付・フィルタ・引用 ID・ブースト ID を揃えて見ます。次は形の差として分け、内容の不一致にはしません。
+
+- 通常は配列、compact は `statuses` / `referenced_statuses` / `accounts` / `relationships` です。
+- compact の `account` / `reblog` / `quote` は ID です。
+- タイムライン応答の `RelationshipSerializer` は compact だけがソースアカウントごとに作ります。通常形式の追加関係は、WebUI の `fetchRelationshipsFromStatuses` と同じ ID 抽出で別 GET します。ブーストでは元投稿のアカウントを見に行き、ブーストしたアカウントは含めません。compact の relationships はそのブーストしたアカウントも含みます。重なる ID の関係フィールドは比較します。
+- 小さい JSON では `gzip_bytes` が `raw_bytes` より大きくなることがあります。Rack::Deflater の本体長とも別です。
+
+## ログ集計
+
+このリポジトリに `api_timing.log` を書く処理はありません。本番 Rails は lograge の key=value で、`config.log_tags` の request id が同じ行に付きます。既定で残るのは method、path、controller、action、status、duration、view、db です。allocations、転送バイト、SQL 本数、Redis、取得件数、UA、ユーザー ID は既定ログにありません。観測集計は対照実験ではありません。取得件数と負荷の違いが交絡します。
+
+`LogSummary` は home と list だけを残し、list の ID、`max_id` / `since_id` / `min_id` の値、IP、本文を捨てます。残すクエリは compact、limit、only_media と、カーソルの種類だけです。
+
+運営者が `request_id=` と `allocations=` または `bytes=` を持つ別ファイルを渡したときだけ、同じ request id を結合します。一致しない行は unmatched として件数だけ数え、値は作りません。
+
+```ruby
+require Rails.root.join('lib/compact_rest_benchmark')
+rails_log = File.read('tmp/redacted-rails.log')
+sidecar = File.exist?('tmp/redacted-sidecar.log') ? File.read('tmp/redacted-sidecar.log') : nil
+puts JSON.generate(CompactRestBenchmark::LogSummary.parse(rails_log, sidecar))
+```
+
+サンプル行での parser 検証は `spec/lib/compact_rest_benchmark_spec.rb` です。実ログをリポジトリに置かないでください。
