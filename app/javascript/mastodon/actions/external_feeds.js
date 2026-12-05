@@ -12,6 +12,7 @@ import { reconcileHeldExternalBoosts, resetExternalBoostReconcile } from './exte
 import { plainMix } from '../mix/definition';
 import { sourceKey } from '../mix/source';
 import { normalizePage, previousStatusesForImport, resolveRequest, statusesForSharedImport, visibilityConstraints } from '../mix/adapter';
+import { relationshipGeneration, relationshipsAfterGeneration } from '../mix/relationship_visibility';
 import { classifyStreamStatus } from '../mix/stream_adapters';
 import { externalFeedSession, nextFeedOwner } from '../external_feeds/session';
 
@@ -409,16 +410,220 @@ const rowsForChunk = (rows, chunk) => {
   return (rows || []).filter(row => row && requested.has(String(row.id)));
 };
 
-const timelinePage = (data) => {
+const HISTORY_AUXILIARY_LISTS = ['referenced_statuses', 'accounts', 'relationships'];
+
+const referenceId = (value) => {
+  if (value === null || value === undefined || value === false) {
+    return null;
+  }
+
+  if (typeof value === 'string' || typeof value === 'number') {
+    const id = String(value);
+
+    return id ? id : null;
+  }
+
+  if (typeof value !== 'object' || value.id === undefined || value.id === null || value.id === '') {
+    return null;
+  }
+
+  return String(value.id);
+};
+
+const indexById = (rows) => {
+  const index = new Map();
+
+  (rows || []).forEach(row => {
+    const id = referenceId(row && row.id);
+
+    if (id && !index.has(id)) {
+      index.set(id, row);
+    }
+  });
+
+  return index;
+};
+
+// Boost, quote, and the quote attached to a boost. String ids stay strings.
+const dependencyIdsOf = (status) => {
+  const ids = [];
+  const add = (value) => {
+    const id = referenceId(value);
+
+    if (id) {
+      ids.push(id);
+    }
+  };
+
+  if (!status || typeof status !== 'object') {
+    return ids;
+  }
+
+  add(status.reblog);
+  add(status.quote);
+  add(status.quote_id);
+
+  if (status.reblog && typeof status.reblog === 'object') {
+    add(status.reblog.quote);
+    add(status.reblog.quote_id);
+  }
+
+  return ids;
+};
+
+const storedDependencyIds = (status) => {
+  if (!status || !status.get) {
+    return [];
+  }
+
+  return [status.get('reblog'), status.get('quote_id'), status.get('quote')].map(referenceId).filter(Boolean);
+};
+
+// A legacy array is a page of primary statuses, including a valid empty page.
+// A compact object is a page when `statuses` is an array and every auxiliary
+// list that is present is an array. A missing auxiliary list is empty. A
+// present list of the wrong type is not a page.
+const parseTimelineHistoryPage = (data) => {
   if (Array.isArray(data)) {
-    return data;
+    return {
+      ok: true,
+      compact: false,
+      statuses: data,
+      referencedStatuses: [],
+      accounts: [],
+      relationships: [],
+    };
   }
 
-  if (data && Array.isArray(data.statuses)) {
-    return data.statuses;
+  if (!data || typeof data !== 'object' || !Array.isArray(data.statuses)) {
+    return { ok: false };
   }
 
-  return null;
+  for (let index = 0; index < HISTORY_AUXILIARY_LISTS.length; index += 1) {
+    const key = HISTORY_AUXILIARY_LISTS[index];
+
+    if (Object.prototype.hasOwnProperty.call(data, key) && !Array.isArray(data[key])) {
+      return { ok: false };
+    }
+  }
+
+  return {
+    ok: true,
+    compact: true,
+    statuses: data.statuses,
+    referencedStatuses: Array.isArray(data.referenced_statuses) ? data.referenced_statuses : [],
+    accounts: Array.isArray(data.accounts) ? data.accounts : [],
+    relationships: Array.isArray(data.relationships) ? data.relationships : [],
+  };
+};
+
+// Normal home/list history only. Primary rows decide placement and coverage.
+// Auxiliary compact data is imported only when this page inserts at least one
+// primary, and only for that insert:
+// - the inserted primary bodies, after protectStatusBodies
+// - a referenced body, or another primary on this page, when an inserted body
+//   points at it and the status store does not already hold it (boost, quote,
+//   quote of a boost, including a same-page primary)
+// - accounts for those bodies
+// - relationships for those accounts, after relationshipsAfterGeneration, so a
+//   block, mute, or domain block that landed during the request is kept
+// A referenced row is never inserted here. A held body is not imported again,
+// so a body-batch refresh is not replaced. A missing reference stays missing.
+// No extra request is made. Zero inserts skip account, relationship, filter,
+// and status import.
+const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSince, relationshipsGeneration) => {
+  const inserted = new Set((placed.inserted || []).map(id => String(id)));
+  const fresh = (gated || []).filter(status => status && inserted.has(String(status.id)));
+
+  if (!fresh.length) {
+    return;
+  }
+
+  const state = getState();
+  const referencedById = indexById(page.referencedStatuses);
+  const primaryById = indexById(page.statuses);
+  const importedIds = new Set(fresh.map(status => String(status.id)));
+  const dependencies = [];
+  const neededAccountIds = new Set();
+  const queue = [];
+  const seen = new Set();
+
+  const collectAccount = (status) => {
+    const id = referenceId(status && status.account);
+
+    if (id) {
+      neededAccountIds.add(id);
+    }
+
+    if (status && status.account && typeof status.account === 'object' && status.account.moved) {
+      const moved = referenceId(status.account.moved);
+
+      if (moved) {
+        neededAccountIds.add(moved);
+      }
+    }
+  };
+
+  fresh.forEach(status => {
+    collectAccount(status);
+    dependencyIdsOf(status).forEach(id => queue.push(id));
+  });
+
+  while (queue.length) {
+    const id = queue.shift();
+
+    if (!id || seen.has(id) || importedIds.has(id)) {
+      continue;
+    }
+
+    seen.add(id);
+    const stored = state.getIn(['statuses', id]);
+
+    if (stored && stored.get) {
+      const accountId = referenceId(stored.get('account'));
+
+      if (accountId && !state.getIn(['accounts', accountId])) {
+        neededAccountIds.add(accountId);
+      }
+
+      storedDependencyIds(stored).forEach(dep => queue.push(dep));
+      continue;
+    }
+
+    const candidate = referencedById.get(id) || primaryById.get(id);
+    const body = protectStatusBodies(candidate ? [candidate] : [], movedSince)[0];
+
+    if (!body) {
+      continue;
+    }
+
+    dependencies.push(body);
+    importedIds.add(id);
+    collectAccount(body);
+    dependencyIdsOf(body).forEach(dep => queue.push(dep));
+  }
+
+  const accounts = (page.accounts || []).filter(account => account && neededAccountIds.has(String(account.id)));
+
+  if (accounts.length) {
+    dispatch(importFetchedAccounts(accounts));
+  }
+
+  // Accounts first, then the bodies the importer turns into statuses, polls,
+  // and filter definitions, then relationships. This is the normal timeline
+  // compact order. Mix filterResults are not used, so hide/warn stays on the
+  // status. Relationships are limited to the accounts imported above.
+  dispatch(importFetchedStatuses(dependencies.concat(fresh)));
+
+  const relationships = relationshipsAfterGeneration(
+    getState().get('relationships'),
+    (page.relationships || []).filter(item => item && neededAccountIds.has(String(item.id))),
+    relationshipsGeneration,
+  );
+
+  if (relationships.length) {
+    dispatch(fetchRelationshipsSuccess(relationships));
+  }
 };
 
 const retainHistoryScopes = (progress, scopes) => {
@@ -816,7 +1021,8 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
 
   const path = spec.path || '/api/v1/timelines/home';
   const params = spec.params ? spec.params() : { visibilities: getHomeVisibilities(getState()) };
-  const response = await client.get(path, { params: { ...params, limit: HISTORY_PAGE_SIZE, max_id: cursorId } });
+  const relationshipsGeneration = relationshipGeneration(getState().get('relationships'));
+  const response = await client.get(path, { params: { ...params, limit: HISTORY_PAGE_SIZE, max_id: cursorId, compact: true } });
 
   pages += 1;
 
@@ -835,20 +1041,20 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
     return { pages, retry: false, stop: !gate || !live };
   }
 
-  const statuses = timelinePage(response.data);
+  const page = parseTimelineHistoryPage(response.data);
 
-  if (!statuses) {
+  if (!page.ok) {
     return { pages, retry: false, stop: true };
   }
 
+  const movedSince = (id) => externalFeedSession.statusMovedSince(id, snapshot.streamClock);
   const currentItems = listOf(getState().getIn(['timelines', range.timeline, 'items']));
-  const gated = freshStatuses(statuses, snapshot.streamClock);
+  const gated = protectStatusBodies(page.statuses, movedSince);
   const placed = placeReconcileIds(currentItems, gated.map(status => status.id), { extendExhaustedTail: true });
-  const inserted = new Set(placed.inserted);
-  const fresh = gated.filter(status => inserted.has(String(status.id)));
 
-  if (fresh.length) {
-    dispatch(importFetchedStatuses(fresh));
+  importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsGeneration);
+
+  if (placed.inserted.length) {
     dispatch({
       type: TIMELINE_EXTERNAL_RECONCILE,
       timeline: range.timeline,
@@ -859,7 +1065,7 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
   }
 
   const liveEntry = ensureHistoryEntry(live.history, range.scope);
-  const more = noteExhaustedPage(liveEntry, cursorId, statuses, HISTORY_PAGE_SIZE);
+  const more = noteExhaustedPage(liveEntry, cursorId, page.statuses, HISTORY_PAGE_SIZE);
 
   return { pages, retry: more, stop: false };
 }
@@ -914,12 +1120,13 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
         continue;
       }
 
-      const query = { ...params, limit: HISTORY_PAGE_SIZE };
+      const query = { ...params, limit: HISTORY_PAGE_SIZE, compact: true };
 
       if (task.cursor) {
         query.max_id = task.cursor;
       }
 
+      const relationshipsGeneration = relationshipGeneration(getState().get('relationships'));
       const response = await client.get(path, { params: query });
 
       pages += 1;
@@ -944,19 +1151,19 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
         break;
       }
 
-      const statuses = timelinePage(response.data);
+      const page = parseTimelineHistoryPage(response.data);
 
-      if (!statuses) {
+      if (!page.ok) {
         return { stop: true, retry: false };
       }
+      const movedSince = (id) => externalFeedSession.statusMovedSince(id, snapshot.streamClock);
       const currentItems = listOf(getState().getIn(['timelines', range.timeline, 'items']));
-      const gated = freshStatuses(statuses, snapshot.streamClock);
+      const gated = protectStatusBodies(page.statuses, movedSince);
       const placed = placeReconcileIds(currentItems, gated.map(status => status.id), { seed: task.kind === 'empty' });
-      const inserted = new Set(placed.inserted);
-      const fresh = gated.filter(status => inserted.has(String(status.id)));
 
-      if (fresh.length) {
-        dispatch(importFetchedStatuses(fresh));
+      importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsGeneration);
+
+      if (placed.inserted.length) {
         dispatch({
           type: TIMELINE_EXTERNAL_RECONCILE,
           timeline: range.timeline,
@@ -967,7 +1174,7 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
       }
 
       const liveEntry = ensureHistoryEntry(live.history, range.scope);
-      const committed = commitHistoryPage(liveEntry, task, statuses, HISTORY_PAGE_SIZE);
+      const committed = commitHistoryPage(liveEntry, task, page.statuses, HISTORY_PAGE_SIZE);
       const afterItems = listOf(getState().getIn(['timelines', range.timeline, 'items']));
 
       if (committed.expandSeed && expandSeededScope(liveEntry, afterItems)) {

@@ -1,0 +1,1109 @@
+const flags = {
+  hideDirectFromTimeline: false,
+  hidePersonalFromTimeline: false,
+  enableLimitedTimeline: true,
+};
+
+jest.mock('react-intl', () => ({
+  defineMessages: messages => messages,
+}));
+
+jest.mock('../../initial_state', () => ({
+  get me () {
+    return '1';
+  },
+  get enableLimitedTimeline () {
+    return flags.enableLimitedTimeline;
+  },
+  get hideDirectFromTimeline () {
+    return flags.hideDirectFromTimeline;
+  },
+  get hidePersonalFromTimeline () {
+    return flags.hidePersonalFromTimeline;
+  },
+  get expandSpoilers () {
+    return false;
+  },
+  get autoPlayEmoji () {
+    return false;
+  },
+  get isAdministrator () {
+    return false;
+  },
+  get new_features_policy () {
+    return 'tester';
+  },
+  get maxFrequentlyUsedEmojis () {
+    return 0;
+  },
+}));
+
+jest.mock('../../api', () => jest.fn());
+
+import zlib from 'zlib';
+
+import { List as ImmutableList, Map as ImmutableMap, fromJS } from 'immutable';
+
+import api from '../../api';
+import { ACCOUNT_BLOCK_SUCCESS, ACCOUNT_MUTE_SUCCESS, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
+import { DOMAIN_BLOCK_SUCCESS } from '../domain_blocks';
+import { externalFeedSession } from '../../external_feeds/session';
+import { ACCOUNTS_IMPORT, FILTERS_IMPORT, STATUSES_IMPORT } from '../importer';
+import accountsReducer from '../../reducers/accounts';
+import filtersReducer from '../../reducers/filters';
+import pollsReducer from '../../reducers/polls';
+import relationshipsReducer from '../../reducers/relationships';
+import statusesReducer from '../../reducers/statuses';
+import timelinesReducer from '../../reducers/timelines';
+import {
+  closeExternalFeedView,
+  discardExternalFeedSessionForTests,
+  invalidateExternalFeedView,
+  noteExternalStatusStream,
+  openExternalFeedView,
+} from '../external_feeds';
+
+const HOME_VISIBILITIES = ['public', 'unlisted', 'private', 'limited', 'direct', 'personal', 'external'];
+
+const account = (id) => ({
+  id: String(id),
+  username: `user${id}`,
+  acct: `user${id}`,
+  display_name: `User ${id}`,
+  note: '',
+  followed_message: '',
+  emojis: [],
+  url: `https://example.test/@user${id}`,
+  uri: `https://example.test/users/user${id}`,
+});
+
+const relationship = (id, extra = {}) => ({
+  id: String(id),
+  following: true,
+  blocking: false,
+  muting: false,
+  domain_blocking: false,
+  ...extra,
+});
+
+const status = (id, extra = {}) => ({
+  id: String(id),
+  content: extra.content || `<p>${id}</p>`,
+  spoiler_text: '',
+  visibility: 'public',
+  created_at: '2020-01-01T00:00:00.000Z',
+  emojis: [],
+  media_attachments: [],
+  account: extra.account || account(id),
+  ...extra,
+});
+
+const compactStatus = (id, accountId, extra = {}) => status(id, {
+  account: String(accountId),
+  ...extra,
+});
+
+const hideFilter = {
+  id: 'hide1',
+  title: 'Spam',
+  context: ['home'],
+  filter_action: 'hide',
+  expires_at: null,
+};
+
+const warnFilter = {
+  id: 'warn1',
+  title: 'Careful',
+  context: ['home'],
+  filter_action: 'warn',
+  expires_at: null,
+};
+
+const poll = {
+  id: 'p90',
+  expires_at: null,
+  expired: false,
+  multiple: false,
+  votes_count: 1,
+  voters_count: 1,
+  voted: false,
+  own_votes: [],
+  emojis: [],
+  options: [{ title: 'Yes', votes_count: 1 }, { title: 'No', votes_count: 0 }],
+};
+
+const wave = {
+  shortcode: 'wave',
+  url: 'https://example.test/wave.png',
+  static_url: 'https://example.test/wave.png',
+  visible_in_picker: true,
+};
+
+const richCompactPage = () => {
+  const accounts = ['9', '8', '7', '6', '5', '4', '3', '2', '1', '12', '11', '55', '99'].map(account);
+  const referenced = [
+    compactStatus('70', '7', { content: '<p>boost target</p>' }),
+    compactStatus('50', '5', { content: '<p>quote target</p>' }),
+    compactStatus('30', '3', { content: '<p>boost with quote</p>', quote: '15', quote_id: '15' }),
+    compactStatus('20', '2', { content: '<p>own quote</p>' }),
+    compactStatus('15', '1', { content: '<p>quote of boost</p>' }),
+    compactStatus('99', '99', { content: '<p>orphan reference</p>' }),
+  ];
+  const statuses = [
+    compactStatus('90', '9', {
+      content: '<p>hello :wave:</p>',
+      emojis: [wave],
+      poll,
+      filtered: [{ filter: hideFilter, keyword_matches: ['hello'] }],
+    }),
+    compactStatus('80', '8', {
+      content: '<p>boost</p>',
+      reblog: '70',
+      filtered: [{ filter: warnFilter, keyword_matches: ['boost'] }],
+    }),
+    compactStatus('60', '6', {
+      content: '<p>quote</p>',
+      quote: '50',
+      quote_id: '50',
+      filtered: [{ filter: 'missing-filter', keyword_matches: ['quote'] }],
+    }),
+    compactStatus('55', '55', {
+      content: '<p>missing quote</p>',
+      quote: '54',
+      quote_id: '54',
+    }),
+    compactStatus('40', '4', {
+      content: '<p>boost and quote</p>',
+      reblog: '30',
+      quote: '20',
+      quote_id: '20',
+    }),
+    compactStatus('12', '12', {
+      content: '<p>same page</p>',
+      quote: '11',
+      quote_id: '11',
+    }),
+    compactStatus('11', '11', { content: '<p>primary target</p>' }),
+  ];
+
+  return {
+    statuses,
+    referenced_statuses: referenced,
+    accounts,
+    relationships: accounts.map(item => relationship(item.id, item.id === '99' ? { blocking: true, following: false } : {})),
+  };
+};
+
+const nestStatus = (row, byId, seen = new Set()) => {
+  if (!row || seen.has(row.id)) {
+    return row;
+  }
+
+  seen.add(row.id);
+  const copy = {
+    ...row,
+    account: account(row.account),
+  };
+
+  if (typeof copy.reblog === 'string') {
+    copy.reblog = nestStatus(byId.get(copy.reblog), byId, seen);
+  }
+
+  if (typeof copy.quote === 'string') {
+    copy.quote = nestStatus(byId.get(copy.quote), byId, seen);
+  }
+
+  return copy;
+};
+
+const richArrayPage = () => {
+  const compact = richCompactPage();
+  const byId = new Map(compact.statuses.concat(compact.referenced_statuses).map(row => [row.id, row]));
+
+  return compact.statuses.map(row => nestStatus(row, byId));
+};
+
+const timelineRecord = (items, extra = {}) => ImmutableMap({
+  items: ImmutableList(items),
+  pendingItems: ImmutableList(extra.pendingItems || []),
+  hasMore: extra.hasMore !== false,
+  unread: extra.unread === undefined ? 3 : extra.unread,
+  top: extra.top === true,
+});
+
+const shows = () => ImmutableMap({
+  private: true,
+  limited: true,
+  direct: true,
+  personal: true,
+});
+
+const drain = async () => {
+  for (let step = 0; step < 40; step += 1) {
+    await Promise.resolve();
+  }
+};
+
+const importedStatusIds = (actions) => actions
+  .filter(action => action && action.type === STATUSES_IMPORT)
+  .flatMap(action => (action.statuses || []).map(row => String(row.id)));
+
+describe('normal home and list history compact pages', () => {
+  let now;
+
+  beforeEach(() => {
+    now = 5_000_000;
+    jest.useFakeTimers();
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    discardExternalFeedSessionForTests();
+  });
+
+  afterEach(() => {
+    discardExternalFeedSessionForTests();
+    jest.useRealTimers();
+  });
+
+  const settle = async () => {
+    for (let cycle = 0; cycle < 8; cycle += 1) {
+      await drain();
+      now += 2000;
+      jest.advanceTimersByTime(2000);
+    }
+
+    await drain();
+  };
+
+  const harness = ({ key, items, permitted = true, timelines = {}, statuses = {}, relationships = null, hasMore = true, pendingItems = [], unread = 3, top = false }) => {
+    const timelineId = key;
+    let state = ImmutableMap({
+      externalFeeds: ImmutableMap({ permitted: permitted === true }),
+      settings: ImmutableMap({ home: ImmutableMap({ shows: shows() }) }),
+      timelines: ImmutableMap({
+        [timelineId]: timelineRecord(items, { hasMore, pendingItems, unread, top }),
+        ...timelines,
+      }),
+      statuses: ImmutableMap(statuses),
+      accounts: ImmutableMap(),
+      relationships: relationships || relationshipsReducer(undefined, { type: '@@INIT' }),
+      polls: pollsReducer(undefined, { type: '@@INIT' }),
+      filters: filtersReducer(undefined, { type: '@@INIT' }),
+    });
+    const actions = [];
+    const dispatch = (action) => {
+      if (typeof action === 'function') {
+        return action(dispatch, () => state);
+      }
+
+      if (!action || !action.type) {
+        return action;
+      }
+
+      actions.push(action);
+      state = state
+        .set('accounts', accountsReducer(state.get('accounts'), action))
+        .set('relationships', relationshipsReducer(state.get('relationships'), action))
+        .set('polls', pollsReducer(state.get('polls'), action))
+        .set('filters', filtersReducer(state.get('filters'), action))
+        .set('statuses', statusesReducer(state.get('statuses'), action))
+        .set('timelines', timelinesReducer(state.get('timelines'), action));
+
+      return action;
+    };
+
+    return {
+      dispatch,
+      actions,
+      read: () => state,
+      replace: (recipe) => {
+        state = recipe(state);
+      },
+    };
+  };
+
+  const mockApi = (handler) => {
+    const get = jest.fn((path, config) => Promise.resolve(handler(path, config)));
+    const post = jest.fn((_path, body) => Promise.resolve({
+      status: 200,
+      data: {
+        outcome: 'complete',
+        results: ((body && body.ids) || []).map(id => ({ id, outcome: 'member' })),
+      },
+    }));
+
+    api.mockImplementation(() => ({ get, post }));
+
+    return { get, post };
+  };
+
+  const historyCalls = (get, path) => get.mock.calls.filter(call => call[0] === path);
+
+  const paramsOf = (call) => (call[1] && call[1].params) || {};
+
+  it('requests compact history for a permitted home, a list, an empty seed, an interior, an exhausted tail, and a split', async () => {
+    const home = harness({ key: 'home', items: ['100', '80'], permitted: true });
+    const { get } = mockApi((path) => {
+      if (path === '/api/v1/statuses') {
+        return { status: 200, data: [] };
+      }
+
+      return { status: 200, data: [] };
+    });
+
+    home.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await settle();
+    const homeCalls = historyCalls(get, '/api/v1/timelines/home');
+
+    expect(homeCalls.length).toBeGreaterThan(0);
+    homeCalls.forEach(call => {
+      expect(paramsOf(call)).toEqual(expect.objectContaining({
+        compact: true,
+        limit: 40,
+        max_id: '100',
+        visibilities: HOME_VISIBILITIES,
+      }));
+      expect(paramsOf(call).since_id).toBeUndefined();
+    });
+
+    discardExternalFeedSessionForTests();
+    const denied = harness({ key: 'home', items: ['100', '80'], permitted: false });
+    const deniedApi = mockApi(() => ({ status: 200, data: [] }));
+
+    denied.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await settle();
+    expect(historyCalls(deniedApi.get, '/api/v1/timelines/home')).toEqual([]);
+    expect(deniedApi.post.mock.calls.length).toBeGreaterThan(0);
+
+    discardExternalFeedSessionForTests();
+    const list = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
+    const listApi = mockApi(() => ({ status: 200, data: [] }));
+
+    list.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    const listCalls = historyCalls(listApi.get, '/api/v1/timelines/list/4');
+
+    expect(listCalls.length).toBeGreaterThan(0);
+    listCalls.forEach(call => {
+      expect(paramsOf(call).compact).toBe(true);
+      expect(paramsOf(call).limit).toBe(40);
+      expect(paramsOf(call).visibilities).toBeUndefined();
+      expect(paramsOf(call).since_id).toBeUndefined();
+    });
+    expect(listCalls.some(call => paramsOf(call).max_id === '100')).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    const seed = harness({ key: 'home', items: [], permitted: true, unread: 0 });
+    const seedApi = mockApi((path, config) => {
+      const maxId = config && config.params && config.params.max_id;
+
+      if (path === '/api/v1/timelines/home' && !maxId) {
+        return { status: 200, data: [status('40', { account: account('4') }), status('30', { account: account('3') })] };
+      }
+
+      return { status: 200, data: [] };
+    });
+
+    seed.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await settle();
+    const seedCalls = historyCalls(seedApi.get, '/api/v1/timelines/home');
+    const head = seedCalls.find(call => !paramsOf(call).max_id);
+
+    expect(head).toBeTruthy();
+    expect(paramsOf(head)).toEqual(expect.objectContaining({
+      compact: true,
+      limit: 40,
+      visibilities: HOME_VISIBILITIES,
+    }));
+    expect(seed.read().getIn(['timelines', 'home', 'items']).toArray()).toEqual(['40', '30']);
+
+    discardExternalFeedSessionForTests();
+    const interior = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
+    const interiorApi = mockApi((path, config) => {
+      const maxId = config && config.params && config.params.max_id;
+
+      if (path === '/api/v1/timelines/list/4' && maxId === '100') {
+        return { status: 200, data: [status('90', { account: account('9') })] };
+      }
+
+      return { status: 200, data: [] };
+    });
+
+    interior.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    expect(historyCalls(interiorApi.get, '/api/v1/timelines/list/4').map(call => paramsOf(call).max_id)).toEqual(['100']);
+    expect(paramsOf(historyCalls(interiorApi.get, '/api/v1/timelines/list/4')[0]).compact).toBe(true);
+    expect(interior.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '80']);
+
+    discardExternalFeedSessionForTests();
+    const exhausted = harness({ key: 'list:4', items: ['100', '80'], permitted: false, hasMore: false });
+    const exhaustedApi = mockApi((path, config) => {
+      const maxId = config && config.params && config.params.max_id;
+
+      if (path === '/api/v1/timelines/list/4' && maxId === '80') {
+        return { status: 200, data: [status('70', { account: account('7') })] };
+      }
+
+      return { status: 200, data: [] };
+    });
+
+    exhausted.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    const exhaustedCalls = historyCalls(exhaustedApi.get, '/api/v1/timelines/list/4');
+
+    expect(exhaustedCalls.map(call => paramsOf(call).max_id)).toEqual(['80', '100']);
+    exhaustedCalls.forEach(call => {
+      expect(paramsOf(call).compact).toBe(true);
+      expect(paramsOf(call).limit).toBe(40);
+    });
+    expect(exhausted.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '80', '70']);
+
+    discardExternalFeedSessionForTests();
+    const split = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      timelines: {
+        'home:past': timelineRecord(['80', '40'], { unread: 1 }),
+      },
+    });
+
+    split.replace(state => state.setIn(['timelines', 'home', 'splitTimelineId'], 'home:past'));
+    const splitApi = mockApi((path, config) => {
+      const maxId = config && config.params && config.params.max_id;
+
+      if (maxId === '200') {
+        return { status: 200, data: [status('150', { account: account('15') })] };
+      }
+
+      if (maxId === '80') {
+        return { status: 200, data: [status('60', { account: account('6') })] };
+      }
+
+      return { status: 200, data: [] };
+    });
+
+    split.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await settle();
+    const splitCalls = historyCalls(splitApi.get, '/api/v1/timelines/home');
+
+    expect(splitCalls.map(call => paramsOf(call).max_id)).toEqual(['200', '80']);
+    splitCalls.forEach(call => expect(paramsOf(call).compact).toBe(true));
+    expect(split.read().getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '150', '100']);
+    expect(split.read().getIn(['timelines', 'home:past', 'items']).toArray()).toEqual(['80', '60', '40']);
+  });
+
+  it('resolves compact references with the real importer and keeps array pages on the same timeline result', async () => {
+    const compact = harness({ key: 'list:4', items: [], permitted: false, hasMore: true, unread: 4, pendingItems: ['101'], top: true });
+    const compactApi = mockApi((path, config) => {
+      if (path !== '/api/v1/timelines/list/4') {
+        return { status: 200, data: [] };
+      }
+
+      if (config && config.params && config.params.max_id) {
+        return { status: 200, data: [] };
+      }
+
+      return { status: 200, data: richCompactPage() };
+    });
+
+    compact.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    const compactState = compact.read();
+    const compactItems = compactState.getIn(['timelines', 'list:4', 'items']).toArray();
+
+    expect(compactItems).toEqual(['90', '80', '60', '55', '40', '12', '11']);
+    expect(compactItems).not.toContain('70');
+    expect(compactItems).not.toContain('99');
+    expect(compactState.getIn(['timelines', 'list:4', 'pendingItems']).toArray()).toEqual(['101']);
+    expect(compactState.getIn(['timelines', 'list:4', 'unread'])).toBe(4);
+    expect(compactState.getIn(['timelines', 'list:4', 'top'])).toBe(true);
+    expect(compactState.getIn(['statuses', '90', 'account'])).toBe('9');
+    expect(compactState.getIn(['accounts', '9', 'acct'])).toBe('user9');
+    expect(compactState.getIn(['statuses', '90', 'poll'])).toBe('p90');
+    expect(compactState.getIn(['polls', 'p90', 'options', 0, 'title'])).toBe('Yes');
+    expect(compactState.getIn(['statuses', '90', 'emojis', 0, 'shortcode'])).toBe('wave');
+    expect(compactState.getIn(['statuses', '90', 'filtered', 0, 'filter'])).toBe('hide1');
+    expect(compactState.getIn(['filters', 'hide1', 'filter_action'])).toBe('hide');
+    expect(compactState.getIn(['statuses', '80', 'reblog'])).toBe('70');
+    expect(compactState.getIn(['statuses', '70', 'content'])).toBe('<p>boost target</p>');
+    expect(compactState.getIn(['statuses', '70', 'account'])).toBe('7');
+    expect(compactState.getIn(['accounts', '7', 'username'])).toBe('user7');
+    expect(compactState.getIn(['statuses', '80', 'filtered', 0, 'filter'])).toBe('warn1');
+    expect(compactState.getIn(['filters', 'warn1', 'filter_action'])).toBe('warn');
+    expect(compactState.getIn(['statuses', '60', 'quote_id'])).toBe('50');
+    expect(compactState.getIn(['statuses', '50', 'content'])).toBe('<p>quote target</p>');
+    expect(compactState.getIn(['statuses', '60', 'filtered', 0, 'filter'])).toBe('missing-filter');
+    expect(compactState.getIn(['filters', 'missing-filter'])).toBeUndefined();
+    expect(compactState.getIn(['statuses', '40', 'reblog'])).toBe('30');
+    expect(compactState.getIn(['statuses', '40', 'quote_id'])).toBe('20');
+    expect(compactState.getIn(['statuses', '30', 'quote_id'])).toBe('15');
+    expect(compactState.getIn(['statuses', '30', 'content'])).toBe('<p>boost with quote</p>');
+    expect(compactState.getIn(['statuses', '15', 'content'])).toBe('<p>quote of boost</p>');
+    expect(compactState.getIn(['statuses', '20', 'account'])).toBe('2');
+    expect(compactState.getIn(['statuses', '12', 'quote_id'])).toBe('11');
+    expect(compactState.getIn(['statuses', '11', 'content'])).toBe('<p>primary target</p>');
+    expect(compactState.get('statuses').has('99')).toBe(false);
+    expect(compactState.get('statuses').has('54')).toBe(false);
+    expect(compactState.get('accounts').has('99')).toBe(false);
+    expect(compactState.getIn(['relationships', '9', 'following'])).toBe(true);
+    expect(compactState.get('relationships').has('99')).toBe(false);
+    expect(compactApi.get.mock.calls.some(call => String(call[0]).indexOf('/api/v1/statuses/54') === 0)).toBe(false);
+    expect(importedStatusIds(compact.actions).sort()).toEqual(['11', '12', '15', '20', '30', '40', '50', '55', '60', '70', '80', '90']);
+
+    discardExternalFeedSessionForTests();
+    const arrayRun = harness({ key: 'list:4', items: [], permitted: false, unread: 4, pendingItems: ['101'], top: true });
+    const arrayApi = mockApi((path, config) => {
+      if (path !== '/api/v1/timelines/list/4') {
+        return { status: 200, data: [] };
+      }
+
+      if (config && config.params && config.params.max_id) {
+        return { status: 200, data: [] };
+      }
+
+      return { status: 200, data: richArrayPage() };
+    });
+
+    arrayRun.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    const arrayState = arrayRun.read();
+
+    expect(arrayState.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(compactItems);
+    expect(arrayState.getIn(['statuses', '80', 'reblog'])).toBe('70');
+    expect(arrayState.getIn(['statuses', '40', 'reblog'])).toBe('30');
+    expect(arrayState.getIn(['statuses', '30', 'quote_id'])).toBe('15');
+    expect(arrayState.getIn(['statuses', '12', 'quote_id'])).toBe('11');
+    expect(arrayState.getIn(['accounts', '7', 'acct'])).toBe('user7');
+    expect(arrayState.get('statuses').keySeq().toSet()).toEqual(compactState.get('statuses').keySeq().toSet());
+    expect(historyCalls(arrayApi.get, '/api/v1/timelines/list/4').length).toBe(historyCalls(compactApi.get, '/api/v1/timelines/list/4').length);
+    expect(arrayApi.post.mock.calls.length).toBe(compactApi.post.mock.calls.length);
+  });
+
+  it('does not import a page that inserts nothing, including across a null gap', async () => {
+    const stored = fromJS(status('90', { account: account('9'), content: '<p>NEW</p>' }));
+    const run = harness({
+      key: 'list:4',
+      items: ['100', '90', '80'],
+      permitted: false,
+      statuses: { 90: stored },
+      relationships: relationshipsReducer(undefined, {
+        type: ACCOUNT_BLOCK_SUCCESS,
+        relationship: { id: '9', blocking: true, following: true },
+        statuses: ImmutableMap(),
+      }),
+    });
+    const { get } = mockApi(() => ({
+      status: 200,
+      data: {
+        statuses: [compactStatus('90', '9', { content: '<p>OLD</p>' })],
+        referenced_statuses: [compactStatus('70', '7', { content: '<p>skip</p>' })],
+        accounts: [account('9'), account('7')],
+        relationships: [relationship('9', { blocking: false, following: false })],
+      },
+    }));
+
+    run.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+
+    expect(run.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '80']);
+    expect(run.read().getIn(['statuses', '90', 'content'])).toBe('<p>NEW</p>');
+    expect(run.read().get('statuses').has('70')).toBe(false);
+    expect(run.read().getIn(['relationships', '9', 'blocking'])).toBe(true);
+    expect(run.read().getIn(['relationships', '9', 'following'])).toBe(true);
+    expect(run.actions.some(action => action.type === STATUSES_IMPORT || action.type === ACCOUNTS_IMPORT || action.type === RELATIONSHIPS_FETCH_SUCCESS || action.type === FILTERS_IMPORT)).toBe(false);
+    expect(historyCalls(get, '/api/v1/timelines/list/4').length).toBe(1);
+
+    discardExternalFeedSessionForTests();
+    const gap = harness({
+      key: 'list:4',
+      items: ['100', null, '40'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: ACCOUNT_BLOCK_SUCCESS,
+        relationship: { id: '9', blocking: true },
+        statuses: ImmutableMap(),
+      }),
+    });
+
+    mockApi(() => ({
+      status: 200,
+      data: {
+        statuses: [compactStatus('90', '9')],
+        referenced_statuses: [compactStatus('70', '7')],
+        accounts: [account('9')],
+        relationships: [relationship('9', { blocking: false })],
+      },
+    }));
+    gap.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    expect(gap.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', null, '40']);
+    expect(gap.read().get('statuses').has('90')).toBe(false);
+    expect(gap.read().get('accounts').has('9')).toBe(false);
+    expect(gap.read().getIn(['relationships', '9', 'blocking'])).toBe(true);
+  });
+
+  it('keeps a block, mute, or domain block that lands while the compact page is in flight', async () => {
+    const cases = [
+      {
+        name: 'block',
+        apply: (dispatch) => dispatch({
+          type: ACCOUNT_BLOCK_SUCCESS,
+          relationship: { id: '9', blocking: true, muting: false, domain_blocking: false },
+          statuses: ImmutableMap(),
+        }),
+        pageFlag: { blocking: false },
+        read: (state) => state.getIn(['relationships', '9', 'blocking']),
+      },
+      {
+        name: 'mute',
+        apply: (dispatch) => dispatch({
+          type: ACCOUNT_MUTE_SUCCESS,
+          relationship: { id: '9', blocking: false, muting: true, domain_blocking: false },
+          statuses: ImmutableMap(),
+        }),
+        pageFlag: { muting: false },
+        read: (state) => state.getIn(['relationships', '9', 'muting']),
+      },
+      {
+        name: 'domain',
+        apply: (dispatch) => dispatch({
+          type: DOMAIN_BLOCK_SUCCESS,
+          accounts: ['9'],
+        }),
+        pageFlag: { domain_blocking: false },
+        read: (state) => state.getIn(['relationships', '9', 'domain_blocking']),
+      },
+    ];
+
+    for (let index = 0; index < cases.length; index += 1) {
+      discardExternalFeedSessionForTests();
+      const spec = cases[index];
+      let release;
+      const run = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
+      const get = jest.fn((path) => {
+        if (path !== '/api/v1/timelines/list/4') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          release = () => resolve({
+            status: 200,
+            data: {
+              statuses: [compactStatus('90', '9', { content: '<p>late</p>' })],
+              accounts: [account('9')],
+              relationships: [relationship('9', spec.pageFlag)],
+            },
+          });
+        });
+      });
+
+      api.mockImplementation(() => ({
+        get,
+        post: (_path, body) => Promise.resolve({
+          status: 200,
+          data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+        }),
+      }));
+      run.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+      await drain();
+      expect(release).toEqual(expect.any(Function));
+      spec.apply(run.dispatch);
+      release();
+      await settle();
+      expect(run.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '80']);
+      expect(spec.read(run.read())).toBe(true);
+    }
+  });
+
+  it('drops a late body when the stream clock moves and does not import it from the page', async () => {
+    let release;
+    const run = harness({
+      key: 'list:4',
+      items: ['100', '80'],
+      permitted: false,
+      statuses: {
+        30: fromJS(status('30', { account: account('3'), content: '<p>NEW</p>' })),
+      },
+    });
+    const get = jest.fn((path) => {
+      if (path !== '/api/v1/timelines/list/4') {
+        return Promise.resolve({ status: 200, data: [] });
+      }
+
+      return new Promise(resolve => {
+        release = () => resolve({
+          status: 200,
+          data: {
+            statuses: [
+              compactStatus('90', '9', { content: '<p>OLD primary</p>' }),
+              compactStatus('85', '7', { content: '<p>boost</p>', reblog: '30', quote: '31', quote_id: '31' }),
+            ],
+            referenced_statuses: [
+              compactStatus('30', '3', { content: '<p>OLD</p>' }),
+              compactStatus('31', '1', { content: '<p>OLD quote</p>' }),
+            ],
+            accounts: [account('9'), account('7'), account('3'), account('1')],
+          },
+        });
+      });
+    });
+
+    api.mockImplementation(() => ({
+      get,
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    run.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    noteExternalStatusStream('90');
+    noteExternalStatusStream('30');
+    noteExternalStatusStream('31');
+    release();
+    await settle();
+
+    expect(run.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '80']);
+    expect(run.read().get('statuses').has('90')).toBe(false);
+    expect(run.read().getIn(['statuses', '85', 'reblog'])).toBe('30');
+    expect(run.read().getIn(['statuses', '85', 'quote_id'])).toBe('31');
+    expect(run.read().getIn(['statuses', '30', 'content'])).toBe('<p>NEW</p>');
+    expect(run.read().get('statuses').has('31')).toBe(false);
+  });
+
+  it('does not apply a page after visibility, capability, logout, split replacement, or hard invalidation', async () => {
+    const holdPage = () => {
+      let release;
+      const get = jest.fn((path) => {
+        if (path !== '/api/v1/timelines/home') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          release = () => resolve({
+            status: 200,
+            data: {
+              statuses: [compactStatus('90', '9', { content: '<p>late</p>' })],
+              accounts: [account('9')],
+              relationships: [relationship('9')],
+            },
+          });
+        });
+      });
+
+      api.mockImplementation(() => ({
+        get,
+        post: (_path, body) => Promise.resolve({
+          status: 200,
+          data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+        }),
+      }));
+
+      return { get, take: () => release };
+    };
+
+    const home = harness({ key: 'home', items: ['100', '80'], permitted: true });
+    let held = holdPage();
+
+    home.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+
+    await drain();
+    home.replace(state => state.setIn(['settings', 'home', 'shows', 'private'], false));
+    held.take()();
+    await settle();
+    expect(home.read().getIn(['timelines', 'home', 'items']).toArray()).toEqual(['100', '80']);
+    expect(home.read().get('accounts').has('9')).toBe(false);
+    expect(home.read().get('statuses').has('90')).toBe(false);
+
+    discardExternalFeedSessionForTests();
+    const capability = harness({ key: 'home', items: ['100', '80'], permitted: true });
+    held = holdPage();
+    capability.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    capability.replace(state => state.setIn(['externalFeeds', 'permitted'], false));
+    held.take()();
+    await settle();
+    expect(capability.read().get('statuses').has('90')).toBe(false);
+
+    discardExternalFeedSessionForTests();
+    const closed = harness({ key: 'home', items: ['100', '80'], permitted: true });
+    held = holdPage();
+    const closedToken = closed.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+
+    await drain();
+    closed.dispatch(closeExternalFeedView('home', closedToken));
+    held.take()();
+    await settle();
+    expect(closed.read().get('statuses').has('90')).toBe(false);
+    expect(closed.read().getIn(['timelines', 'home', 'items']).toArray()).toEqual(['100', '80']);
+
+    discardExternalFeedSessionForTests();
+    const invalidated = harness({ key: 'home', items: ['100', '80'], permitted: true });
+    held = holdPage();
+    invalidated.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    invalidated.dispatch(invalidateExternalFeedView('home'));
+    held.take()();
+    await settle();
+    expect(invalidated.read().get('statuses').has('90')).toBe(false);
+
+    discardExternalFeedSessionForTests();
+    const split = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      timelines: {
+        'home:past': timelineRecord(['80', '40']),
+        'home:other': timelineRecord(['20', '10']),
+      },
+    });
+
+    split.replace(state => state.setIn(['timelines', 'home', 'splitTimelineId'], 'home:past'));
+    let splitRelease;
+    const get = jest.fn((path, config) => {
+      const maxId = config && config.params && config.params.max_id;
+
+      if (path === '/api/v1/timelines/home' && maxId === '80') {
+        return new Promise(resolve => {
+          splitRelease = () => resolve({
+            status: 200,
+            data: {
+              statuses: [compactStatus('60', '6')],
+              accounts: [account('6')],
+            },
+          });
+        });
+      }
+
+      return Promise.resolve({ status: 200, data: [] });
+    });
+
+    api.mockImplementation(() => ({
+      get,
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    split.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    expect(splitRelease).toEqual(expect.any(Function));
+    split.replace(state => state.setIn(['timelines', 'home', 'splitTimelineId'], 'home:other'));
+    splitRelease();
+    await settle();
+    expect(split.read().getIn(['timelines', 'home:past', 'items']).toArray()).toEqual(['80', '40']);
+    expect(split.read().getIn(['timelines', 'home:other', 'items']).toArray()).toEqual(['20', '10']);
+    expect(split.read().getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '100']);
+    expect(split.read().get('statuses').has('60')).toBe(false);
+  });
+
+  it('keeps coverage unchanged for 206, 429, 500, an axios reject, and a malformed envelope', async () => {
+    const respond = async (factory) => {
+      discardExternalFeedSessionForTests();
+      const run = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
+      let calls = 0;
+      const get = jest.fn((path) => {
+        if (path !== '/api/v1/timelines/list/4') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        calls += 1;
+        return factory(calls);
+      });
+
+      api.mockImplementation(() => ({
+        get,
+        post: (_path, body) => Promise.resolve({
+          status: 200,
+          data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+        }),
+      }));
+      const token = run.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+
+      await settle();
+
+      return {
+        run,
+        get,
+        token,
+        settledPasses: (externalFeedSession.snapshot('list:4', token, {}) || {}).settledPasses,
+        calls: () => historyCalls(get, '/api/v1/timelines/list/4').length,
+      };
+    };
+
+    const payload = {
+      statuses: [compactStatus('90', '9')],
+      accounts: [account('9')],
+      relationships: [relationship('9', { following: false })],
+    };
+    const partial = await respond((calls) => {
+      if (calls === 1) {
+        return Promise.resolve({ status: 206, data: payload });
+      }
+
+      return Promise.resolve({ status: 200, data: { statuses: [compactStatus('90', '9', { content: '<p>later</p>' })], accounts: [account('9')] } });
+    });
+
+    expect(partial.run.read().getIn(['statuses', '90', 'content'])).toBe('<p>later</p>');
+    expect(partial.run.read().getIn(['relationships', '9', 'following'])).not.toBe(false);
+    expect(partial.calls()).toBe(2);
+    expect(paramsOf(partial.get.mock.calls.filter(call => call[0] === '/api/v1/timelines/list/4')[1]).max_id).toBe('100');
+
+    const limited = await respond((calls) => {
+      if (calls === 1) {
+        return Promise.resolve({ status: 429, data: payload });
+      }
+
+      return Promise.resolve({ status: 200, data: [] });
+    });
+
+    expect(limited.run.read().get('statuses').has('90')).toBe(false);
+    expect(limited.run.read().get('accounts').has('9')).toBe(false);
+    expect(limited.calls()).toBe(2);
+
+    const rejected = await respond((calls) => {
+      if (calls === 1) {
+        return Promise.reject({ response: { status: 429 } });
+      }
+
+      return Promise.resolve({ status: 200, data: [status('90', { account: account('9') })] });
+    });
+
+    expect(rejected.run.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '80']);
+    expect(rejected.calls()).toBe(2);
+
+    const server = await respond(() => Promise.resolve({ status: 500, data: payload }));
+
+    expect(server.run.read().get('statuses').has('90')).toBe(false);
+    expect(server.calls()).toBe(1);
+    expect(server.settledPasses).toBe(0);
+
+    const axios = await respond(() => Promise.reject({ response: { status: 500 } }));
+
+    expect(axios.run.read().get('statuses').has('90')).toBe(false);
+    expect(axios.calls()).toBe(1);
+    expect(axios.settledPasses).toBe(0);
+
+    const malformed = await respond(() => Promise.resolve({
+      status: 200,
+      data: { statuses: [compactStatus('90', '9')], referenced_statuses: { id: '70' } },
+    }));
+
+    expect(malformed.run.read().get('statuses').has('90')).toBe(false);
+    expect(malformed.calls()).toBe(1);
+    expect(malformed.settledPasses).toBe(0);
+
+    const emptyArray = await respond(() => Promise.resolve({ status: 200, data: [] }));
+    const emptyCompact = await respond(() => Promise.resolve({
+      status: 200,
+      data: { statuses: [], accounts: [account('9')], relationships: [relationship('9')] },
+    }));
+
+    expect(emptyArray.run.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '80']);
+    expect(emptyCompact.run.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '80']);
+    expect(emptyCompact.run.read().get('accounts').has('9')).toBe(false);
+    expect(emptyArray.calls()).toBe(1);
+    expect(emptyCompact.calls()).toBe(1);
+    expect(emptyArray.settledPasses).toBe(1);
+    expect(emptyCompact.settledPasses).toBe(1);
+  });
+
+  it('records the same fixture once as an embedded array and once as compact', async () => {
+    const compact = richCompactPage();
+    const embedded = richArrayPage();
+    const repeatedOriginal = compactStatus('500', '3', { content: `<p>${'boosted body '.repeat(80)}</p>` });
+    const repeatedPrimaries = [];
+
+    for (let index = 0; index < 40; index += 1) {
+      const id = String(2000 - index);
+
+      if (index % 2 === 0) {
+        repeatedPrimaries.push(compactStatus(id, '2', { content: '<p>boost</p>', reblog: '500' }));
+      } else {
+        repeatedPrimaries.push(compactStatus(id, '2', { content: `<p>${'hello timeline '.repeat(12)}</p>` }));
+      }
+    }
+
+    const repeatedCompact = {
+      statuses: repeatedPrimaries,
+      referenced_statuses: [repeatedOriginal],
+      accounts: [account('2'), account('3')],
+      relationships: [relationship('2'), relationship('3')],
+    };
+    const repeatedEmbedded = repeatedPrimaries.map(row => {
+      const copy = { ...row, account: account('2') };
+
+      if (copy.reblog === '500') {
+        copy.reblog = { ...repeatedOriginal, account: account('3') };
+      }
+
+      return copy;
+    });
+    const bytes = (value) => {
+      const json = JSON.stringify(value);
+
+      return { json: json.length, gzip: zlib.gzipSync(Buffer.from(json)).length };
+    };
+    const richCompactBytes = bytes(compact);
+    const richEmbeddedBytes = bytes(embedded);
+    const repeatedCompactBytes = bytes(repeatedCompact);
+    const repeatedEmbeddedBytes = bytes(repeatedEmbedded);
+
+    const run = async (data) => {
+      discardExternalFeedSessionForTests();
+      const box = harness({ key: 'list:4', items: [], permitted: false });
+      const { get, post } = mockApi((path, config) => {
+        if (path !== '/api/v1/timelines/list/4') {
+          return { status: 200, data: [] };
+        }
+
+        if (config && config.params && config.params.max_id) {
+          return { status: 200, data: [] };
+        }
+
+        return { status: 200, data };
+      });
+
+      box.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+      await settle();
+
+      return {
+        requests: historyCalls(get, '/api/v1/timelines/list/4').length,
+        membership: post.mock.calls.length,
+        imported: importedStatusIds(box.actions).length,
+        stored: box.read().get('statuses').size,
+        items: box.read().getIn(['timelines', 'list:4', 'items']).size,
+      };
+    };
+
+    const before = await run(embedded);
+    const after = await run(compact);
+    const measurement = {
+      note: 'Local fixtures only. Not a production traffic reduction. The rich page has unique accounts, so the compact envelope can be larger because it adds relationships. The repeated page is 40 primaries, two accounts, and one boosted body embedded 20 times in the array form.',
+      rich: {
+        primaries: compact.statuses.length,
+        referenced: compact.referenced_statuses.length,
+        embeddedAccountCopies: JSON.stringify(embedded).split('"acct":').length - 1,
+        compactAccounts: compact.accounts.length,
+        embedded: richEmbeddedBytes,
+        compact: richCompactBytes,
+        before,
+        after,
+      },
+      repeated: {
+        primaries: 40,
+        boosts: 20,
+        embedded: repeatedEmbeddedBytes,
+        compact: repeatedCompactBytes,
+      },
+    };
+
+    expect(after.requests).toBe(before.requests);
+    expect(after.membership).toBe(before.membership);
+    expect(after.stored).toBe(before.stored);
+    expect(after.items).toBe(before.items);
+    expect(after.imported).toBe(before.stored);
+    expect(before.imported).toBe(after.imported);
+    expect(measurement.repeated.compact.json).toBeLessThan(measurement.repeated.embedded.json);
+    expect(measurement.repeated.compact.gzip).toBeLessThan(measurement.repeated.embedded.gzip);
+  });
+});
