@@ -48,9 +48,9 @@ import api from '../../api';
 import { ACCOUNT_BLOCK_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_SUBSCRIBE_REQUEST, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNSUBSCRIBE_REQUEST, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
 import { DOMAIN_BLOCK_SUCCESS } from '../domain_blocks';
 import { externalFeedSession } from '../../external_feeds/session';
-import { ACCOUNTS_IMPORT, FILTERS_IMPORT, importFetchedStatuses, STATUSES_IMPORT } from '../importer';
+import { ACCOUNTS_IMPORT, FILTERS_IMPORT, importFetchedStatuses, POLLS_IMPORT, STATUSES_IMPORT } from '../importer';
 import { FILTERS_FETCH_SUCCESS } from '../filter_definitions';
-import { FILTER_MATCHES_REQUEST, FILTER_MATCHES_SUCCESS } from '../filter_matches';
+import { FILTER_MATCHES_CLEAR, FILTER_MATCHES_REQUEST, FILTER_MATCHES_SUCCESS } from '../filter_matches';
 import { makeGetStatus } from '../../selectors';
 import accountsReducer from '../../reducers/accounts';
 import filtersReducer from '../../reducers/filters';
@@ -655,6 +655,24 @@ describe('normal home and list history compact pages', () => {
 
   const shownStatus = (state, id) => makeGetStatus()(state, { id, contextType: 'home' });
 
+  // components/status.js mapStateToProps. The quoted row's own quote_muted
+  // or its author's block, mute, blocked_by, or domain block masks the quote.
+  const quoteMasked = (state, status) => {
+    let row = status;
+
+    if (row.get('reblog', null) !== null && typeof row.get('reblog') === 'object') {
+      row = row.get('reblog');
+    }
+
+    if (row.get('quote', null) === null) {
+      return !!row.get('quote_id', null);
+    }
+
+    const id = row.getIn(['quote', 'account', 'id'], null);
+
+    return (id !== null && (state.getIn(['relationships', id, 'muting']) || state.getIn(['relationships', id, 'blocking']) || state.getIn(['relationships', id, 'blocked_by']) || state.getIn(['relationships', id, 'domain_blocking']))) || row.getIn(['quote', 'quote_muted']);
+  };
+
   it('keeps a blocked or muted author out of placement without dropping the neighbour', async () => {
     const cases = [
       {
@@ -1153,44 +1171,48 @@ describe('normal home and list history compact pages', () => {
     tags: [],
   };
 
-  const rememberMatch = (box, matches) => {
+  const publishFilters = (box, filters) => {
     box.dispatch({
       type: FILTERS_FETCH_SUCCESS,
-      filters: [hideDefinition],
+      filters,
       receivedAt: Date.now(),
     });
-    const generation = box.read().getIn(['filterMatches', 'generation'], 0);
+
+    return box.read().getIn(['filterMatches', 'generation'], 0);
+  };
+
+  const finishMatch = (box, generation, requestId, matches) => {
     const ids = Object.keys(matches);
 
-    box.dispatch({
-      type: FILTER_MATCHES_REQUEST,
-      generation,
-      requestId: 1,
-      ids,
-    });
+    box.dispatch({ type: FILTER_MATCHES_REQUEST, generation, requestId, ids });
     box.dispatch({
       type: FILTER_MATCHES_SUCCESS,
       generation,
-      requestId: 1,
+      requestId,
       ids,
       matches,
       unavailable: [],
     });
   };
 
-  it('hides a new boost from the reblog filter list when the hide lives in filterMatches', async () => {
+  it('reads a reblog overlay at display time and does not copy it onto filtered', async () => {
+    const select = makeGetStatus();
+    const view = (state, id) => select(state, { id, contextType: 'home' });
+    const warnResult = { filter: warnFilter, keyword_matches: ['new'] };
     const run = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
 
     run.dispatch(importFetchedStatuses([
       status('30', {
         account: account('3'),
         content: '<p>NEW</p>',
-        filtered: [],
+        filtered: [warnResult],
         poll,
       }),
       status('86', { account: account('4'), content: '<p>neighbour</p>' }),
     ]));
-    rememberMatch(run, { 30: ['9'] });
+    const generation = publishFilters(run, [hideDefinition, warnFilter]);
+
+    finishMatch(run, generation, 1, { 30: ['9'] });
     mockApi(() => ({
       status: 200,
       data: {
@@ -1198,7 +1220,7 @@ describe('normal home and list history compact pages', () => {
           compactStatus('85', '8', {
             content: '<p>boost</p>',
             reblog: '30',
-            filtered: [{ filter: hideDefinition, keyword_matches: ['new'] }],
+            filtered: [warnResult],
           }),
           compactStatus('84', '4', { content: '<p>neighbour</p>' }),
         ],
@@ -1206,7 +1228,7 @@ describe('normal home and list history compact pages', () => {
           compactStatus('30', '3', {
             content: '<p>NEW</p>',
             poll,
-            filtered: [{ filter: hideDefinition, keyword_matches: ['new'] }],
+            filtered: [warnResult],
           }),
         ],
         accounts: [account('8'), account('4'), account('3')],
@@ -1215,51 +1237,119 @@ describe('normal home and list history compact pages', () => {
     run.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
     await settle();
     let state = run.read();
+    const requests = api.mock.calls.length;
 
-    expect(state.getIn(['statuses', '30', 'filtered', 0, 'filter'])).toBe('9');
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '84', '80']);
+    expect(state.getIn(['statuses', '30', 'filtered', 0, 'filter'])).toBe('warn1');
+    expect(state.getIn(['statuses', '30', 'filtered']).some(result => result.get('filter') === '9')).toBe(false);
     expect(state.getIn(['statuses', '30', 'content'])).toBe('<p>NEW</p>');
-    expect(shownStatus(state, '85')).toBeNull();
-    expect(shownStatus(state, '30')).toBeNull();
-    expect(shownStatus(state, '84')).not.toBeNull();
+    expect(view(state, '85')).toBeNull();
+    expect(view(state, '30')).toBeNull();
+    expect(view(state, '84')).not.toBeNull();
     expect(state.getIn(['filterMatches', 'entries', '85'])).toBeUndefined();
 
-    discardExternalFeedSessionForTests();
+    finishMatch(run, generation, 2, { 30: [] });
+    state = run.read();
+    expect(api.mock.calls.length).toBe(requests);
+    expect(view(state, '85')).not.toBeNull();
+    expect(view(state, '85').get('matched_filters')).toEqual(false);
+    expect(state.getIn(['statuses', '30', 'filtered', 0, 'filter'])).toBe('warn1');
+    expect(view(state, '85')).toBe(view(state, '85'));
+
+    finishMatch(run, generation, 3, { 30: ['warn1'] });
+    state = run.read();
+    expect(api.mock.calls.length).toBe(requests);
+    expect(view(state, '85').get('matched_filters')).toEqual(ImmutableList(['Careful']));
+    expect(state.getIn(['statuses', '30', 'filtered']).some(result => result.get('filter') === '9')).toBe(false);
+
+    finishMatch(run, generation, 4, { 30: ['9'] });
+    expect(view(run.read(), '85')).toBeNull();
+    run.dispatch({
+      type: POLLS_IMPORT,
+      polls: [{ ...poll, options: [{ title: 'Changed', votes_count: 1 }, { title: 'No', votes_count: 0 }] }],
+    });
+    state = run.read();
+    expect(api.mock.calls.length).toBe(requests);
+    expect(state.getIn(['filterMatches', 'entries', '30', 'filterIds'])).toBeUndefined();
+    expect(state.getIn(['statuses', '30', 'filtered', 0, 'filter'])).toBe('warn1');
+    expect(view(state, '85')).not.toBeNull();
+    expect(view(state, '85').get('matched_filters')).toEqual(ImmutableList(['Careful']));
+  });
+
+  it('keeps wrapper overlay, status-id rules, and stale reblog overlays apart', () => {
+    const select = makeGetStatus();
+    const view = (state, id) => select(state, { id, contextType: 'home' });
+    const warnResult = { filter: warnFilter, keyword_matches: ['new'] };
     const wrapped = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
 
     wrapped.dispatch(importFetchedStatuses([
-      status('30', { account: account('3'), content: '<p>NEW</p>', filtered: [], poll }),
-      status('85', { account: account('8'), content: '<p>boost</p>', reblog: '30' }),
+      status('30', { account: account('3'), content: '<p>NEW</p>', filtered: [warnResult], poll }),
+      status('85', { account: account('8'), content: '<p>boost</p>', reblog: '30', filtered: [warnResult] }),
     ]));
-    wrapped.dispatch({
+    const generation = publishFilters(wrapped, [hideDefinition, warnFilter]);
+
+    finishMatch(wrapped, generation, 2, { 30: ['9'], 85: [] });
+    let state = wrapped.read();
+
+    expect(view(state, '85')).not.toBeNull();
+    expect(view(state, '85').get('matched_filters')).toEqual(false);
+    expect(view(state, '30')).toBeNull();
+    expect(state.getIn(['statuses', '30', 'filtered', 0, 'filter'])).toBe('warn1');
+
+    finishMatch(wrapped, generation, 3, { 30: [], 85: ['9'] });
+    state = wrapped.read();
+    expect(view(state, '85')).toBeNull();
+    expect(view(state, '30')).not.toBeNull();
+    expect(view(state, '30').get('matched_filters')).toEqual(false);
+
+    const ruled = harness({ key: 'list:4', items: [], permitted: false });
+
+    ruled.dispatch(importFetchedStatuses([
+      status('30', { account: account('3'), content: '<p>NEW</p>', filtered: [warnResult], poll }),
+      status('85', {
+        account: account('8'),
+        content: '<p>boost</p>',
+        reblog: '30',
+        filtered: [{ filter: hideDefinition, status_matches: ['85'] }],
+      }),
+    ]));
+    const ruledGeneration = publishFilters(ruled, [hideDefinition, warnFilter]);
+
+    finishMatch(ruled, ruledGeneration, 1, { 30: [] });
+    state = ruled.read();
+    expect(state.getIn(['filterMatches', 'entries', '85'])).toBeUndefined();
+    expect(view(state, '85')).toBeNull();
+    expect(state.getIn(['statuses', '85', 'filtered', 0, 'filter'])).toBe('9');
+    expect(state.getIn(['statuses', '30', 'filtered', 0, 'filter'])).toBe('warn1');
+
+    const stale = harness({ key: 'list:4', items: [], permitted: false });
+
+    stale.dispatch(importFetchedStatuses([
+      status('30', { account: account('3'), content: '<p>NEW</p>', filtered: [warnResult], poll }),
+      status('85', { account: account('8'), content: '<p>boost</p>', reblog: '30', filtered: [] }),
+    ]));
+    publishFilters(stale, [hideDefinition]);
+    const firstGeneration = stale.read().getIn(['filterMatches', 'generation'], 0);
+
+    finishMatch(stale, firstGeneration, 1, { 30: ['9'] });
+    stale.dispatch({
       type: FILTERS_FETCH_SUCCESS,
-      filters: [hideDefinition],
+      filters: [
+        { ...hideDefinition, keywords: [{ keyword: 'other', whole_word: false }] },
+        warnFilter,
+      ],
       receivedAt: Date.now(),
     });
-    const generation = wrapped.read().getIn(['filterMatches', 'generation'], 0);
+    state = stale.read();
+    expect(state.getIn(['filterMatches', 'generation'])).toBe(firstGeneration + 1);
+    expect(view(state, '85')).not.toBeNull();
+    expect(view(state, '85').get('matched_filters')).toEqual(ImmutableList(['Careful']));
+    expect(state.getIn(['statuses', '30', 'filtered']).some(result => result.get('filter') === '9')).toBe(false);
 
-    wrapped.dispatch({ type: FILTER_MATCHES_REQUEST, generation, requestId: 2, ids: ['30', '85'] });
-    wrapped.dispatch({
-      type: FILTER_MATCHES_SUCCESS,
-      generation,
-      requestId: 2,
-      ids: ['30', '85'],
-      matches: { 30: ['9'], 85: [] },
-      unavailable: [],
-    });
-    mockApi(() => ({
-      status: 200,
-      data: {
-        statuses: [compactStatus('85', '8', { content: '<p>boost</p>', reblog: '30', filtered: [{ filter: hideDefinition }] })],
-        referenced_statuses: [compactStatus('30', '3', { content: '<p>NEW</p>', poll, filtered: [{ filter: hideDefinition }] })],
-        accounts: [account('8'), account('3')],
-      },
-    }));
-    wrapped.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
-    await settle();
-    state = wrapped.read();
-    expect(state.getIn(['filterMatches', 'entries', '85', 'filterIds']).toArray()).toEqual([]);
-    expect(shownStatus(state, '85')).not.toBeNull();
-    expect(shownStatus(state, '30')).toBeNull();
+    stale.dispatch({ type: FILTER_MATCHES_CLEAR, ids: ['30'] });
+    state = stale.read();
+    expect(state.getIn(['filterMatches', 'entries', '30'])).toBeUndefined();
+    expect(view(state, '85').get('matched_filters')).toEqual(ImmutableList(['Careful']));
   });
 
   it('does not clear a hide when only the filter target changes, and does clear a matching target', async () => {
@@ -1326,7 +1416,13 @@ describe('normal home and list history compact pages', () => {
     const blocked = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
 
     blocked.dispatch(importFetchedStatuses([
-      status('30', { account: account('3'), content: '<p>NEW</p>', quote_muted: true, poll }),
+      status('30', {
+        account: account('3'),
+        content: '<p>NEW</p>',
+        quote_muted: true,
+        poll,
+        filtered: [{ filter: hideFilter, keyword_matches: ['new'] }],
+      }),
     ]));
     blocked.dispatch({
       type: ACCOUNT_BLOCK_SUCCESS,
@@ -1336,14 +1432,27 @@ describe('normal home and list history compact pages', () => {
     mockApi(() => ({
       status: 200,
       data: {
-        statuses: [compactStatus('85', '8', { content: '<p>boost</p>', reblog: '30' })],
-        referenced_statuses: [compactStatus('30', '3', { content: '<p>NEW</p>', poll, quote_muted: false, quote_id: '15' })],
+        statuses: [compactStatus('85', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' })],
+        referenced_statuses: [compactStatus('30', '3', {
+          content: '<p>NEW</p>',
+          poll,
+          quote_muted: false,
+          filtered: [],
+        })],
         accounts: [account('8'), account('3')],
       },
     }));
     blocked.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
     await settle();
-    expect(blocked.read().getIn(['statuses', '30', 'quote_muted'])).toBe(true);
+    const blockedState = blocked.read();
+    const parent = shownStatus(blockedState, '85');
+
+    expect(blockedState.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '80']);
+    expect(blockedState.getIn(['statuses', '30', 'filtered'])).toEqual(ImmutableList());
+    expect(blockedState.getIn(['statuses', '30', 'quote_muted'])).toBe(true);
+    expect(parent).not.toBeNull();
+    expect(parent.getIn(['quote', 'quote_muted'])).toBe(true);
+    expect(quoteMasked(blockedState, parent)).toBe(true);
 
     discardExternalFeedSessionForTests();
     const nested = harness({ key: 'list:4', items: ['100', '80'], permitted: false });
@@ -1378,6 +1487,7 @@ describe('normal home and list history compact pages', () => {
     }));
     nested.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
     await settle();
+    expect(nested.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '80']);
     expect(nested.read().getIn(['statuses', '30', 'quote_muted'])).toBe(false);
     expect(nested.read().getIn(['relationships', '9', 'blocking'])).toBe(true);
   });

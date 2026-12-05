@@ -808,28 +808,6 @@ const authorRelationshipConceals = (state, stored) => {
     || relationship.get('domain_blocking') === true;
 };
 
-const overlayFilterIds = (state, id) => {
-  const generation = state.getIn(['filterMatches', 'generation'], 0);
-  const match = state.getIn(['filterMatches', 'entries', String(id)]);
-
-  if (!match || !match.get || !match.has || !match.has('filterIds') || match.get('resultGeneration') !== generation) {
-    return null;
-  }
-
-  return match.get('filterIds').toArray().map(item => String(item)).filter(Boolean);
-};
-
-const storedFilteredIds = (stored) => {
-  const filtered = stored.get('filtered');
-  const list = asList(filtered) || [];
-
-  return list.map(result => {
-    const filter = result && result.get ? result.get('filter') : result && result.filter;
-
-    return referenceId(filter) || (typeof filter === 'string' || typeof filter === 'number' ? String(filter) : '');
-  }).filter(Boolean);
-};
-
 const pageFiltered = (body) => {
   if (pageHasOwn(body, 'filtered')) {
     return body.filtered || [];
@@ -864,38 +842,21 @@ const normalizePageFiltered = (filtered) => {
   return { results, definitions, unknownIds };
 };
 
-const filtersFromIds = (ids) => (ids || []).map(id => ({ filter: id }));
-
-// A page filter is applied only when every carried filter target matches.
-// The boost selector reads the reblog's filtered list, not that reblog's
-// filterMatches overlay, so a current overlay hide is written onto filtered
-// when the list is empty. The overlay itself stays on that status. A false
-// quote_muted does not lift concealment held by this row's own author.
+// Page metadata only. A current filterMatches overlay is not copied onto
+// filtered: the selector reads that overlay, including a later clear.
 const storedAnnotation = (state, stored, body, filtersAtRequest) => {
   const verdict = filterTargetVerdict(stored, body, state.get('polls'));
   const generation = state.getIn(['filterMatches', 'generation'], 0);
   const rulesCurrent = generation === filtersAtRequest;
-  const overlayIds = overlayFilterIds(state, stored.get('id'));
   const filtered = pageFiltered(body);
   const update = { id: String(stored.get('id')) };
-  const applyPage = verdict === 'same' && rulesCurrent && filtered !== null;
 
-  if (applyPage) {
-    const clears = filtered.length === 0;
+  if (verdict === 'same' && rulesCurrent && filtered !== null) {
+    const normalized = normalizePageFiltered(filtered);
 
-    if (clears && overlayIds && overlayIds.length) {
-      update.filtered = filtersFromIds(overlayIds);
-      update.unknownIds = overlayIds.slice();
-    } else {
-      const normalized = normalizePageFiltered(filtered);
-
-      update.filtered = normalized.results;
-      update.definitions = normalized.definitions;
-      update.unknownIds = normalized.unknownIds;
-    }
-  } else if (overlayIds && overlayIds.length && !storedFilteredIds(stored).length) {
-    update.filtered = filtersFromIds(overlayIds);
-    update.unknownIds = overlayIds.slice();
+    update.filtered = normalized.results;
+    update.definitions = normalized.definitions;
+    update.unknownIds = normalized.unknownIds;
   }
 
   if (verdict === 'same' && pageHasOwn(body, 'quote_muted')) {

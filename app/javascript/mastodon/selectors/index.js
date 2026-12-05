@@ -81,6 +81,15 @@ export const makeGetStatus = () => {
 
       getFilters,
       (state, { id }) => state.getIn(['filterMatches', 'entries', id]),
+      (state, { id }) => {
+        const reblogId = state.getIn(['statuses', id, 'reblog']);
+
+        if (typeof reblogId !== 'string' && typeof reblogId !== 'number') {
+          return null;
+        }
+
+        return state.getIn(['filterMatches', 'entries', String(reblogId)]) || null;
+      },
       state => state.getIn(['filterMatches', 'generation'], 0),
     ],
 
@@ -107,6 +116,7 @@ export const makeGetStatus = () => {
 
       filters,
       filterMatch,
+      reblogFilterMatch,
       filterGeneration,
     ) => {
       if (!statusBase || !accountBase) {
@@ -116,9 +126,29 @@ export const makeGetStatus = () => {
       let matchedFilters = false;
 
       if ((accountReblog || accountBase).get('id') !== me && filters) {
-        let filterResults = statusReblog?.get('filtered') || statusBase.get('filtered') || ImmutableList();
-        if (filterMatch?.get('resultGeneration') === filterGeneration && filterMatch.has('filterIds')) {
-          filterResults = filterMatch.get('filterIds').map(id => ImmutableMap({ filter: id }));
+        const overlayResults = (match) => {
+          if (!match || !match.get || match.get('resultGeneration') !== filterGeneration || !match.has('filterIds')) {
+            return null;
+          }
+
+          return match.get('filterIds').map(filterId => ImmutableMap({ filter: filterId }));
+        };
+        const ownOverlay = overlayResults(filterMatch);
+        const reblogOverlay = overlayResults(reblogFilterMatch);
+        let filterResults;
+
+        if (ownOverlay) {
+          filterResults = ownOverlay;
+        } else if (reblogOverlay) {
+          const statusRules = (statusBase.get('filtered') || ImmutableList()).filter(result => {
+            const matches = result && result.get && result.get('status_matches');
+
+            return !!(matches && matches.size);
+          });
+
+          filterResults = reblogOverlay.concat(statusRules);
+        } else {
+          filterResults = statusReblog?.get('filtered') || statusBase.get('filtered') || ImmutableList();
         }
 
         if (filterResults.some(result => filters.getIn([result.get('filter'), 'filter_action']) === 'hide')) {
