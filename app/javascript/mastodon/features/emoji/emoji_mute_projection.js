@@ -338,6 +338,22 @@ const keepPreviousReactions = (previous, status) => {
     delete next.emoji_reactions_withheld;
   }
 
+  const restoreAt = previous.get('emoji_reactions_restore_at');
+
+  if (restoreAt !== null && restoreAt !== undefined) {
+    next.emoji_reactions_restore_at = restoreAt;
+  } else {
+    delete next.emoji_reactions_restore_at;
+  }
+
+  const projectedAt = previous.get('emoji_reactions_projected_at');
+
+  if (projectedAt !== null && projectedAt !== undefined) {
+    next.emoji_reactions_projected_at = projectedAt;
+  } else {
+    delete next.emoji_reactions_projected_at;
+  }
+
   return next;
 };
 
@@ -364,21 +380,61 @@ const withRevision = (status, revision) => {
 // exists, a newer observed revision still renders with the applied rules.
 // An older payload must not bring reactions back or lower the revision
 // stored on the status. Server-filtered reactions are not reconstructed.
-export const guardImportedReactions = (previous, status, rules, reactionsAccepted, appliedRevision, observedRevision, offProjection = false) => {
+const previousMarker = (previous, key) => (
+  previous && typeof previous.get === 'function' ? previous.get(key) : null
+);
+
+const reservationMet = (needed, incoming) => (
+  needed === null || needed === undefined || (incoming !== null && incoming !== undefined && !revisionStale(String(needed), String(incoming)))
+);
+
+export const guardImportedReactions = (previous, status, rules, reactionsAccepted, appliedRevision, observedRevision, offProjection = false, projectionGeneration = 0) => {
   if (!status || typeof status !== 'object') {
     return status;
   }
 
+  const fetchGeneration = status.emoji_mute_fetch_generation;
+
+  if (Object.prototype.hasOwnProperty.call(status, 'emoji_mute_fetch_generation')) {
+    status = { ...status };
+    delete status.emoji_mute_fetch_generation;
+  }
+
+  const stampProjection = (accepted) => {
+    if (!accepted || typeof accepted !== 'object' || !(Number(projectionGeneration) > 0)) {
+      return accepted;
+    }
+
+    return { ...accepted, emoji_reactions_projected_at: projectionGeneration };
+  };
+
   const incoming = status.emoji_mutes_revision;
-  const current = previous && typeof previous.get === 'function' ? previous.get('emoji_mutes_revision') : null;
+  const current = previousMarker(previous, 'emoji_mutes_revision');
+  const storedGeneration = previousMarker(previous, 'emoji_reactions_projected_at');
+  const fetchFromOlderMode = fetchGeneration !== null && fetchGeneration !== undefined &&
+    storedGeneration !== null && storedGeneration !== undefined &&
+    Number(fetchGeneration) < Number(storedGeneration);
   const hasAppliedRevision = appliedRevision !== null && appliedRevision !== undefined;
   const observedAhead = hasAppliedRevision && observedRevision !== null && observedRevision !== undefined && revisionStale(observedRevision, appliedRevision);
   const waitingWithoutSnapshot = !hasAppliedRevision && observedRevision !== null && observedRevision !== undefined;
 
   // Effects-off statuses are stamped 0. That stamp may replace a higher
   // collection revision. A rev 0 payload is not authoritative once effects
-  // are on again.
+  // are on again. A fetch that started under an older mode must not replace
+  // reactions accepted under a later mode. Text from that payload still lands.
   const serverOff = offProjection === true && String(incoming) === '0';
+
+  if (fetchFromOlderMode) {
+    return keepPreviousReactions(previous, status);
+  }
+
+  if (offProjection === true && current !== null && current !== undefined && String(current) === '0' && incoming !== null && incoming !== undefined && String(incoming) !== '0') {
+    return keepPreviousReactions(previous, status);
+  }
+
+  if (offProjection !== true && String(incoming) === '0' && previous && typeof previous.get === 'function') {
+    return keepPreviousReactions(previous, status);
+  }
 
   if (!serverOff && incoming !== null && incoming !== undefined && current !== null && current !== undefined && revisionStale(current, incoming)) {
     return keepPreviousReactions(previous, status);
@@ -388,7 +444,7 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
     const accepted = { ...status, emoji_mutes_revision: '0' };
     delete accepted.emoji_reactions_withheld;
     delete accepted.emoji_reactions_restore_at;
-    return accepted;
+    return stampProjection(accepted);
   }
 
   // No applied snapshot yet, or the viewer has not accepted events: do not
@@ -407,8 +463,16 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
 
   if (!payloadAhead && !observedAhead && !globallyStale && incoming !== null && incoming !== undefined) {
     const accepted = { ...status };
+    const needed = previousMarker(previous, 'emoji_reactions_restore_at');
     delete accepted.emoji_reactions_withheld;
-    return accepted;
+
+    if (reservationMet(needed, incoming) && (accepted.emoji_reactions_restore_at === undefined || accepted.emoji_reactions_restore_at === null)) {
+      delete accepted.emoji_reactions_restore_at;
+    } else if (needed !== null && needed !== undefined) {
+      accepted.emoji_reactions_restore_at = needed;
+    }
+
+    return stampProjection(accepted);
   }
 
   const projected = projectStatusReactions(status.emoji_reactions, rules);
@@ -435,12 +499,20 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
     delete accepted.emoji_reactions_withheld;
     accepted.emoji_reactions_restore_at = String(incoming);
     accepted.emoji_mutes_revision = String(incoming);
-    return accepted;
+    return stampProjection(accepted);
   }
 
-  delete accepted.emoji_reactions_restore_at;
+  const needed = previousMarker(previous, 'emoji_reactions_restore_at');
+
+  if (incoming !== null && incoming !== undefined && !globallyStale && reservationMet(needed, incoming) && (accepted.emoji_reactions_restore_at === undefined || accepted.emoji_reactions_restore_at === null)) {
+    delete accepted.emoji_reactions_restore_at;
+  } else if (needed !== null && needed !== undefined) {
+    accepted.emoji_reactions_restore_at = needed;
+  } else {
+    delete accepted.emoji_reactions_restore_at;
+  }
 
   delete accepted.emoji_reactions_withheld;
 
-  return withRevision(accepted, keptRevision);
+  return stampProjection(withRevision(accepted, keptRevision));
 };

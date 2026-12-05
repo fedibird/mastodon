@@ -33,6 +33,17 @@ let enabledRulesAdopted = false;
 // Collection revision does not change when effects turn off. This is the
 // mode the visible reactions were projected with.
 let projectionEffectsEnabled = false;
+let projectionGeneration = 0;
+
+function setProjectionEffects(enabled) {
+  const next = enabled === true;
+
+  if (projectionGeneration === 0 || projectionEffectsEnabled !== next) {
+    projectionGeneration += 1;
+  }
+
+  projectionEffectsEnabled = next;
+}
 let enabledRulesFetchOwned = false;
 let adoptionSerial = 0;
 let notificationFetchEpoch = 0;
@@ -149,6 +160,10 @@ export function emojiMuteEnabledRulesAdopted() {
 
 export function emojiMuteOffProjectionActive() {
   return snapshotEstablished && !projectionEffectsEnabled;
+}
+
+export function emojiMuteProjectionGeneration() {
+  return projectionGeneration;
 }
 
 export function emojiMuteRulesRequestInFlight() {
@@ -274,6 +289,7 @@ export function resetEmojiMuteSession() {
   enabledRulesAdopted = false;
   enabledRulesFetchOwned = false;
   projectionEffectsEnabled = false;
+  projectionGeneration = 0;
   adoptionSerial = 0;
   authorizationFailure = null;
   temporaryIgnore = false;
@@ -324,7 +340,7 @@ export function applyEmojiMuteDisabledDocument(explicit = false) {
   settled = true;
   snapshotEstablished = true;
   enabledRulesAdopted = false;
-  projectionEffectsEnabled = false;
+  setProjectionEffects(false);
   appliedRevision = appliedRevision || '0';
   observedRevision = appliedRevision;
   mutes = [];
@@ -392,6 +408,14 @@ function documentPreference(document) {
 
 const EFFECT_KEYS = ['replace_in_text', 'reject_reactions_to_own_posts', 'hide_reactions', 'hide_in_picker'];
 
+function presentLocalId(value) {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value > 0;
+  }
+
+  return typeof value === 'string' && /^[1-9]\d*$/.test(value);
+}
+
 function presentEmojiIdentity(emoji) {
   if (!emoji || typeof emoji !== 'object' || Array.isArray(emoji)) {
     return false;
@@ -402,7 +426,7 @@ function presentEmojiIdentity(emoji) {
   }
 
   if (emoji.kind === 'custom' && emoji.scope === 'local') {
-    return emoji.custom_emoji_id !== null && emoji.custom_emoji_id !== undefined && String(emoji.custom_emoji_id) !== '';
+    return presentLocalId(emoji.custom_emoji_id);
   }
 
   if (emoji.kind === 'custom' && emoji.scope === 'remote') {
@@ -425,9 +449,9 @@ function presentRule(rule) {
     return false;
   }
 
-  const effectsValid = EFFECT_KEYS.every(key => (
-    !Object.prototype.hasOwnProperty.call(rule.effects, key) || typeof rule.effects[key] === 'boolean'
-  ));
+  // The rules GET always returns every stored effect. A missing key is not
+  // a false value, and accepting it would drop a mute the viewer already has.
+  const effectsValid = EFFECT_KEYS.every(key => typeof rule.effects[key] === 'boolean');
 
   if (!effectsValid) {
     return false;
@@ -458,6 +482,12 @@ function presentDocument(document) {
   }
 
   if (document.emoji_mute_enabled !== undefined && document.emoji_mute_enabled !== true && document.emoji_mute_enabled !== false) {
+    return false;
+  }
+
+  if ((document.enabled === true || document.enabled === false) &&
+      (document.emoji_mute_enabled === true || document.emoji_mute_enabled === false) &&
+      document.enabled !== document.emoji_mute_enabled) {
     return false;
   }
 
@@ -524,7 +554,7 @@ function adopt(document, minRevision, preferenceGeneration) {
     settled = true;
     snapshotEstablished = true;
     enabledRulesAdopted = currentEmojiMuteBoot().availability === 'enabled';
-    projectionEffectsEnabled = preference !== false;
+    setProjectionEffects(preference !== false);
     authorizationFailure = null;
     adoptionSerial += 1;
   }
@@ -697,13 +727,37 @@ export function notePreferenceRevision(revision) {
 
   const next = String(revision);
 
+  if (!REVISION.test(next)) {
+    return;
+  }
+
   if (compareRevision(next, appliedPreferenceRevision) > 0) {
     appliedPreferenceRevision = next;
   }
 }
 
 export function emojiMutePreferenceReadable(data) {
-  return !!(data && (data.enabled === true || data.enabled === false));
+  if (!data || (data.enabled !== true && data.enabled !== false)) {
+    return false;
+  }
+
+  if (data.preference_revision !== undefined && data.preference_revision !== null && data.preference_revision !== '' && !REVISION.test(String(data.preference_revision))) {
+    return false;
+  }
+
+  if (data.emoji_mute_enabled !== undefined && data.emoji_mute_enabled !== true && data.emoji_mute_enabled !== false) {
+    return false;
+  }
+
+  if ((data.emoji_mute_enabled === true || data.emoji_mute_enabled === false) && data.emoji_mute_enabled !== data.enabled) {
+    return false;
+  }
+
+  if (data.explicit !== undefined && data.explicit !== true && data.explicit !== false) {
+    return false;
+  }
+
+  return true;
 }
 
 export function emojiMutePreferenceAcceptable(data) {
@@ -821,7 +875,7 @@ export function installEmojiMutesForTests(document) {
   settled = true;
   snapshotEstablished = true;
   enabledRulesAdopted = currentEmojiMuteBoot().availability === 'enabled';
-  projectionEffectsEnabled = currentEmojiMuteBoot().availability !== 'disabled';
+  setProjectionEffects(currentEmojiMuteBoot().availability !== 'disabled');
   authorizationFailure = null;
   notifyEmojiMuteDocument();
 }

@@ -48,7 +48,7 @@ const deferred = () => {
 
 const document = (revision, name) => ({
   revision,
-  emoji_mutes: [{ id: name, emoji: { kind: 'unicode', native: name }, effects: { replace_in_text: true } }],
+  emoji_mutes: [{ id: name, emoji: { kind: 'unicode', native: name }, effects: { replace_in_text: true, hide_reactions: false, hide_in_picker: false, reject_reactions_to_own_posts: false } }],
 });
 
 describe('emoji mute async safety (B5)', () => {

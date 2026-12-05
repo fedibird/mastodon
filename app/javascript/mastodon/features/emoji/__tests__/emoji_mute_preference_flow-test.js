@@ -54,7 +54,7 @@ const deferred = () => {
 const hideRule = {
   id: '15',
   emoji: { kind: 'unicode', native: '👍' },
-  effects: { hide_reactions: true },
+  effects: { replace_in_text: false, hide_reactions: true, hide_in_picker: false, reject_reactions_to_own_posts: false },
 };
 
 const flush = () => new Promise(resolve => {

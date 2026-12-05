@@ -745,7 +745,7 @@ describe('emoji mute projection', () => {
 
     releaseDocument({ data: {
       revision: '5',
-      emoji_mutes: [{ effects: { hide_reactions: true }, emoji: { kind: 'unicode', native: '👍' } }],
+      emoji_mutes: [{ effects: { replace_in_text: false, hide_reactions: true, hide_in_picker: false, reject_reactions_to_own_posts: false }, emoji: { kind: 'unicode', native: '👍' } }],
     } });
     await pending;
 
@@ -978,7 +978,7 @@ describe('emoji mute projection', () => {
       get: url => {
         calls.push(String(url));
         if (String(url).includes('emoji_mutes')) {
-          return Promise.resolve({ data: { revision: '2', emoji_mutes: [{ effects: { hide_reactions: true }, emoji: { kind: 'custom', scope: 'local', custom_emoji_id: '11' } }] } });
+          return Promise.resolve({ data: { revision: '2', emoji_mutes: [{ effects: { replace_in_text: false, hide_reactions: true, hide_in_picker: false, reject_reactions_to_own_posts: false }, emoji: { kind: 'custom', scope: 'local', custom_emoji_id: '11' } }] } });
         }
         if (String(url).includes('unread_count')) {
           return Promise.resolve({ data: { count: 0 } });

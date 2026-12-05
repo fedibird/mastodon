@@ -28,6 +28,7 @@ import {
   emojiMuteDisplaySnapshotEstablished,
   emojiMuteEnabledRulesAdopted,
   emojiMuteOffProjectionActive,
+  emojiMuteProjectionGeneration,
   emojiMuteRulesRequestInFlight,
   emojiMuteRulesRequest,
   emojiMuteEnabledRulesFetchOwned,
@@ -398,13 +399,13 @@ const needsRestore = (state, id) => {
 
   const revision = status.get('emoji_mutes_revision');
 
-  if (revision !== null && revision !== undefined && revisionStale(applied, revision)) {
-    return true;
+  // A restored OFF status is stamped 0. That stamp is current while effects
+  // are off, even though the rule collection revision is still higher.
+  if (emojiMuteOffProjectionActive()) {
+    return revision !== null && revision !== undefined && String(revision) !== '0';
   }
 
-  // Effects-off projections are stamped 0. A status still carrying the
-  // collection revision was drawn while effects were on.
-  return emojiMuteOffProjectionActive() && revision !== null && revision !== undefined && String(revision) !== '0';
+  return revision !== null && revision !== undefined && revisionStale(applied, revision);
 };
 
 // A status imported while the mute document was unsettled can lack both
@@ -577,12 +578,16 @@ const fetchStatusIds = (ids, generation, dispatch, getState) => {
 
       const query = batch.map(id => `ids[]=${encodeURIComponent(id)}`).join('&');
 
+      const fetchGeneration = emojiMuteProjectionGeneration();
+
       return api(getState).get(`/api/v1/statuses?${query}`).then(response => {
         if (!surfaceRefreshCurrent(generation) || !Array.isArray(response.data)) {
           return failed.concat(batch);
         }
 
-        dispatch(importFetchedStatuses(response.data));
+        dispatch(importFetchedStatuses(response.data.map(status => (
+          status && typeof status === 'object' ? { ...status, emoji_mute_fetch_generation: fetchGeneration } : status
+        ))));
         batch.forEach(id => restoreAttempts.delete(id));
         return failed;
       }).catch(() => failed.concat(batch));
@@ -871,7 +876,7 @@ const scheduleRestore = (dispatch, getState) => {
 export function restoreVisibleEmojiMuteStatus(id) {
   return (dispatch, getState) => {
     const state = getState();
-    if ((!restoreArmed && !legacyRefreshArmed && !needsWithheldRestore(state, id)) || !statusNeedsFetch(state, id)) {
+    if ((!restoreArmed && !legacyRefreshArmed && !needsWithheldRestore(state, id) && !needsProjectionRestore(state, id)) || !statusNeedsFetch(state, id)) {
       return;
     }
 

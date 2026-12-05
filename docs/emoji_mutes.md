@@ -227,9 +227,11 @@ rules and keeps that server revision. The client remembers the revision it
 still needs and refetches only after a document at that revision is
 adopted. It does not put the removed reactions back itself. Turning effects
 off does not advance the rule-collection revision. Statuses are stamped 0
-while effects are off, and that stamp is not treated as an older mute
-document. A later ON with the same collection revision still refreshes the
-visible reactions. A payload whose `emoji_mutes_revision` is older than the revision
+while effects are off, and that stamp is current for OFF. A later ON with
+the same collection revision still refreshes the visible reactions. A
+status fetched under an older effect mode does not replace reactions
+accepted under a later mode. The text in that payload is still imported.
+A restore reservation stays until a payload at that revision is accepted. A payload whose `emoji_mutes_revision` is older than the revision
 already stored is not allowed to rewind reactions. Reactions the server
 already removed are not invented. While the snapshot is behind an observed
 revision, a newly muted emoji can remain visible and a removed mute can
