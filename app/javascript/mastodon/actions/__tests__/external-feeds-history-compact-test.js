@@ -45,7 +45,7 @@ import zlib from 'zlib';
 import { List as ImmutableList, Map as ImmutableMap, fromJS } from 'immutable';
 
 import api from '../../api';
-import { ACCOUNT_BLOCK_SUCCESS, ACCOUNT_FOLLOW_REQUEST, ACCOUNT_FOLLOW_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_SUBSCRIBE_REQUEST, ACCOUNT_UNFOLLOW_FAIL, ACCOUNT_UNFOLLOW_REQUEST, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNSUBSCRIBE_REQUEST, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
+import { ACCOUNT_BLOCK_FAIL, ACCOUNT_BLOCK_REQUEST, ACCOUNT_BLOCK_SUCCESS, ACCOUNT_FOLLOW_REQUEST, ACCOUNT_FOLLOW_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_SUBSCRIBE_FAIL, ACCOUNT_SUBSCRIBE_REQUEST, ACCOUNT_SUBSCRIBE_SUCCESS, ACCOUNT_UNBLOCK_REQUEST, ACCOUNT_UNFOLLOW_FAIL, ACCOUNT_UNFOLLOW_REQUEST, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNSUBSCRIBE_REQUEST, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
 import { DOMAIN_BLOCK_SUCCESS } from '../domain_blocks';
 import { externalFeedSession } from '../../external_feeds/session';
 import { ACCOUNTS_IMPORT, FILTERS_IMPORT, importFetchedAccounts, importFetchedStatuses, POLLS_IMPORT, STATUSES_IMPORT } from '../importer';
@@ -2352,6 +2352,72 @@ describe('normal home and list history compact pages', () => {
     expect(cachedFalse.read().getIn(['statuses', '30', 'quote_muted'])).toBe(true);
     expect(cachedFalse.read().getIn(['statuses', '90', 'quote_muted'])).toBe(true);
     expect(quoteMasked(cachedFalse.read(), shownStatus(cachedFalse.read(), '85'))).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    const pendingBlock = harness({
+      key: 'list:4',
+      items: ['100', '80'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('3')],
+      }),
+    });
+
+    pendingBlock.dispatch(importFetchedStatuses([
+      status('30', { account: account('3'), content: '<p>NEW</p>', quote_muted: true, poll }),
+      status('90', { account: account('3'), content: '<p>primary</p>', quote_muted: true }),
+    ]));
+    pendingBlock.dispatch({ type: ACCOUNT_BLOCK_REQUEST, id: '3' });
+    pendingBlock.dispatch({ type: ACCOUNT_UNBLOCK_REQUEST, id: '3' });
+    pendingBlock.dispatch({ type: ACCOUNT_BLOCK_FAIL, id: '3' });
+    mockApi(() => ({
+      status: 200,
+      data: {
+        statuses: [
+          compactStatus('85', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+          compactStatus('90', '3', { content: '<p>primary</p>' }),
+        ],
+        referenced_statuses: [compactStatus('30', '3', { content: '<p>NEW</p>', poll })],
+        accounts: [account('8'), account('3')],
+      },
+    }));
+    pendingBlock.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await settle();
+    expect(pendingBlock.read().getIn(['statuses', '30', 'quote_muted'])).toBe(true);
+    expect(pendingBlock.read().getIn(['statuses', '90', 'quote_muted'])).toBe(true);
+    expect(quoteMasked(pendingBlock.read(), shownStatus(pendingBlock.read(), '85'))).toBe(true);
+
+    discardExternalFeedSessionForTests();
+    const partialFetch = harness({
+      key: 'list:4',
+      items: ['100', '80'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('3')],
+      }),
+    });
+
+    partialFetch.dispatch(importFetchedStatuses([
+      status('30', { account: account('3'), content: '<p>NEW</p>', quote_muted: true, poll }),
+    ]));
+    const partialPage = deferHistory({
+      statuses: [compactStatus('85', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' })],
+      referenced_statuses: [compactStatus('30', '3', { content: '<p>NEW</p>', poll })],
+      accounts: [account('8'), account('3')],
+    });
+
+    partialFetch.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    partialFetch.dispatch({
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [{ id: '3', subscribing: true }],
+    });
+    partialPage.release();
+    await settle();
+    expect(partialFetch.read().getIn(['statuses', '30', 'quote_muted'])).toBe(true);
+    expect(quoteMasked(partialFetch.read(), shownStatus(partialFetch.read(), '85'))).toBe(true);
   });
 
   it('does not let an older home page clear a mute a later list adopted', async () => {
@@ -2405,6 +2471,14 @@ describe('normal home and list history compact pages', () => {
     both.dispatch({ type: ACCOUNT_FOLLOW_REQUEST, id: '9', locked: false });
     both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
     await settle();
+    expect(both.read().getIn(['relationships', '__historyTouch', '9', 'adopted'])).toBe(1);
+    both.dispatch({ type: ACCOUNT_SUBSCRIBE_REQUEST, id: '9' });
+    both.dispatch({ type: ACCOUNT_SUBSCRIBE_FAIL, id: '9' });
+    both.dispatch({
+      type: ACCOUNT_SUBSCRIBE_SUCCESS,
+      relationship: wireRelationship('9', { muting: true, following: true, subscribing: true }),
+    });
+    expect(both.read().getIn(['relationships', '__historyTouch', '9', 'adopted'])).toBe(1);
     releaseHome();
     await settle();
     const state = both.read();
@@ -2413,7 +2487,9 @@ describe('normal home and list history compact pages', () => {
     expect(state.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '140', '100']);
     expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '85', '80']);
     expect(state.getIn(['relationships', '9', 'following'])).toBe(true);
+    expect(state.getIn(['relationships', '9', 'subscribing'])).toBe(true);
     expect(state.getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(state.getIn(['relationships', '__historyTouch', '9', 'adopted'])).toBeGreaterThan(0);
     expect(state.getIn(['statuses', '30', 'quote_muted'])).toBe(true);
     expect(quoteMasked(state, listParent)).toBe(true);
 
@@ -2444,6 +2520,53 @@ describe('normal home and list history compact pages', () => {
     await settle();
     expect(quiet.read().getIn(['relationships', '9', 'muting'])).toBe(false);
     expect(quiet.read().getIn(['timelines', 'home', 'items']).toArray()).toContain('150');
+  });
+
+  it('keeps an adoption that already existed when another operation starts', async () => {
+    let release;
+    const seeded = relationshipsReducer(undefined, {
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [wireRelationship('9', { muting: false, following: true })],
+    });
+    const run = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      relationships: seeded,
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path !== '/api/v1/timelines/home') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          release = () => resolve({
+            status: 200,
+            data: {
+              statuses: [compactStatus('150', '9', { content: '<p>now muted</p>' })],
+              accounts: [account('9')],
+              relationships: [wireRelationship('9', { muting: false, following: true, note: 'from page' })],
+            },
+          });
+        });
+      },
+      post: (_path, body) => Promise.resolve({
+        status: 200,
+        data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+      }),
+    }));
+    run.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    expect(run.read().getIn(['relationships', '__historyTouch', '9', 'adopted'])).toBe(1);
+    run.dispatch({ type: ACCOUNT_SUBSCRIBE_REQUEST, id: '9' });
+    expect(run.read().getIn(['relationships', '__historyTouch', '9', 'adopted'])).toBe(1);
+    release();
+    await settle();
+    expect(run.read().getIn(['relationships', '9', 'note'])).toBe('from page');
+    expect(run.read().getIn(['relationships', '9', 'subscribing'])).toBe(true);
+    expect(run.read().getIn(['timelines', 'home', 'items']).toArray()).toContain('150');
   });
 
   it('drops a late body when the stream clock moves and does not import it from the page', async () => {

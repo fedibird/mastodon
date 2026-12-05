@@ -894,14 +894,20 @@ const quoteMuteFromRelationship = (relationships, stored, authority) => {
   }
 
   const pageRow = authority && pageRelationshipFor(authority.pageRelationships, accountId);
-  const currentRow = authority && authority.current && authority.current.get && authority.current.get(accountId);
-  const adoptedNow = relationshipTouch(authority && authority.current, accountId);
-  const adoptedBefore = relationshipTouch(authority && authority.snapshot, accountId);
-  const newerFetch = ((adoptedNow && adoptedNow.get('adopted')) || 0) !== ((adoptedBefore && adoptedBefore.get('adopted')) || 0);
-  const localMask = protectedRelationshipFields(authority && authority.snapshot, authority && authority.current, accountId);
-  const newerLocalMask = QUOTE_MASK_FLAGS.some(key => localMask.has(key));
 
-  if (relationshipFlagsComplete(pageRow) || ((newerFetch || newerLocalMask) && relationshipFlagsComplete(currentRow))) {
+  if (relationshipFlagsComplete(pageRow) && !relationshipConceals(pageRow)) {
+    return false;
+  }
+
+  const currentRow = authority && authority.current && authority.current.get && authority.current.get(accountId);
+  const touchNow = relationshipTouch(authority && authority.current, accountId);
+  const touchBefore = relationshipTouch(authority && authority.snapshot, accountId);
+  const confirmedFetch = ((touchNow && touchNow.get('confirmedAdopted')) || 0) !== ((touchBefore && touchBefore.get('confirmedAdopted')) || 0);
+  const confirmedNow = touchNow && touchNow.get('confirmed');
+  const confirmedBefore = touchBefore && touchBefore.get('confirmed');
+  const confirmedLocal = QUOTE_MASK_FLAGS.some(key => ((confirmedNow && confirmedNow.get(key)) || 0) !== ((confirmedBefore && confirmedBefore.get(key)) || 0));
+
+  if ((confirmedFetch || confirmedLocal) && relationshipFlagsComplete(currentRow) && !relationshipConceals(currentRow)) {
     return false;
   }
 
@@ -1142,10 +1148,6 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
 
     if (quoteMute === false) {
       return { ...status, quote_muted: false };
-    }
-
-    if (quoteMute !== null) {
-      return status;
     }
 
     return { ...status, quote_muted: true };
