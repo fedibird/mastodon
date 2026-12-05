@@ -34,7 +34,7 @@ import {
   retryEmojiMuteLoad,
   syncEmojiMutes,
 } from 'mastodon/actions/emoji_mutes';
-import { createMuteAndSync, retryMuteSync } from '../emoji_actions/mute_follow_up';
+import { createMuteAndSync, deleteMuteAndSync, retryMuteSync } from '../emoji_actions/mute_follow_up';
 import {
   appliedEmojiMuteRevision,
   currentEmojiMutes,
@@ -1305,5 +1305,72 @@ describe('emoji mute review follow-up', () => {
     expect(emojiMutes.get('availability')).toBe('disabled');
     expect(emojiMutes.get('syncFailure')).toBe(null);
     expect(currentEmojiMutes()).toEqual([]);
+  });
+
+  it('does not call a superseded explicit sync synced, then retries the newer revision once', async () => {
+    establishOn('4', [hideThumb]);
+    const first = deferred();
+    const second = deferred();
+    let rulesGets = 0;
+    api().get.mockImplementation(url => {
+      if (String(url).includes('emoji_mutes')) {
+        rulesGets += 1;
+
+        if (rulesGets === 1) {
+          return first.promise;
+        }
+
+        if (rulesGets === 2) {
+          return second.promise;
+        }
+
+        return Promise.resolve({ data: { revision: '6', enabled: true, emoji_mutes: [hideThumb] } });
+      }
+
+      return Promise.resolve({ data: [] });
+    });
+
+    const createMute = jest.fn(() => Promise.resolve({ revision: '5', emoji_mute: hideThumb }));
+    const saving = createMuteAndSync({
+      createMute,
+      syncMutes: syncFromMenu,
+      reference: hideThumb.emoji,
+    });
+    await Promise.resolve();
+    expect(rulesGets).toBe(1);
+
+    const newer = syncEmojiMutes({ changed: { revision: '6' } })(dispatch, root);
+    await Promise.resolve();
+    expect(rulesGets).toBe(2);
+
+    first.resolve({ data: { revision: '5', enabled: true, emoji_mutes: [hideThumb] } });
+    const saved = await saving;
+    expect(saved.saved).toBe(true);
+    expect(saved.synced).toBe(false);
+    expect(createMute).toHaveBeenCalledTimes(1);
+    expect(appliedEmojiMuteRevision()).toBe('4');
+    expect(emojiMutes.get('appliedRevision')).toBe('4');
+
+    second.reject(httpError(503));
+    await expect(newer).rejects.toThrow('503');
+    expect(observedEmojiMuteRevision()).toBe('6');
+    expect(appliedEmojiMuteRevision()).toBe('4');
+    expect(emojiMutes.get('display')).toBe('apply');
+
+    await retryMuteSync({ syncMutes: syncFromMenu, revision: '5' });
+    expect(createMute).toHaveBeenCalledTimes(1);
+    expect(rulesGets).toBe(3);
+    expect(appliedEmojiMuteRevision()).toBe('6');
+    expect(emojiMutes.get('appliedRevision')).toBe('6');
+    expect(emojiMutes.get('rules').toJS()).toEqual([hideThumb]);
+
+    const removed = await deleteMuteAndSync({
+      deleteMute: jest.fn(() => Promise.resolve({ revision: '6' })),
+      syncMutes: syncFromMenu,
+      mute: { id: 'up', revision: '4' },
+    });
+    expect(removed.saved).toBe(true);
+    expect(removed.synced).toBe(true);
+    expect(rulesGets).toBe(3);
   });
 });

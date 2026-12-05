@@ -907,6 +907,9 @@ function plainInitialFollowUp(options) {
 const CHANGED_REVISION = /^(?:0|[1-9]\d*)$/;
 
 function explicitRevisionSatisfied(revision) {
+  // Confirmed OFF and temporary ignore intentionally do not apply the
+  // collection. An enabled boot that still holds the previous OFF snapshot,
+  // or a viewer reset with no applied revision, is not an applied ON document.
   if (currentEmojiMuteBoot().availability === 'disabled' || emojiMuteTemporarilyIgnored()) {
     return true;
   }
@@ -1079,20 +1082,33 @@ export function syncEmojiMutes(options = {}) {
       }
 
       const required = options.changed.revision;
-      const settleExplicit = () => {
-        if (explicitRevisionSatisfied(required)) {
-          return currentEmojiMutes();
-        }
 
-        throw syncNotAdoptedError();
-      };
+      if (explicitRevisionSatisfied(required)) {
+        return Promise.resolve(currentEmojiMutes());
+      }
+
       const inflight = emojiMuteRulesRequest();
 
       if (inflight) {
-        return inflight.then(settleExplicit);
+        return inflight.then(() => {
+          if (explicitRevisionSatisfied(required)) {
+            return currentEmojiMutes();
+          }
+
+          throw syncNotAdoptedError();
+        });
       }
 
-      return Promise.resolve().then(settleExplicit);
+      // The saved revision can sit behind a newer notice whose GET failed.
+      // One fetch of that newer revision is the retry. Do not loop here.
+      const observed = observedEmojiMuteRevision();
+      const target = observed !== null && compareRevision(String(observed), String(required)) > 0 ? String(observed) : String(required);
+
+      if (compareRevision(target, String(required)) > 0 && changedNoticeNeedsFetch({ revision: target })) {
+        options = { ...options, changed: { revision: target } };
+      } else {
+        throw syncNotAdoptedError();
+      }
     }
 
     const generation = ++documentSyncGeneration;
@@ -1130,6 +1146,11 @@ export function syncEmojiMutes(options = {}) {
       if (generation !== documentSyncGeneration || pending.superseded) {
         // An older success must not be read as "this sync failed", and a
         // GET invalidated by a later preference change must not recover again.
+        // An explicit save is synced only when that revision is applied.
+        if (options.awaitAdoption && !explicitRevisionSatisfied(options.changed && options.changed.revision)) {
+          throw syncNotAdoptedError();
+        }
+
         return { superseded: true };
       }
 
@@ -1166,6 +1187,10 @@ export function syncEmojiMutes(options = {}) {
         if (preferenceGeneration !== emojiMutePreferenceGeneration()) {
           // A newer preference read owns the outcome. Do not adopt this
           // snapshot and do not replace the confirmed failure with ready.
+          if (options.awaitAdoption && !explicitRevisionSatisfied(options.changed && options.changed.revision)) {
+            throw syncNotAdoptedError();
+          }
+
           return null;
         }
 
@@ -1231,6 +1256,10 @@ export function syncEmojiMutes(options = {}) {
         return mutes;
       });
     }).catch(error => {
+      if (error && error.emojiMuteSyncPending) {
+        throw error;
+      }
+
       if (generation !== documentSyncGeneration) {
         // The component that started this request has its own counter. Mark
         // the rejection so a newer sync can own the notice.
