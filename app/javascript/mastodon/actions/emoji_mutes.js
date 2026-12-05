@@ -914,6 +914,12 @@ function explicitRevisionSatisfied(revision) {
     return true;
   }
 
+  // The OFF snapshot keeps its collection revision while the ON rules GET
+  // is still outstanding. That revision is not an adopted ON document.
+  if (!emojiMuteEnabledRulesAdopted()) {
+    return false;
+  }
+
   if (revision === undefined || revision === null || revision === '') {
     return appliedEmojiMuteRevision() !== null;
   }
@@ -1107,7 +1113,9 @@ export function syncEmojiMutes(options = {}) {
       if (compareRevision(target, String(required)) > 0 && changedNoticeNeedsFetch({ revision: target })) {
         options = { ...options, changed: { revision: target } };
       } else {
-        throw syncNotAdoptedError();
+        // Same collection revision, but the ON rules were not adopted.
+        // One GET, even though the watermark already matches.
+        options = { ...options, changed: { revision: target }, forceUnadoptedOn: true };
       }
     }
 
@@ -1131,10 +1139,18 @@ export function syncEmojiMutes(options = {}) {
     const previousSignature = hideReactionSignature(currentEmojiMutes());
     const adoptionBefore = emojiMuteAdoptionSerial();
     const effectsBefore = emojiMuteOffProjectionActive();
-    const pending = options.changed ? noteEmojiMutesChanged(options.changed) : loadEmojiMutes({
-      force: options.verify === true,
-      strict: options.verify === true,
-    });
+    let pending;
+
+    if (options.forceUnadoptedOn) {
+      pending = loadEmojiMutes({ force: true, minRevision: options.changed.revision });
+    } else if (options.changed) {
+      pending = noteEmojiMutesChanged(options.changed);
+    } else {
+      pending = loadEmojiMutes({
+        force: options.verify === true,
+        strict: options.verify === true,
+      });
+    }
 
     if (options.changed) {
       dispatch(importEmojiMutesRevision(observedEmojiMuteRevision()));

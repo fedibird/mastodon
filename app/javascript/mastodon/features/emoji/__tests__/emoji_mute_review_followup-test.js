@@ -1373,4 +1373,61 @@ describe('emoji mute review follow-up', () => {
     expect(removed.synced).toBe(true);
     expect(rulesGets).toBe(3);
   });
+
+  it('retries the same revision when OFF rules are not yet adopted as ON', async () => {
+    establishOn('6', [hideThumb]);
+    let enabled = false;
+    let preferenceRevision = '2';
+    let rulesGets = 0;
+    const failed = deferred();
+    api().get.mockImplementation(url => {
+      const path = String(url);
+
+      if (path.includes('emoji_mute_preference')) {
+        return Promise.resolve({
+          data: { enabled, explicit: true, known: true, preference_revision: preferenceRevision },
+        });
+      }
+
+      if (path.includes('emoji_mutes')) {
+        rulesGets += 1;
+
+        if (rulesGets === 1) {
+          return failed.promise;
+        }
+
+        return Promise.resolve({ data: { revision: '6', enabled: true, explicit: true, preference_revision: preferenceRevision, emoji_mutes: [hideThumb] } });
+      }
+
+      return Promise.resolve({ data: [] });
+    });
+
+    await dispatch(applyRemoteEmojiMutePreference());
+    expect(emojiMutes.get('display')).toBe('show');
+    expect(emojiMutes.get('availability')).toBe('disabled');
+    expect(appliedEmojiMuteRevision()).toBe('6');
+    expect(emojiMuteEnabledRulesAdopted()).toBe(false);
+
+    enabled = true;
+    preferenceRevision = '3';
+    const turningOn = dispatch(applyRemoteEmojiMutePreference());
+    failed.reject(httpError(503));
+    await turningOn;
+    expect(rulesGets).toBe(1);
+    expect(emojiMutes.get('display')).toBe('show');
+    expect(appliedEmojiMuteRevision()).toBe('6');
+    expect(emojiMuteEnabledRulesAdopted()).toBe(false);
+    expect(currentEmojiMutes()).toEqual([]);
+
+    await retryMuteSync({ syncMutes: syncFromMenu, revision: '6' });
+    expect(rulesGets).toBe(2);
+    expect(emojiMuteEnabledRulesAdopted()).toBe(true);
+    expect(emojiMutes.get('display')).toBe('apply');
+    expect(emojiMutes.get('availability')).toBe('enabled');
+    expect(emojiMutes.get('appliedRevision')).toBe('6');
+    expect(emojiMutes.get('rules').toJS()).toEqual([hideThumb]);
+
+    await retryMuteSync({ syncMutes: syncFromMenu, revision: '6' });
+    expect(rulesGets).toBe(2);
+  });
 });
