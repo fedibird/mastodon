@@ -1,3 +1,5 @@
+import { fromJS } from 'immutable';
+
 import api from '../api';
 import { fetchRelationshipsSuccess } from './accounts';
 import { annotateStatuses, importFetchedAccounts, importFetchedStatuses, importFilters } from './importer';
@@ -15,6 +17,7 @@ import { plainMix } from '../mix/definition';
 import { sourceKey } from '../mix/source';
 import { normalizePage, previousStatusesForImport, resolveRequest, statusesForSharedImport, visibilityConstraints } from '../mix/adapter';
 import { statusHiddenByRelationships, statusIndex } from '../mix/relationship_visibility';
+import { HISTORY_RELATIONSHIP_TOUCH } from '../reducers/relationships';
 import { classifyStreamStatus } from '../mix/stream_adapters';
 import { externalFeedSession, nextFeedOwner } from '../external_feeds/session';
 
@@ -552,10 +555,30 @@ const withReduxSubscription = (relationship) => {
   return next;
 };
 
-// History did not import relationships before compact. Keep every field that
-// changed after the request was built, including follow and an in-flight
-// subscribe boolean. Unchanged fields, including the subscription map, come
-// from the page. A cold cache has no current row, so the page is the first copy.
+// History did not import relationships before compact. An account the user
+// operated on, including an optimistic follow that is still pending or a
+// follow that was undone before this response, keeps the current row. A quiet
+// account keeps fields that changed after the request was built. Unchanged
+// fields, including the subscription map, come from the page. A cold cache
+// has no current row, so the page is the first copy.
+const relationshipTouch = (relationships, id) => (
+  relationships && relationships.getIn && relationships.getIn([HISTORY_RELATIONSHIP_TOUCH, String(id)])
+);
+
+const relationshipOwnedByLocalAction = (snapshot, current, id) => {
+  const now = relationshipTouch(current, id);
+
+  if (now && now.get('pending') > 0) {
+    return true;
+  }
+
+  const before = relationshipTouch(snapshot, id);
+  const beforeRevision = before && before.get ? (before.get('revision') || 0) : 0;
+  const nowRevision = now && now.get ? (now.get('revision') || 0) : 0;
+
+  return nowRevision !== beforeRevision;
+};
+
 const relationshipsKeepingLocalChanges = (current, snapshot, incoming) => {
   if (!incoming || !incoming.length) {
     return [];
@@ -590,15 +613,45 @@ const relationshipsKeepingLocalChanges = (current, snapshot, incoming) => {
   });
 };
 
+// One merged view for placement and for the relationships we import. An owned
+// account stays as it is now. Everyone else on the page is merged once.
+const effectiveHistoryRelationships = (snapshot, current, incoming) => {
+  const imports = [];
+  const map = (current && current.withMutations ? current : fromJS({})).withMutations(draft => {
+    (incoming || []).forEach(raw => {
+      const normalized = withReduxSubscription(raw);
+
+      if (!normalized || normalized.id === undefined || normalized.id === null) {
+        return;
+      }
+
+      const id = String(normalized.id);
+
+      if (relationshipOwnedByLocalAction(snapshot, current, id)) {
+        return;
+      }
+
+      const merged = relationshipsKeepingLocalChanges(current, snapshot, [normalized])[0];
+
+      if (!merged) {
+        return;
+      }
+
+      draft.set(id, fromJS(merged));
+      imports.push(merged);
+    });
+  });
+
+  return { map, imports };
+};
+
 // Block or mute of the author, or of the boosted author, keeps that primary
 // out of placement and out of import. A quote does not hide its parent.
 // domain_blocking is not a timeline removal: the existing timeline reducer
 // only drops rows for block and mute. An account with no relationship row is
 // not treated as domain-blocked.
-const historyPlaceIds = (getState, page, gated) => {
-  const relationships = getState().get('relationships');
+const historyPlaceIds = (relationships, page, gated, statuses) => {
   const index = statusIndex([gated, page.referencedStatuses, page.statuses]);
-  const statuses = getState().get('statuses');
 
   return (gated || []).filter(status => !statusHiddenByRelationships(relationships, status, {
     index,
@@ -792,20 +845,25 @@ const filterTargetVerdict = (stored, body, polls) => {
   return 'same';
 };
 
+const QUOTE_MASK_FLAGS = ['blocking', 'blocked_by', 'muting', 'domain_blocking'];
+
 // quote_muted on a status is that status's own author, not the author of a
 // quote nested inside it. components/status reads this field on the quoted row.
-const authorRelationshipConceals = (state, stored) => {
-  const accountId = referenceId(stored.get('account'));
-  const relationship = accountId && state.getIn(['relationships', accountId]);
+// A complete relationship has all four flags. Anything less must not clear a
+// stored true. Compact statuses omit quote_muted, so this OR is the mute.
+const quoteMuteFromRelationship = (relationships, stored) => {
+  const accountId = referenceId(stored && stored.get && stored.get('account'));
+  const relationship = accountId && relationships && relationships.get && relationships.get(accountId);
 
-  if (!relationship || !relationship.get) {
-    return false;
+  if (!relationship || !relationship.get || !relationship.has) {
+    return null;
   }
 
-  return relationship.get('muting') === true
-    || relationship.get('blocking') === true
-    || relationship.get('blocked_by') === true
-    || relationship.get('domain_blocking') === true;
+  if (!QUOTE_MASK_FLAGS.every(key => relationship.has(key) && typeof relationship.get(key) === 'boolean')) {
+    return null;
+  }
+
+  return QUOTE_MASK_FLAGS.some(key => relationship.get(key) === true);
 };
 
 const pageFiltered = (body) => {
@@ -844,7 +902,7 @@ const normalizePageFiltered = (filtered) => {
 
 // Page metadata only. A current filterMatches overlay is not copied onto
 // filtered: the selector reads that overlay, including a later clear.
-const storedAnnotation = (state, stored, body, filtersAtRequest) => {
+const storedAnnotation = (state, stored, body, filtersAtRequest, relationships) => {
   const verdict = filterTargetVerdict(stored, body, state.get('polls'));
   const generation = state.getIn(['filterMatches', 'generation'], 0);
   const rulesCurrent = generation === filtersAtRequest;
@@ -859,10 +917,16 @@ const storedAnnotation = (state, stored, body, filtersAtRequest) => {
     update.unknownIds = normalized.unknownIds;
   }
 
-  if (verdict === 'same' && pageHasOwn(body, 'quote_muted')) {
-    const clearing = body.quote_muted === false && stored.get('quote_muted') === true;
+  const quoteMute = quoteMuteFromRelationship(relationships, stored);
 
-    if (!(clearing && authorRelationshipConceals(state, stored))) {
+  if (quoteMute !== null) {
+    update.quote_muted = quoteMute;
+  } else if (verdict === 'same' && pageHasOwn(body, 'quote_muted')) {
+    const clearing = body.quote_muted === false && stored.get('quote_muted') === true;
+    const relationship = relationships && relationships.get && relationships.get(referenceId(stored.get('account')));
+    const concealed = relationship && relationship.get && QUOTE_MASK_FLAGS.some(key => relationship.get(key) === true);
+
+    if (!(clearing && concealed)) {
       update.quote_muted = body.quote_muted;
     }
   }
@@ -885,14 +949,15 @@ const storedAnnotation = (state, stored, body, filtersAtRequest) => {
 // - when the store already holds that body and this page judged the same
 //   body, the page's filter result and quote_muted only. The stored record
 //   is not passed back through the status normalizer
-// - accounts for those bodies, plus a relationship when that account's
-//   relationship row is missing
-// - relationships for those accounts, with fields that changed during the
-//   request kept from the current state. account_subscribing is subscribing
+// - accounts for those bodies when the account record is missing. An existing
+//   account is not imported again
+// - relationships for the inserted primary and its boost or quote authors,
+//   including a quote whose body is already stored. An account the user
+//   operated on keeps the current row. account_subscribing is subscribing
 // A referenced row is never inserted here. A missing reference stays missing.
 // No extra request is made. Zero inserts skip account, relationship, filter,
 // and status import.
-const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest) => {
+const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest, resolvedRelationships) => {
   const inserted = new Set((placed.inserted || []).map(id => String(id)));
   const fresh = (gated || []).filter(status => status && inserted.has(String(status.id)));
 
@@ -907,14 +972,19 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
   const dependencies = [];
   const annotations = [];
   const neededAccountIds = new Set();
+  const neededRelationshipIds = new Set();
   const queue = [];
   const seen = new Set();
 
-  const collectAccount = (status) => {
+  const collectAccount = (status, { relationship = false } = {}) => {
     const id = referenceId(status && status.account);
 
     if (id) {
       neededAccountIds.add(id);
+
+      if (relationship) {
+        neededRelationshipIds.add(id);
+      }
     }
 
     if (status && status.account && typeof status.account === 'object' && status.account.moved) {
@@ -927,7 +997,7 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
   };
 
   fresh.forEach(status => {
-    collectAccount(status);
+    collectAccount(status, { relationship: true });
     dependencyIdsOf(status).forEach(id => queue.push(id));
   });
 
@@ -944,13 +1014,17 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
     if (stored && stored.get) {
       const accountId = referenceId(stored.get('account'));
 
-      if (accountId && (!state.getIn(['accounts', accountId]) || !state.getIn(['relationships', accountId]))) {
-        neededAccountIds.add(accountId);
+      if (accountId) {
+        neededRelationshipIds.add(accountId);
+
+        if (!state.getIn(['accounts', accountId])) {
+          neededAccountIds.add(accountId);
+        }
       }
 
       const storedCandidate = referencedById.get(id) || primaryById.get(id);
       const storedBody = protectStatusBodies(storedCandidate ? [storedCandidate] : [], movedSince)[0];
-      const annotation = storedBody && storedAnnotation(state, stored, storedBody, filtersAtRequest);
+      const annotation = storedBody && storedAnnotation(state, stored, storedBody, filtersAtRequest, resolvedRelationships && resolvedRelationships.map);
 
       if (annotation) {
         annotations.push(annotation);
@@ -969,7 +1043,7 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
 
     dependencies.push(body);
     importedIds.add(id);
-    collectAccount(body);
+    collectAccount(body, { relationship: true });
     dependencyIdsOf(body).forEach(dep => queue.push(dep));
   }
 
@@ -1009,11 +1083,9 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
     }))));
   }
 
-  const relationships = relationshipsKeepingLocalChanges(
-    getState().get('relationships'),
-    relationshipsAtRequest,
-    (page.relationships || []).filter(item => item && neededAccountIds.has(String(item.id))),
-  );
+  const relationships = (resolvedRelationships && resolvedRelationships.imports || []).filter(item => (
+    item && neededRelationshipIds.has(String(item.id))
+  ));
 
   if (relationships.length) {
     dispatch(fetchRelationshipsSuccess(relationships));
@@ -1445,9 +1517,10 @@ async function loadExhaustedTimelineTail (dispatch, getState, client, spec, snap
   const movedSince = (id) => externalFeedSession.statusMovedSince(id, snapshot.streamClock);
   const currentItems = listOf(getState().getIn(['timelines', range.timeline, 'items']));
   const gated = protectStatusBodies(page.statuses, movedSince);
-  const placed = placeReconcileIds(currentItems, historyPlaceIds(getState, page, gated), { extendExhaustedTail: true });
+  const resolvedRelationships = effectiveHistoryRelationships(relationshipsAtRequest, getState().get('relationships'), page.relationships);
+  const placed = placeReconcileIds(currentItems, historyPlaceIds(resolvedRelationships.map, page, gated, getState().get('statuses')), { extendExhaustedTail: true });
 
-  importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest);
+  importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest, resolvedRelationships);
 
   if (placed.inserted.length) {
     dispatch({
@@ -1555,9 +1628,10 @@ async function fillTimeline (dispatch, getState, client, spec, snapshot, progres
       const movedSince = (id) => externalFeedSession.statusMovedSince(id, snapshot.streamClock);
       const currentItems = listOf(getState().getIn(['timelines', range.timeline, 'items']));
       const gated = protectStatusBodies(page.statuses, movedSince);
-      const placed = placeReconcileIds(currentItems, historyPlaceIds(getState, page, gated), { seed: task.kind === 'empty' });
+      const resolvedRelationships = effectiveHistoryRelationships(relationshipsAtRequest, getState().get('relationships'), page.relationships);
+      const placed = placeReconcileIds(currentItems, historyPlaceIds(resolvedRelationships.map, page, gated, getState().get('statuses')), { seed: task.kind === 'empty' });
 
-      importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest);
+      importInsertedHistory(dispatch, getState, page, gated, placed, movedSince, relationshipsAtRequest, filtersAtRequest, resolvedRelationships);
 
       if (placed.inserted.length) {
         dispatch({
