@@ -713,6 +713,94 @@ describe('mix streaming', () => {
     expect(externalFeedSession.snapshot('mix:column:tag', token, {}).passEpoch).toBe(once);
   });
 
+  it('starts one source catch-up when the last down channel returns', async () => {
+    const tagged = fromJS({
+      id: 'mix-1',
+      version: 1,
+      title: 'Desk',
+      sources: [
+        { type: 'hashtag', id: 'ruby', params: { any: ['web'] } },
+      ],
+    });
+    const { dispatch, getState } = harness();
+    const sources = tagged.get('sources').toJS();
+    const resolved = openColumn(dispatch, 'column:pair', 1, sources);
+    const fingerprint = resolved.map(source => source.key).join('\n');
+    const sourceKey = resolved[0].key;
+    let release;
+
+    dispatch({
+      type: MIX_SOURCE_SUCCESS,
+      columnKey: 'column:pair',
+      sourceKey,
+      sessionId: 1,
+      definitionFingerprint: fingerprint,
+      ids: ['10'],
+      cursor: null,
+      frontier: '10',
+      hasMore: false,
+      partial: false,
+      requestedCursor: null,
+    });
+    const token = dispatch(openExternalFeedView('mix:column:pair', { targets: [{ type: 'home' }] }));
+
+    dispatch(openMixStream('column:pair', tagged));
+    const ruby = connections.find(row => row.channel === 'hashtag' && row.params.tag === 'ruby');
+    const web = connections.find(row => row.channel === 'hashtag' && row.params.tag === 'web');
+    const catchUps = () => mockGet.mock.calls.filter(call => call[1] && call[1].params && call[1].params.since_id);
+
+    ruby.handlers.onConnect();
+    web.handlers.onConnect();
+    ruby.handlers.onDisconnect();
+    web.handlers.onDisconnect();
+    mockGet.mockClear();
+    mockGet.mockImplementation((_path, config) => {
+      if (config && config.params && config.params.since_id) {
+        return new Promise(resolve => {
+          release = () => resolve({
+            status: 200,
+            data: [{ id: '40', account: { id: '2' }, visibility: 'public' }],
+            headers: {},
+          });
+        });
+      }
+
+      return Promise.resolve({ status: 200, data: [], headers: {} });
+    });
+
+    ruby.handlers.onConnect();
+    await Promise.resolve();
+    const during = externalFeedSession.snapshot('mix:column:pair', token, {}).passEpoch;
+
+    expect(catchUps()).toHaveLength(0);
+    expect(getState().getIn(['mix_timelines', 'column:pair', 'sources', sourceKey, 'loaded'])).toBe(true);
+
+    web.handlers.onConnect();
+    await Promise.resolve();
+    expect(catchUps()).toHaveLength(1);
+    expect(catchUps()[0][1].params.since_id).toBe('10');
+    expect(externalFeedSession.snapshot('mix:column:pair', token, {}).passEpoch).toBe(during);
+
+    ruby.handlers.onConnect();
+    await Promise.resolve();
+    expect(catchUps()).toHaveLength(1);
+    release();
+
+    const liveIds = () => {
+      const list = getState().getIn(['mix_timelines', 'column:pair', 'live', sourceKey, 'statusIds']);
+
+      return list ? list.toArray() : [];
+    };
+
+    for (let attempt = 0; attempt < 30 && liveIds().length < 1; attempt += 1) {
+      await Promise.resolve();
+    }
+
+    expect(catchUps()).toHaveLength(1);
+    expect(liveIds()).toEqual(['40']);
+    expect(getState().getIn(['mix_timelines', 'column:pair', 'live', sourceKey, 'lastReconciledId'])).toBe('40');
+  });
+
   it('keeps since_id while paging a long reconnect gap and advances the reconciled boundary', async () => {
     const { dispatch, getState } = harness();
     const resolved = openColumn(dispatch, 'column:a', 1, [

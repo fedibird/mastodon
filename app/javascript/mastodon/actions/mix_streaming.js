@@ -640,21 +640,21 @@ export function openMixStream(columnKey, mix) {
             const after = readColumn(getState, columnKey);
             const feedKey = `mix:${columnKey}`;
             const recovered = wasDown && after && after.getIn(['live', stream.key, 'syncState']) === 'connected';
+            const feedAudit = recovered || (thisChannelWasDown && externalFeedOutagePending(feedKey));
 
-            // A channel that has never disconnected does not consume an outage
-            // left by a sibling, and it does not start that source's catch-up.
-            // The channel that was down still rechecks once, even when another
-            // channel is idle and the aggregate state is not `connected`.
-            if (!thisChannelWasDown && !recovered) {
-              dispatch(reconcileExternalFeedView(feedKey));
+            // The external audit follows the channel that was down. A sibling
+            // that has never disconnected does not consume that outage.
+            // The ordinary REST catch-up stays on the one transition back to
+            // `connected`, so two channels of the same source do not each
+            // start a page.
+            if (feedAudit) {
+              dispatch(resumeExternalFeedViews({ cause: 'recheck', keys: [feedKey] }));
             } else {
-              dispatch(reconcileMixSource(columnKey, stream.key));
+              dispatch(reconcileExternalFeedView(feedKey));
+            }
 
-              if (recovered || externalFeedOutagePending(feedKey)) {
-                dispatch(resumeExternalFeedViews({ cause: 'recheck', keys: [feedKey] }));
-              } else {
-                dispatch(reconcileExternalFeedView(feedKey));
-              }
+            if (recovered) {
+              dispatch(reconcileMixSource(columnKey, stream.key));
             }
           },
 
