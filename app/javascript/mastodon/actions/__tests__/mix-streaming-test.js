@@ -53,7 +53,7 @@ import mixTimelines, { } from '../../reducers/mix_timelines';
 import relationshipsReducer from '../../reducers/relationships';
 import { MIX_SOURCE_SUCCESS, MIX_TIMELINE_OPEN } from '../mix_timelines';
 import { closeMixStream, openMixStream, pinMixStream, reconcileMixSource, resetMixStreams, revealMixStream } from '../mix_streaming';
-import { discardExternalFeedSessionForTests } from '../external_feeds';
+import { discardExternalFeedSessionForTests, openExternalFeedView } from '../external_feeds';
 import { externalFeedSession } from '../../external_feeds/session';
 import { mixTimelineView } from '../../mix/view';
 import { resolveStream } from '../../mix/stream_adapters';
@@ -660,6 +660,53 @@ describe('mix streaming', () => {
     dispatch(openMixStream('column:tag', replaced));
     expect(hashtags.every(row => row.stopped)).toBe(true);
     expect(connections.filter(row => row.channel === 'hashtag' && !row.stopped).map(row => row.params.tag)).toEqual(['python']);
+  });
+
+  it('rechecks one outage when a hashtag channel returns before its sibling connects', async () => {
+    const tagged = fromJS({
+      id: 'mix-1',
+      version: 1,
+      title: 'Desk',
+      sources: [
+        { type: 'hashtag', id: 'ruby', params: { any: ['web'] } },
+      ],
+    });
+    const { dispatch } = harness();
+    const drain = async () => {
+      for (let step = 0; step < 30; step += 1) {
+        await Promise.resolve();
+      }
+    };
+
+    openColumn(dispatch, 'column:tag', 1, tagged.get('sources').toJS());
+    const token = dispatch(openExternalFeedView('mix:column:tag', { targets: [{ type: 'home' }] }));
+
+    dispatch(openMixStream('column:tag', tagged));
+    const ruby = connections.find(row => row.channel === 'hashtag' && row.params.tag === 'ruby');
+    const web = connections.find(row => row.channel === 'hashtag' && row.params.tag === 'web');
+
+    ruby.handlers.onConnect();
+    await drain();
+    const opened = externalFeedSession.snapshot('mix:column:tag', token, {}).passEpoch;
+
+    ruby.handlers.onDisconnect();
+    ruby.handlers.onConnect();
+    expect(externalFeedSession.snapshot('mix:column:tag', token, {}).passEpoch).toBe(opened + 1);
+    await drain();
+    web.handlers.onConnect();
+    await drain();
+    expect(externalFeedSession.snapshot('mix:column:tag', token, {}).passEpoch).toBe(opened + 1);
+
+    ruby.handlers.onDisconnect();
+    web.handlers.onDisconnect();
+    ruby.handlers.onConnect();
+    await drain();
+    const once = externalFeedSession.snapshot('mix:column:tag', token, {}).passEpoch;
+
+    expect(once).toBe(opened + 2);
+    web.handlers.onConnect();
+    await drain();
+    expect(externalFeedSession.snapshot('mix:column:tag', token, {}).passEpoch).toBe(once);
   });
 
   it('keeps since_id while paging a long reconnect gap and advances the reconciled boundary', async () => {

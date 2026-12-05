@@ -198,7 +198,7 @@ describe('external feed reconcile', () => {
     expect(continued.map(task => task.cursor)).toEqual(['200']);
     expect(continued.map(task => task.cursor)).not.toContain('400');
 
-    commitHistoryPage(entry, first[0], [], 40);
+    commitHistoryPage(entry, continued[0], [], 40);
     expect(nextHistoryTasks(entry, ['500', '300', '200', '100'])).toEqual([]);
   });
 
@@ -261,6 +261,8 @@ describe('external feed pass policy', () => {
     expect(session.requestPass('list:4', 'recheck')).toBe('start');
     expect(session.snapshot('list:4', token, {}).passEpoch).toBe(reconnectEpoch);
     session.noteSettled('list:4', token, session.snapshot('list:4', token, {}).stamp);
+    expect(session.requestPass('list:4', 'recheck')).toBe('skip');
+    expect(session.snapshot('list:4', token, {}).passEpoch).toBe(reconnectEpoch);
     session.noteOutage({ keys: ['list:4'] });
     expect(session.requestPass('list:4', 'recheck')).toBe('start');
     expect(session.snapshot('list:4', token, {}).passEpoch).toBe(reconnectEpoch + 1);
@@ -297,5 +299,24 @@ describe('external feed pass policy', () => {
 
     expect(session.snapshot('home', token, {}).passEpoch).toBe(0);
     expect(session.finish('home', token)).toEqual({ again: false, current: true });
+  });
+
+  it('shares a view only when the deduped target sets are equal', () => {
+    const session = createExternalFeedSession();
+    const duplicated = session.open('list:4', {
+      targets: [{ type: 'list', id: '4' }, { type: 'list', id: '4' }],
+    });
+
+    expect(session.open('list:4', {
+      targets: [{ type: 'list', id: '5' }, { type: 'list', id: '4' }],
+    })).not.toBe(duplicated);
+
+    const ordered = session.open('home', {
+      targets: [{ type: 'home' }, { type: 'list', id: '4' }],
+    });
+
+    expect(session.open('home', {
+      targets: [{ type: 'list', id: '4' }, { type: 'home' }],
+    })).toBe(ordered);
   });
 });

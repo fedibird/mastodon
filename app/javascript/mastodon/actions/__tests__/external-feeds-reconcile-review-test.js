@@ -52,6 +52,7 @@ import {
   closeExternalFeedView,
   receiveExternalFeedChanged,
   resumeExternalFeedViews,
+  bindExternalFeedVisibility,
 } from '../external_feeds';
 import { externalFeedSession } from '../../external_feeds/session';
 import { MIX_EXTERNAL_RECONCILE } from '../mix_timelines';
@@ -268,8 +269,7 @@ describe('external feed reconcile review', () => {
     const token = dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
     const home = connectTimelineStream('home', 'user', {})(dispatch, () => state);
     const list = connectTimelineStream('list:4', 'list', { list: '4' })(dispatch, () => state);
-
-    dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    const listToken = dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
     await drain();
     expect(externalFeedSession.snapshot('home', token, {}).settledPasses).toBe(1);
 
@@ -280,6 +280,7 @@ describe('external feed reconcile review', () => {
     list.onConnect();
     await drain();
     const duringA = externalFeedSession.snapshot('home', token, {}).passEpoch;
+    const listDuringA = externalFeedSession.snapshot('list:4', listToken, {}).passEpoch;
 
     expect(held).toEqual(expect.any(Function));
     expect(sent.filter(id => id === '80').length).toBe(2);
@@ -288,11 +289,16 @@ describe('external feed reconcile review', () => {
     home.onDisconnect();
     list.onDisconnect();
     home.onConnect();
+    const listAfterHome = externalFeedSession.snapshot('list:4', listToken, {}).passEpoch;
+
+    expect(listAfterHome).toBe(listDuringA + 1);
     list.onConnect();
     expect(externalFeedSession.snapshot('home', token, {}).passEpoch).toBe(duringA + 1);
+    expect(externalFeedSession.snapshot('list:4', listToken, {}).passEpoch).toBe(listAfterHome);
     home.onConnect();
     list.onConnect();
     expect(externalFeedSession.snapshot('home', token, {}).passEpoch).toBe(duringA + 1);
+    expect(externalFeedSession.snapshot('list:4', listToken, {}).passEpoch).toBe(listAfterHome);
 
     held();
     await drain();
@@ -708,7 +714,7 @@ describe('external feed reconcile review', () => {
         calls.push(maxId);
 
         if (rejectPage) {
-          return Promise.resolve({ status: 400, data: {} });
+          return Promise.reject({ response: { status: 400 } });
         }
 
         if (maxId === '300') {
@@ -998,6 +1004,7 @@ describe('external feed reconcile review', () => {
     expect(calls).toContain('40');
     expect(externalFeedSession.snapshot('list:12', token, {}).settledPasses).toBe(1);
 
+    const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
     const clearTimeoutSpy = jest.spyOn(global, 'clearTimeout');
 
     api.mockImplementation(() => ({
@@ -1012,10 +1019,64 @@ describe('external feed reconcile review', () => {
       subscription_id: '1',
     }));
     await drain();
+    const retryHandles = setTimeoutSpy.mock.results
+      .map((result, index) => (setTimeoutSpy.mock.calls[index][1] === 2000 ? result.value : null))
+      .filter(value => value);
+
+    expect(retryHandles.length).toBeGreaterThan(0);
     discardExternalFeedSessionForTests();
+    retryHandles.forEach(handle => {
+      expect(clearTimeoutSpy).toHaveBeenCalledWith(handle);
+    });
     expect(clearTimeoutSpy.mock.calls.some(([value]) => value && value.stamp && value.timer)).toBe(false);
+    setTimeoutSpy.mockRestore();
     clearTimeoutSpy.mockRestore();
     jest.advanceTimersByTime(2000);
     await drain();
+  });
+
+  it('counts time the tab was already hidden when the listener binds', async () => {
+    const pending = [];
+
+    api.mockImplementation(() => ({
+      post: (_path, body) => new Promise(resolve => {
+        pending.push(() => resolve({
+          status: 200,
+          data: { outcome: 'complete', results: (body.ids || []).map(id => ({ id, outcome: 'member' })) },
+        }));
+      }),
+      get: () => Promise.resolve({ status: 200, data: [] }),
+    }));
+
+    const state = ImmutableMap({
+      externalFeeds: ImmutableMap({ permitted: false }),
+      settings: ImmutableMap({ home: ImmutableMap({ shows: ImmutableMap() }) }),
+      timelines: ImmutableMap({
+        home: fromJS({ items: ['40'], pendingItems: [], hasMore: true }),
+      }),
+      statuses: ImmutableMap({
+        '40': ImmutableMap({ id: '40', visibility: 'external' }),
+      }),
+    });
+    const dispatch = (action) => (typeof action === 'function' ? action(dispatch, () => state) : action);
+    let now = 1000;
+
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    const token = dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+
+    dispatch(bindExternalFeedVisibility());
+    await drain();
+    now = 111000;
+    pending.shift()();
+    await drain();
+    expect(externalFeedSession.snapshot('home', token, {}).settledPasses).toBe(1);
+    const epoch = externalFeedSession.snapshot('home', token, {}).passEpoch;
+
+    now = 122000;
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await drain();
+    expect(externalFeedSession.snapshot('home', token, {}).passEpoch).toBe(epoch + 1);
   });
 });

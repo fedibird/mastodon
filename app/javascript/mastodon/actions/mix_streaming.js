@@ -13,7 +13,7 @@ import { fetchRelationshipsSuccess } from './accounts';
 import { normalizeFilterResult } from './importer/normalizer';
 import { me } from '../initial_state';
 import { receiveExternalLinkBoostChanged } from './external_boosts';
-import { noteExternalFeedOutage, noteExternalStatusStream, receiveExternalFeedChanged, reconcileExternalFeedView, resumeExternalFeedViews } from './external_feeds';
+import { externalFeedOutagePending, noteExternalFeedOutage, noteExternalStatusStream, receiveExternalFeedChanged, reconcileExternalFeedView, resumeExternalFeedViews } from './external_feeds';
 import { isExternalStatus } from '../external_feeds/reconcile';
 import {
   MIX_STREAM_READY,
@@ -636,12 +636,16 @@ export function openMixStream(columnKey, mix) {
             });
 
             const after = readColumn(getState, columnKey);
+            const feedKey = `mix:${columnKey}`;
+            const recovered = wasDown && after && after.getIn(['live', stream.key, 'syncState']) === 'connected';
 
-            if (wasDown && after && after.getIn(['live', stream.key, 'syncState']) === 'connected') {
+            // A sibling channel that is still idle keeps the source out of
+            // `connected`. The disconnect still has to be rechecked once.
+            if (recovered || externalFeedOutagePending(feedKey)) {
               dispatch(reconcileMixSource(columnKey, stream.key));
-              dispatch(resumeExternalFeedViews({ cause: 'recheck', keys: [`mix:${columnKey}`] }));
+              dispatch(resumeExternalFeedViews({ cause: 'recheck', keys: [feedKey] }));
             } else {
-              dispatch(reconcileExternalFeedView(`mix:${columnKey}`));
+              dispatch(reconcileExternalFeedView(feedKey));
             }
           },
 

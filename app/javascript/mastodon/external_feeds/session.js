@@ -7,9 +7,21 @@ export const nextFeedOwner = () => {
   return `feed-owner-${ownerSeq}`;
 };
 
+const canonicalTargets = (targets) => {
+  const list = [];
+
+  (targets || []).forEach(item => {
+    if (!list.some(other => sameTarget(item, other))) {
+      list.push(item);
+    }
+  });
+
+  return list;
+};
+
 const sameTargetList = (left, right) => {
-  const first = left || [];
-  const second = right || [];
+  const first = canonicalTargets(left);
+  const second = canonicalTargets(right);
 
   if (first.length !== second.length) {
     return false;
@@ -81,7 +93,7 @@ export const createExternalFeedSession = () => {
   return {
     open (key, meta = {}) {
       const owner = meta.owner || nextFeedOwner();
-      const targets = meta.targets || [];
+      const targets = canonicalTargets(meta.targets);
       const existing = current(key);
 
       // Same key and the same targets share one audit. Each column keeps its
@@ -120,6 +132,7 @@ export const createExternalFeedSession = () => {
         settledPasses: 0,
         pendingOutage: 0,
         recheckOutage: null,
+        handledOutage: null,
       };
 
       views.set(key, view);
@@ -197,10 +210,13 @@ export const createExternalFeedSession = () => {
     },
 
     // cause `recheck` is a true reconnect or a long-hidden tab. It starts a new
-    // pass immediately. `fallback` is a disconnect poll: the first one starts
-    // the audit, later ones only continue it, and a settled pass waits
-    // SOFT_REAUDIT_INTERVAL_MS. `soft` is a short tab return or a column
-    // refresh and uses that same interval. None of these add a timer.
+    // pass immediately. A later notice for that same outage does not, even
+    // after the pass has settled. `fallback` is a disconnect poll: the first
+    // one starts the audit when no pass is open. A fallback that arrives while
+    // a pass is running does not abort it and does not schedule a second audit
+    // after it settles. Later fallbacks only continue an open pass, and a
+    // settled pass waits SOFT_REAUDIT_INTERVAL_MS. `soft` is a short tab return
+    // or a column refresh and uses that same interval. None of these add a timer.
     requestPass (key, cause) {
       const view = current(key);
 
@@ -228,14 +244,18 @@ export const createExternalFeedSession = () => {
         const outage = view.pendingOutage || 0;
 
         // Same outage: user, list, and Mix can all report one reconnect.
-        // A later disconnect advances pendingOutage, so that reconnect is not
-        // absorbed into the pass that already checked the first half.
-        if (view.passIntent === 'recheck' && view.passOpen && view.recheckOutage === outage) {
+        // Settlement does not forget that generation. A later disconnect
+        // advances pendingOutage, so that reconnect is a new pass.
+        if (view.recheckOutage === outage && view.passIntent === 'recheck' && view.passOpen) {
           if (view.running) {
             view.rerun = true;
           }
 
           return view.running ? 'queued' : 'start';
+        }
+
+        if (view.handledOutage === outage && view.recheckOutage === outage && !view.passOpen) {
+          return 'skip';
         }
 
         view.passIntent = 'recheck';
@@ -291,11 +311,27 @@ export const createExternalFeedSession = () => {
         return false;
       }
 
+      if (view.passIntent === 'recheck') {
+        view.handledOutage = view.recheckOutage;
+      }
+
       view.passOpen = false;
       view.passIntent = null;
       view.lastCompletedAt = Date.now();
       view.settledPasses = (view.settledPasses || 0) + 1;
       return true;
+    },
+
+    outagePending (key) {
+      const view = current(key);
+
+      if (!view) {
+        return false;
+      }
+
+      const outage = view.pendingOutage || 0;
+
+      return outage > 0 && view.recheckOutage !== outage;
     },
 
     // One disconnect, or one long-hidden return, for the views that will be

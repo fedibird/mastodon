@@ -180,6 +180,10 @@ export function noteExternalFeedOutage (spec) {
   externalFeedSession.noteOutage(spec || {});
 }
 
+export function externalFeedOutagePending (key) {
+  return externalFeedSession.outagePending(key);
+}
+
 export function invalidateExternalFeedView (key) {
   return () => {
     externalFeedSession.invalidate(key);
@@ -1522,7 +1526,7 @@ export function bindExternalFeedVisibility () {
     }
 
     bindExternalFeedVisibility.bound = true;
-    let hiddenAt = 0;
+    let hiddenAt = document.visibilityState === 'hidden' ? Date.now() : 0;
 
     visibilityHandler = () => {
       if (document.visibilityState === 'hidden') {

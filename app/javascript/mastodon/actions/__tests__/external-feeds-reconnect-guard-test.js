@@ -421,6 +421,9 @@ describe('external feed reconnect guard', () => {
     const clock = jest.spyOn(Date, 'now');
 
     clock.mockReturnValue(1000);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    clock.mockReturnValue(1000 + 119000);
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
     await drain();
@@ -428,7 +431,7 @@ describe('external feed reconnect guard', () => {
 
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
-    clock.mockReturnValue(1000 + 120000);
+    clock.mockReturnValue(1000 + 119000 + 120000);
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
     await drain();
