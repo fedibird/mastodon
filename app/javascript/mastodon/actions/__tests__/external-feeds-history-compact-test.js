@@ -3185,6 +3185,151 @@ describe('normal home and list history compact pages', () => {
     expect(failed.read().getIn(['relationships', '9', 'notifying_reblogs'])).toBe(true);
   });
 
+  it('keeps a non-history mute when an older history page arrives later', async () => {
+    let releaseHome;
+    let releaseList;
+    const both = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { muting: false })],
+      }),
+      timelines: { 'list:4': timelineRecord(['100', '80']) },
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseHome = () => resolve({
+              status: 200,
+              data: {
+                statuses: [compactStatus('150', '9', { content: '<p>author</p>' }), compactStatus('140', '4', { content: '<p>live</p>' })],
+                accounts: [account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: false })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return new Promise(resolve => {
+            releaseList = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('90', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('85', '9', { content: '<p>direct</p>' }),
+                  compactStatus('84', '4', { content: '<p>neighbour</p>' }),
+                ],
+                referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+                accounts: [account('8'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: false })],
+              },
+            });
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: memberPost,
+    }));
+    both.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    releaseHome();
+    await settle();
+    both.dispatch({
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [wireRelationship('9', { muting: true })],
+    });
+    expect(both.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting'])).toBeUndefined();
+    releaseList();
+    await settle();
+    const state = both.read();
+
+    expect(state.getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(state.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '84', '80']);
+    expect(shownStatus(state, '90').getIn(['quote', 'account', 'id'])).toBe('9');
+    expect(quoteMasked(state, shownStatus(state, '90'))).toBe(true);
+  });
+
+  it('does not stamp a notification field that a pending toggle keeps', async () => {
+    let releaseLater;
+    let releaseEarlier;
+    const both = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { following: true, notifying: false, notifying_reblogs: false, muting: false })],
+      }),
+      timelines: { 'list:4': timelineRecord(['100', '80']) },
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseEarlier = () => resolve({
+              status: 200,
+              data: {
+                statuses: [compactStatus('150', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }), compactStatus('140', '4', { content: '<p>live</p>' })],
+                referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+                accounts: [account('8'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { following: true, notifying: true, notifying_reblogs: true, muting: false })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return new Promise(resolve => {
+            releaseLater = () => resolve({
+              status: 200,
+              data: {
+                statuses: [compactStatus('90', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }), compactStatus('84', '4', { content: '<p>neighbour</p>' })],
+                referenced_statuses: [compactStatus('30', '9', { content: '<p>quoted</p>' })],
+                accounts: [account('8'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { following: true, notifying: true, notifying_reblogs: true, muting: true })],
+              },
+            });
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: memberPost,
+    }));
+    both.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    both.dispatch({ type: ACCOUNT_NOTIFICATIONS_REQUEST, id: '9', field: 'notifying' });
+    both.dispatch({ type: ACCOUNT_NOTIFICATIONS_REQUEST, id: '9', field: 'notifying_reblogs' });
+    releaseLater();
+    await settle();
+
+    expect(both.read().getIn(['relationships', '9', 'notifying'])).toBe(false);
+    expect(both.read().getIn(['relationships', '9', 'notifying_reblogs'])).toBe(false);
+    expect(both.read().getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(both.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'notifying'])).toBeUndefined();
+    expect(both.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'notifying_reblogs'])).toBeUndefined();
+    both.dispatch({ type: ACCOUNT_NOTIFICATIONS_FAIL, id: '9', field: 'notifying', error: new Error('offline') });
+    both.dispatch({ type: ACCOUNT_NOTIFICATIONS_FAIL, id: '9', field: 'notifying_reblogs', error: new Error('offline') });
+    releaseEarlier();
+    await settle();
+
+    expect(both.read().getIn(['relationships', '9', 'notifying'])).toBe(true);
+    expect(both.read().getIn(['relationships', '9', 'notifying_reblogs'])).toBe(true);
+    expect(both.read().getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '150', '140', '100']);
+    expect(both.read().getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '84', '80']);
+  });
+
   it('drops a late body when the stream clock moves and does not import it from the page', async () => {
     let release;
     const run = harness({

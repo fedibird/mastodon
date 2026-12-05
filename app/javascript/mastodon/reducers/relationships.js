@@ -31,7 +31,7 @@ import {
 import {
   ACCOUNT_NOTE_SUBMIT_SUCCESS,
 } from '../actions/account_notes';
-import { Map as ImmutableMap, fromJS } from 'immutable';
+import { Map as ImmutableMap, fromJS, is as immutableIs } from 'immutable';
 
 const normalizeRelationship = (state, relationship) => {
   const { account_subscribing: subscribing, ...other_relationship } = relationship;
@@ -117,6 +117,56 @@ const bumpHistoryTouchList = (state, ids, pendingDelta, fields) => {
   });
 
   return state;
+};
+
+// A pending notification keeps its current value in the reducer. Do not record
+// that field as adopted by the page. A pending block still accepts page true.
+const withoutPendingOverwrites = (state, historyFields) => {
+  const filtered = {};
+
+  Object.keys(historyFields || {}).forEach(id => {
+    const pending = state.getIn([HISTORY_TOUCH, String(id), 'pending']);
+    const intent = state.getIn([HISTORY_TOUCH, String(id), 'blockingIntent']);
+
+    filtered[id] = (historyFields[id] || []).filter(field => {
+      const count = pending && pending.get ? (pending.get(field) || 0) : 0;
+
+      return !(count > 0 && !(field === 'blocking' && intent === 'block'));
+    });
+  });
+
+  return filtered;
+};
+
+// A non-history fetch replaced these values, so an older history stamp no
+// longer explains them.
+const clearReplacedHistoryStamps = (previous, next, relationships) => {
+  (relationships || []).forEach(relationship => {
+    if (!relationship || relationship.id === undefined || relationship.id === null) {
+      return;
+    }
+
+    const key = String(relationship.id);
+    const before = previous.get(key);
+    const after = next.get(key);
+    let fetched = next.getIn([HISTORY_TOUCH, key, 'fetched']);
+
+    if (!fetched || !after || !after.get) {
+      return;
+    }
+
+    fetched.keySeq().forEach(field => {
+      const left = before && before.get ? before.get(field) : undefined;
+
+      if (!immutableIs(left, after.get(field))) {
+        fetched = fetched.delete(field);
+      }
+    });
+
+    next = next.setIn([HISTORY_TOUCH, key, 'fetched'], fetched);
+  });
+
+  return next;
 };
 
 // Fields a history page actually received and kept. A later request number
@@ -223,7 +273,11 @@ export default function relationships(state = initialState, action) {
   case RELATIONSHIPS_FETCH_SUCCESS: {
     const next = keepPendingRelationshipFields(state, normalizeRelationships(state, action.relationships), action.relationships);
 
-    return action.historyRequest ? noteHistoryFields(next, action.historyRequest, action.historyFields) : next;
+    if (!action.historyRequest) {
+      return clearReplacedHistoryStamps(state, next, action.relationships);
+    }
+
+    return noteHistoryFields(next, action.historyRequest, withoutPendingOverwrites(state, action.historyFields));
   }
   case DOMAIN_BLOCK_SUCCESS:
     return bumpHistoryTouchList(setDomainBlocking(state, action.accounts, true).update('updateCount', nextRelationshipGeneration), action.accounts, 0, ['domain_blocking']);

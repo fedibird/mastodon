@@ -577,8 +577,12 @@ const protectedRelationshipFields = (snapshot, current, id) => {
   const nowFields = now.get('fields') || ImmutableMap();
   const beforeFields = before && before.get ? (before.get('fields') || ImmutableMap()) : ImmutableMap();
   const pending = now.get('pending') || ImmutableMap();
+  const considered = new Set();
 
-  nowFields.keySeq().forEach(field => {
+  nowFields.keySeq().forEach(field => considered.add(field));
+  pending.keySeq().forEach(field => considered.add(field));
+
+  considered.forEach(field => {
     const pendingCount = pending.get(field) || 0;
     const nowRevision = nowFields.get(field) || 0;
     const beforeRevision = beforeFields.get(field) || 0;
@@ -636,16 +640,16 @@ const relationshipsKeepingLocalChanges = (current, snapshot, incoming, requestSe
         const currentValue = plainRelationshipValue(value);
         const previousValue = before && before.get ? plainRelationshipValue(before.get(key)) : undefined;
         const touch = relationshipTouch(current, normalized.id);
-        const fetched = touch && touch.get ? touch.get('fetched') : null;
         const fetchedAt = touch && touch.getIn ? (touch.getIn(['fetched', key]) || 0) : 0;
         const fetchedBefore = beforeTouch && beforeTouch.getIn ? (beforeTouch.getIn(['fetched', key]) || 0) : 0;
         const laterHistory = fetchedAt > requestSequence;
+        // The stamp explains the value only while that history write is still
+        // the value in the store. A non-history fetch clears it.
         const explainedByEarlierHistory = fetchedAt > fetchedBefore && fetchedAt <= requestSequence;
-        const anyHistoryStamp = !!(fetched && fetched.some && fetched.some(sequence => sequence > 0));
-        // A row that appeared from a non-history fetch, with no local ownership,
-        // stays ahead of this in-flight page. A local operation protects only
-        // its own fields, so the page can still fill the rest.
-        const createdByUnknownFetch = !existedAtRequest && protectedFields.size === 0 && !anyHistoryStamp;
+        // A local operation owns only its fields, so the page still fills the
+        // rest. A field with no history stamp, on a row that appeared from a
+        // non-history fetch, stays ahead of this page.
+        const createdByUnknownFetch = !existedAtRequest && protectedFields.size === 0 && !protectedFields.has(key) && fetchedAt === 0;
         const changedExisting = existedAtRequest && relationshipValuesDiffer(previousValue, currentValue) && !explainedByEarlierHistory;
         const keep = protectedFields.has(key) || laterHistory || createdByUnknownFetch || changedExisting || merged[key] === undefined;
 
