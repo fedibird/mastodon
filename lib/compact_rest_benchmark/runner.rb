@@ -76,7 +76,9 @@ module CompactRestBenchmark
         'cases_requested' => @case_names,
         'cases_missing' => missing,
         'warm_pair_shortfall' => short,
+        'equivalent_warm_pair_shortfall' => equivalent_warm_shortfall(session),
         'expected_warm_pairs' => @pairs,
+        'complete_means' => 'run_finished_without_sample_failure',
         'complete' => !session.stop && failures.empty? && missing.empty? && short.empty?,
       }
     end
@@ -87,6 +89,17 @@ module CompactRestBenchmark
       @case_names.select do |name|
         count = session.samples.count do |sample|
           sample['case'] == name && sample['phase'] == 'warm' && sample['layer'] == 'http_timeline' && sample['mode'] == 'nested' && sample['ok']
+        end
+        count < @pairs
+      end
+    end
+
+    def equivalent_warm_shortfall(session)
+      return [] if session.stop
+
+      @case_names.select do |name|
+        count = session.samples.count do |sample|
+          sample['case'] == name && sample['phase'] == 'warm' && sample['layer'] == 'http_timeline' && sample['mode'] == 'nested' && sample['ok'] && sample['cohort'] == 'equivalent'
         end
         count < @pairs
       end

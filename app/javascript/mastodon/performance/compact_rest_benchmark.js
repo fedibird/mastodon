@@ -97,17 +97,27 @@ export async function drainInflight() {
     await Promise.all(pending.map(item => item.then(() => undefined, () => undefined)));
     pending.forEach(item => inflight.delete(item));
   }
+
+  return inflight.size === 0;
 }
 
 function addTime(timing, key, elapsed) {
   timing[key] += elapsed;
 }
 
+let dispatchGeneration = 0;
+
 export function runDispatch(state, work) {
+  inflight.clear();
+  const token = ++dispatchGeneration;
   const actions = [];
   const timing = { syncReducer: 0, followupReducer: 0, syncThunk: 0, followupThunk: 0, phase: 'sync' };
   const holder = { state };
   const dispatch = (action) => {
+    if (token !== dispatchGeneration) {
+      return action;
+    }
+
     if (typeof action === 'function') {
       const reducerBefore = timing.syncReducer + timing.followupReducer;
       const thunkBefore = timing.syncThunk + timing.followupThunk;
@@ -153,11 +163,12 @@ export async function settleRun(run, flush) {
     await run.pending;
   }
 
-  await drainInflight();
+  const drained = await drainInflight();
+  let flushed = true;
 
   if (typeof flush === 'function') {
     await flush();
-    await drainInflight();
+    flushed = await drainInflight();
   }
 
   run.followup_reducer_ms = run.timing.followupReducer;
@@ -168,8 +179,11 @@ export async function settleRun(run, flush) {
   run.followup_actions = run.actions.slice(run.sync_action_count);
   run.settled_phases_sum_ms = run.phases_sum_ms + run.followup_reducer_ms + run.followup_thunk_ms;
   run.pending_timers = pendingTimerCount();
-  if (inflight.size > 0) {
+  run.pending_timers_scope = run.pending_timers === null ? 'unverified_without_fake_timers' : 'jest_fake_timers';
+  if (!drained || !flushed) {
     run.terminal = 'incomplete_inflight';
+    run.inflight_remaining = inflight.size;
+    inflight.clear();
   } else if (run.pending_timers) {
     run.terminal = 'incomplete_timers';
   } else {

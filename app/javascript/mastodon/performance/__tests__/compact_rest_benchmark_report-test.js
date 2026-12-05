@@ -4,13 +4,13 @@ jest.mock('../../api', () => ({
   __esModule: true,
   default: () => ({
     get: (...args) => {
-      const { getBenchBody, trackRequest } = require('../compact_rest_benchmark_report');
+      const { getBenchBody, relationshipRow, trackRequest } = require('../compact_rest_benchmark_report');
       recorded.push({ url: String(args[0]), params: args[1] && args[1].params });
 
       let promise;
       if (String(args[0]).includes('/relationships')) {
         const ids = Array.from(String(args[0]).matchAll(/id\[\]=([^&]+)/g)).map(match => match[1]);
-        promise = Promise.resolve({ data: ids.map(id => ({ id, following: false })) });
+        promise = Promise.resolve({ data: ids.map(id => relationshipRow(id)) });
       } else if (String(args[0]).includes('/filters')) {
         promise = Promise.resolve({ data: [] });
       } else {
@@ -35,12 +35,33 @@ import * as normalizer from '../../actions/importer/normalizer';
 
 import { createImportState } from '../compact_rest_benchmark';
 import {
+  boosterAuthorIds,
   buildReport,
   measureSample,
   pageFixture,
   paired,
+  quoteFixture,
+  relationshipContractMatch,
   REPORT_RUNTIME,
 } from '../compact_rest_benchmark_report';
+
+const COMPARED_SNAPSHOT = {
+  following: false,
+  delivery_following: false,
+  showing_reblogs: false,
+  notifying: false,
+  notifying_reblogs: false,
+  followed_by: false,
+  blocking: false,
+  blocked_by: false,
+  muting: false,
+  muting_notifications: false,
+  requested: false,
+  requested_by: false,
+  domain_blocking: false,
+  endorsed: false,
+  subscribing: {},
+};
 
 beforeEach(() => {
   recorded.length = 0;
@@ -198,8 +219,60 @@ describe('compact REST web report', () => {
     const dir = path.join(process.cwd(), 'tmp/compact_rest_benchmark');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'webui-report.json'), JSON.stringify(report));
-    expect(report.cases[0].incomplete).toBe(0);
+    report.cases.forEach(row => {
+      expect(row.incomplete).toBe(0);
+      expect(row.inequivalent).toBe(0);
+      expect(row.display_mismatches).toBe(0);
+      expect(row.prefill_incomplete).toBe(0);
+      expect(row.history.every(item => item.terminal === 'returned_promise_and_tracked_inflight')).toBe(true);
+      ['simulated_import', 'expandTimeline'].forEach(layer => {
+        ['nested', 'compact'].forEach(mode => {
+          ['cold_state', 'warm_state'].forEach(phase => {
+            expect(row.layers[layer][mode][phase].n).toBe(report.pairs);
+            expect(row.layers[layer][mode][phase].incomplete).toBe(0);
+            expect(row.layers[layer][mode][phase].inequivalent).toBe(0);
+          });
+        });
+      });
+    });
   }, 180000);
+
+  it('keeps quote_id and rejects relationship gaps that are not booster authors', async () => {
+    const fixture = quoteFixture(1);
+    const nested = await measureSample({
+      state: createImportState(),
+      mode: 'nested',
+      fixture,
+      via: 'simulated_import',
+      counters,
+      calls: recorded,
+    });
+    const quoter = nested.view.rows.find(row => row.id === '5100');
+    const quoted = nested.view.rows.find(row => row.id === '5000');
+    const snap = (id, blocking = false) => ({
+      ...COMPARED_SNAPSHOT,
+      id,
+      blocking,
+    });
+    const goodLeft = { 70: snap('70'), 60: snap('60') };
+    const goodRight = { 70: snap('70'), 60: snap('60') };
+    const blocked = { 70: snap('70'), 60: snap('60', true) };
+    const missing = { 70: snap('70') };
+
+    expect(quoter.quote_id).toBe('5000');
+    expect(quoted.quote_id).toBe(null);
+    const boostShape = { nested: [{ account: { id: '80' }, reblog: { account: { id: '60' }, quote: null } }] };
+    const boostLeft = { 60: snap('60') };
+    const boostRight = { 60: snap('60'), 80: snap('80') };
+
+    expect(relationshipContractMatch(goodLeft, goodRight, fixture).match).toBe(true);
+    expect(relationshipContractMatch(goodLeft, blocked, fixture).value_mismatch).toEqual(['60']);
+    expect(relationshipContractMatch(goodLeft, missing, fixture).missing_required).toEqual(['60']);
+    expect(relationshipContractMatch(boostLeft, { ...boostRight, 99: snap('99') }, boostShape).compact_extra).toEqual(['99']);
+    expect(relationshipContractMatch(boostLeft, boostRight, boostShape).match).toBe(true);
+    expect(relationshipContractMatch(boostLeft, boostRight, boostShape).booster_only).toEqual(['80']);
+    expect(boosterAuthorIds(boostShape).has('80')).toBe(true);
+  });
 
   it('counts filter revalidation with the same terminal condition', async () => {
     jest.useFakeTimers();

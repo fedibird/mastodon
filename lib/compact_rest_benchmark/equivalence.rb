@@ -10,15 +10,17 @@ module CompactRestBenchmark
       replies_count reblogs_count favourites_count
     ).freeze
     ACCOUNT_FIELDS = %w(username acct display_name locked bot).freeze
-    RELATIONSHIP_FIELDS = %w(
-      following followed_by blocking blocked_by muting requested
-      domain_blocking showing_reblogs notifying subscribing
+    RELATIONSHIP_BOOLEANS = %w(
+      following delivery_following showing_reblogs notifying notifying_reblogs
+      followed_by blocking blocked_by muting muting_notifications
+      requested requested_by domain_blocking endorsed
     ).freeze
     UNCOMPARED = %w(
       account_note account_fields preview_card application
       poll_votes_count poll_voters_count poll_voted poll_own_votes
       media_url media_preview_url emoji_url emoji_static_url
       emoji_reaction_me emoji_reaction_account_ids
+      relationship_note relationship_languages
     ).freeze
     SHAPE_NOTES = %w(
       top_level_array_versus_object
@@ -33,6 +35,10 @@ module CompactRestBenchmark
 
     def self.compare_relationships(compact_rows, endpoint_rows)
       new([], { 'relationships' => [] }).relationship_report(compact_rows, endpoint_rows)
+    end
+
+    def self.blank_relationship(id)
+      RELATIONSHIP_BOOLEANS.index_with { false }.merge('id' => id.to_s, 'account_subscribing' => {})
     end
 
     def initialize(nested, compact)
@@ -75,6 +81,8 @@ module CompactRestBenchmark
         'known_extra_relationship_ids' => (left.keys - right.keys).size,
         'shared_values_match' => mismatches.empty?,
         'acceptable' => mismatches.empty? && endpoint_only.zero?,
+        'compared_relationship_fields' => RELATIONSHIP_BOOLEANS + %w(account_subscribing),
+        'uncompared_relationship_fields' => %w(note languages),
         'shared_field_mismatches' => mismatches,
       }
     end
@@ -227,7 +235,8 @@ module CompactRestBenchmark
     end
 
     def relationship_row?(row)
-      row.is_a?(Hash) && row['id'].is_a?(String) && !row['id'].empty? && row.key?('following')
+      row.is_a?(Hash) && row['id'].is_a?(String) && !row['id'].empty? && row.key?('account_subscribing') &&
+        RELATIONSHIP_BOOLEANS.all? { |field| row[field] == true || row[field] == false }
     end
 
     def account_set_mismatches
@@ -305,9 +314,17 @@ module CompactRestBenchmark
     end
 
     def shared_mismatches(left, right, shared)
-      shared.flat_map do |id|
-        RELATIONSHIP_FIELDS.reject { |field| left[id][field] == right[id][field] }
-      end.uniq.sort
+      shared.flat_map { |id| relationship_field_mismatches(left[id], right[id]) }.uniq.sort
+    end
+
+    def relationship_field_mismatches(left, right)
+      names = RELATIONSHIP_BOOLEANS.reject { |field| boolean_field?(left, field) && boolean_field?(right, field) && left[field] == right[field] }
+      names << 'account_subscribing' unless left.key?('account_subscribing') && right.key?('account_subscribing') && left['account_subscribing'] == right['account_subscribing']
+      names
+    end
+
+    def boolean_field?(row, field)
+      row.key?(field) && (row[field] == true || row[field] == false)
     end
   end
 end

@@ -56,10 +56,42 @@ const baseStatus = (id, authorId) => ({
   quote: null,
 });
 
+export const COMPARED_RELATIONSHIP_FIELDS = [
+  'following', 'delivery_following', 'showing_reblogs', 'notifying', 'notifying_reblogs',
+  'followed_by', 'blocking', 'blocked_by', 'muting', 'muting_notifications',
+  'requested', 'requested_by', 'domain_blocking', 'endorsed', 'subscribing',
+];
+
+export function relationshipRow(id, overrides = {}) {
+  return {
+    id: String(id),
+    following: false,
+    delivery_following: false,
+    showing_reblogs: false,
+    notifying: false,
+    notifying_reblogs: false,
+    followed_by: false,
+    account_subscribing: {},
+    blocking: false,
+    blocked_by: false,
+    muting: false,
+    muting_notifications: false,
+    requested: false,
+    requested_by: false,
+    domain_blocking: false,
+    endorsed: false,
+    note: '',
+    languages: null,
+    ...overrides,
+    id: String(id),
+  };
+}
+
 const compactStatus = (status) => ({
   ...status,
   account: status.account.id,
   reblog: status.reblog ? status.reblog.id : null,
+  quote_id: status.quote_id || (status.quote && status.quote.id) || null,
   quote: status.quote ? status.quote.id : null,
 });
 
@@ -90,7 +122,7 @@ export function envelope(nested, referenced = []) {
       statuses: nested.map(compactStatus),
       referenced_statuses: referenced.map(compactStatus),
       accounts,
-      relationships: accounts.map(item => ({ id: item.id, following: false, followed_by: false, blocking: false, blocked_by: false, muting: false })),
+      relationships: accounts.map(item => relationshipRow(item.id)),
     },
   };
 }
@@ -135,6 +167,7 @@ export function quoteFixture(pairs = 4) {
     nested.push({
       ...baseStatus(5100 + index, 70 + index),
       quote: quoted,
+      quote_id: quoted.id,
     });
   }
 
@@ -253,34 +286,110 @@ const publicSample = (sample) => ({
   view_match: sample.view_match,
 });
 
+function relationshipSnapshot(state, id) {
+  const row = state.getIn(['relationships', id]);
+  const snap = {};
+
+  if (!row || typeof row.get !== 'function') {
+    return snap;
+  }
+
+  COMPARED_RELATIONSHIP_FIELDS.forEach(field => {
+    if (row.has(field)) {
+      const value = row.get(field);
+      snap[field] = value && typeof value.toJS === 'function' ? value.toJS() : value;
+    }
+  });
+  return snap;
+}
+
 function viewContract(state, timeline) {
   const base = displayContract(state);
   const items = state.getIn(['timelines', timeline, 'items'], ImmutableList());
+  const relationships = {};
+
+  base.relationship_ids.forEach(id => {
+    relationships[id] = relationshipSnapshot(state, id);
+  });
 
   return {
     status_ids: base.status_ids,
     account_ids: base.account_ids,
     relationship_ids: base.relationship_ids,
+    relationships,
     rows: base.rows,
     timeline_ids: items.map(id => String(id)).toArray(),
   };
 }
 
-function viewsMatch(left, right, allowRelationshipGap) {
+export function requiredRelationshipIds(fixture) {
+  const ids = new Set();
+
+  (fixture.nested || []).forEach(status => {
+    const source = status.reblog || status;
+    if (source.account && source.account.id) {
+      ids.add(String(source.account.id));
+    }
+    if (source.quote && source.quote.account && source.quote.account.id) {
+      ids.add(String(source.quote.account.id));
+    }
+  });
+  return ids;
+}
+
+export function boosterAuthorIds(fixture) {
+  const ids = new Set();
+
+  (fixture.nested || []).forEach(status => {
+    if (status.reblog && status.account && status.account.id) {
+      ids.add(String(status.account.id));
+    }
+  });
+  return ids;
+}
+
+export function relationshipContractMatch(left, right, fixture) {
+  const required = requiredRelationshipIds(fixture);
+  const boosters = boosterAuthorIds(fixture);
+  const leftIds = Object.keys(left || {});
+  const rightIds = Object.keys(right || {});
+  const missingRequired = Array.from(required).filter(id => !left[id] || !right[id]);
+  const nestedExtra = leftIds.filter(id => !required.has(id));
+  const compactOnly = rightIds.filter(id => !required.has(id));
+  const compactExtra = compactOnly.filter(id => !boosters.has(id));
+  const valueMismatch = Array.from(required).filter(id => left[id] && right[id] && !sameRelationship(left[id], right[id]));
+
+  return {
+    missing_required: missingRequired,
+    nested_extra: nestedExtra,
+    compact_extra: compactExtra,
+    value_mismatch: valueMismatch,
+    booster_only: compactOnly.filter(id => boosters.has(id)),
+    match: missingRequired.length === 0 && nestedExtra.length === 0 && compactExtra.length === 0 && valueMismatch.length === 0,
+  };
+}
+
+function sameRelationship(left, right) {
+  return COMPARED_RELATIONSHIP_FIELDS.every(field => Object.prototype.hasOwnProperty.call(left, field)
+    && Object.prototype.hasOwnProperty.call(right, field)
+    && JSON.stringify(left[field]) === JSON.stringify(right[field]));
+}
+
+function viewsMatch(left, right, fixture) {
   const rows = JSON.stringify(left.rows) === JSON.stringify(right.rows);
   const statuses = JSON.stringify(left.status_ids) === JSON.stringify(right.status_ids);
   const accounts = JSON.stringify(left.account_ids) === JSON.stringify(right.account_ids);
   const timelines = JSON.stringify(left.timeline_ids) === JSON.stringify(right.timeline_ids);
-  const relationships = JSON.stringify(left.relationship_ids) === JSON.stringify(right.relationship_ids);
+  const relationships = relationshipContractMatch(left.relationships, right.relationships, fixture);
 
   return {
     rows,
     statuses,
     accounts,
     timelines,
-    relationships,
-    relationship_gap: !relationships && allowRelationshipGap,
-    match: rows && statuses && accounts && timelines && (relationships || allowRelationshipGap),
+    relationships: relationships.match,
+    relationship_gap: relationships.booster_only,
+    match: rows && statuses && accounts && timelines && relationships.match,
   };
 }
 
@@ -294,22 +403,29 @@ const bucket = (samples) => {
 
     layers[sample.path] = layers[sample.path] || {};
     layers[sample.path][sample.mode] = layers[sample.path][sample.mode] || {};
-    const box = layers[sample.path][sample.mode][sample.phase] || { samples: [] };
-    box.samples.push(publicSample(sample));
+    const box = layers[sample.path][sample.mode][sample.phase] || { recorded: [] };
+    box.recorded.push(sample);
     layers[sample.path][sample.mode][sample.phase] = box;
   });
 
   Object.keys(layers).forEach(path => {
     Object.keys(layers[path]).forEach(mode => {
       Object.keys(layers[path][mode]).forEach(phase => {
-        const rows = layers[path][mode][phase].samples;
+        const recorded = layers[path][mode][phase].recorded;
+        const success = recorded.filter(sample => sample.cohort === 'equivalent');
         const summary = {};
         METRICS.forEach(metric => {
-          summary[metric] = metricSummary(rows.map(row => row[metric]));
+          summary[metric] = metricSummary(success.map(row => row[metric]));
         });
-        layers[path][mode][phase].n = rows.length;
-        layers[path][mode][phase].orders = rows.map(row => row.order);
-        layers[path][mode][phase].summary = summary;
+        layers[path][mode][phase] = {
+          n: success.length,
+          recorded_n: recorded.length,
+          incomplete: recorded.filter(sample => sample.cohort === 'incomplete').length,
+          inequivalent: recorded.filter(sample => sample.cohort === 'inequivalent').length,
+          orders: success.map(row => row.order),
+          summary,
+          samples: success.map(publicSample),
+        };
       });
     });
   });
@@ -322,8 +438,8 @@ function pairedByPhase(samples) {
 
   ['simulated_import', 'expandTimeline'].forEach(path => {
     ['cold_state', 'warm_state'].forEach(phase => {
-      const nested = samples.filter(sample => sample.path === path && sample.mode === 'nested' && sample.phase === phase);
-      const compact = samples.filter(sample => sample.path === path && sample.mode === 'compact' && sample.phase === phase);
+      const nested = samples.filter(sample => sample.path === path && sample.mode === 'nested' && sample.phase === phase && sample.cohort === 'equivalent');
+      const compact = samples.filter(sample => sample.path === path && sample.mode === 'compact' && sample.phase === phase && sample.cohort === 'equivalent');
       const byPair = {};
       compact.forEach(sample => {
         byPair[sample.pair] = sample;
@@ -373,6 +489,7 @@ export async function buildReport({ calls, pairs = 20, warmup = 2, counters }) {
     async_elapsed_ms: 'wall of returned promises and tracked in-flight work, including mock wait and response-handler CPU. Not a pure wait.',
     followup_thunk_ms: 'CPU inside dispatched thunks after the response, excluding reducer time. importFetchedAccounts normalizes before dispatch, so that part stays in async_unseparated_ms.',
     json_parse_scope: 'harness parse of fixture text for simulated import. expandTimeline mock returns the object, so its parse is unmeasured.',
+    compared_fields: 'status rows including quote_id, timeline ids, and relationship booleans plus subscribing after the reducer. note and languages are not compared. Not full Redux equality.',
     measured: ['simulated_import', 'expandTimeline_compact_body', 'expandTimeline_array_fallback', 'simulated_history_0_1_many'],
     unmeasured: ['browser_side_by_side', 'issue_882_real_history_path', 'react_commit', 'browser_gc', 'peak_memory', 'expandTimeline_response_json_parse'],
     cases: built,
@@ -409,6 +526,7 @@ async function prefillStates(fixture, calls, counters) {
   const prefilled = {};
   const vias = ['simulated_import', 'expandTimeline'];
   const modes = ['nested', 'compact'];
+  let incomplete = 0;
 
   for (let viaIndex = 0; viaIndex < vias.length; viaIndex += 1) {
     for (let modeIndex = 0; modeIndex < modes.length; modeIndex += 1) {
@@ -422,31 +540,45 @@ async function prefillStates(fixture, calls, counters) {
         counters,
         calls,
       });
+      if (sample.terminal !== 'returned_promise_and_tracked_inflight') {
+        incomplete += 1;
+      }
       prefilled[`${via}:${mode}`] = sample.state;
     }
   }
 
-  return prefilled;
+  return { prefilled, incomplete };
 }
+
+const TERMINAL_OK = 'returned_promise_and_tracked_inflight';
 
 async function runCase(name, fixture, pairs, warmup, calls, counters) {
   const samples = [];
-  const allowRelationshipGap = name === 'boosts_40';
 
   await runPhase(samples, fixture, 'cold_state', pairs, calls, counters, {});
   if (warmup > 0) {
     await runPhase(samples, fixture, 'warmup', warmup, calls, counters, {});
   }
-  const prefilled = await prefillStates(fixture, calls, counters);
-  await runPhase(samples, fixture, 'warm_state', pairs, calls, counters, prefilled);
+  const filled = await prefillStates(fixture, calls, counters);
+  await runPhase(samples, fixture, 'warm_state', pairs, calls, counters, filled.prefilled);
 
   samples.forEach(sample => {
     const partner = samples.find(other => other.pair === sample.pair && other.path === sample.path && other.mode !== sample.mode && other.phase === sample.phase);
     if (!partner || sample.mode !== 'nested') {
       return;
     }
-    sample.view_match = viewsMatch(sample.view, partner.view, allowRelationshipGap);
-    partner.view_match = sample.view_match;
+    const view = viewsMatch(sample.view, partner.view, fixture);
+    const terminalOk = sample.terminal === TERMINAL_OK && partner.terminal === TERMINAL_OK;
+    let cohort = 'inequivalent';
+    if (!terminalOk) {
+      cohort = 'incomplete';
+    } else if (view.match) {
+      cohort = 'equivalent';
+    }
+    sample.view_match = view;
+    partner.view_match = view;
+    sample.cohort = cohort;
+    partner.cohort = cohort;
   });
 
   const inserted = [0, Math.min(1, fixture.nested.length), Math.min(3, fixture.nested.length)];
@@ -480,10 +612,12 @@ async function runCase(name, fixture, pairs, warmup, calls, counters) {
     name,
     count: fixture.nested.length,
     fetch_shape: 'full_page_fixture_not_since_id',
-    relationship_gap: allowRelationshipGap ? 'compact_relationships_include_booster_accounts_nested_get_uses_original_authors' : null,
+    relationship_gap: name === 'boosts_40' ? 'compact_relationships_may_include_only_booster_wrapper_authors' : null,
     display_compared: compared.length,
-    display_mismatches: compared.filter(sample => !sample.view_match.match).length,
+    display_mismatches: compared.filter(sample => sample.cohort === 'inequivalent').length,
+    inequivalent: samples.filter(sample => sample.mode === 'nested' && sample.cohort === 'inequivalent').length,
     incomplete: incomplete.length,
+    prefill_incomplete: filled.incomplete,
     layers: bucket(samples),
     paired: pairedByPhase(samples),
     history,

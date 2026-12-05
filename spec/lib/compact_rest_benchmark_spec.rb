@@ -81,7 +81,7 @@ RSpec.describe CompactRestBenchmark do
         'statuses' => [nested_status.merge('account' => 'a1')],
         'referenced_statuses' => [],
         'accounts' => [account],
-        'relationships' => [{ 'id' => 'a1', 'following' => false }],
+        'relationships' => [CompactRestBenchmark::Equivalence.blank_relationship('a1')],
       }
 
       report = CompactRestBenchmark::Equivalence.compare([nested_status], compact)
@@ -96,7 +96,7 @@ RSpec.describe CompactRestBenchmark do
         'statuses' => [nested_status.merge('account' => 'a1', 'content' => '<p>other</p>')],
         'referenced_statuses' => [],
         'accounts' => [account],
-        'relationships' => [{ 'id' => 'a1', 'following' => false }],
+        'relationships' => [CompactRestBenchmark::Equivalence.blank_relationship('a1')],
       }
 
       report = CompactRestBenchmark::Equivalence.compare([nested_status], compact)
@@ -113,7 +113,7 @@ RSpec.describe CompactRestBenchmark do
         'statuses' => [right],
         'referenced_statuses' => [],
         'accounts' => [account],
-        'relationships' => [{ 'id' => 'a1', 'following' => false }],
+        'relationships' => [CompactRestBenchmark::Equivalence.blank_relationship('a1')],
       }
 
       report = CompactRestBenchmark::Equivalence.compare([left], compact)
@@ -167,12 +167,12 @@ RSpec.describe CompactRestBenchmark do
 
     it 'separates extra relationship ids from shared field mismatches' do
       extra = CompactRestBenchmark::Equivalence.compare_relationships(
-        [{ 'id' => 'a', 'following' => false }, { 'id' => 'b', 'following' => false }],
-        [{ 'id' => 'a', 'following' => false }]
+        [CompactRestBenchmark::Equivalence.blank_relationship('a'), CompactRestBenchmark::Equivalence.blank_relationship('b')],
+        [CompactRestBenchmark::Equivalence.blank_relationship('a')]
       )
       shared = CompactRestBenchmark::Equivalence.compare_relationships(
-        [{ 'id' => 'a', 'following' => true }],
-        [{ 'id' => 'a', 'following' => false }]
+        [CompactRestBenchmark::Equivalence.blank_relationship('a').merge('following' => true)],
+        [CompactRestBenchmark::Equivalence.blank_relationship('a')]
       )
 
       expect(extra['ids_match']).to eq(false)
@@ -184,8 +184,19 @@ RSpec.describe CompactRestBenchmark do
       expect(shared['shared_field_mismatches']).to eq(['following'])
     end
 
+    it 'does not treat two absent relationship booleans as equal' do
+      right = CompactRestBenchmark::Equivalence.blank_relationship('a').except('blocking')
+      report = CompactRestBenchmark::Equivalence.compare_relationships(
+        [CompactRestBenchmark::Equivalence.blank_relationship('a')],
+        [right]
+      )
+
+      expect(report['acceptable']).to eq(false)
+      expect(report['shared_field_mismatches']).to include('blocking')
+    end
+
     it 'rejects an empty compact relationship list when the endpoint has the accounts' do
-      missing = CompactRestBenchmark::Equivalence.compare_relationships([], [{ 'id' => 'a', 'following' => false }])
+      missing = CompactRestBenchmark::Equivalence.compare_relationships([], [CompactRestBenchmark::Equivalence.blank_relationship('a')])
       swapped = row_for('s1', 'quoter', 'quote' => row_for('q1', 'quoted'))
       compact = compact_from([swapped], [swapped['quote']])
       compact['referenced_statuses'][0]['account'] = 'quoter'
@@ -220,7 +231,7 @@ RSpec.describe CompactRestBenchmark do
         'statuses' => rows.map { |row| compact_node(row) },
         'referenced_statuses' => referenced.map { |row| compact_node(row) },
         'accounts' => accounts.values,
-        'relationships' => accounts.values.map { |person| { 'id' => person['id'], 'following' => false } },
+        'relationships' => accounts.values.map { |person| CompactRestBenchmark::Equivalence.blank_relationship(person['id']) },
       }
     end
 
@@ -498,10 +509,10 @@ RSpec.describe CompactRestBenchmark do
     it 'drops a relationship field mismatch from the combined equivalent count' do
       harness = CohortHarness.new
       page = compact_page(nested_page)
-      page['relationships'] = [{ 'id' => 'a1', 'following' => false }]
+      page['relationships'] = [CompactRestBenchmark::Equivalence.blank_relationship('a1')]
       harness.add('alpha', 'warm-0', [nested_page], page)
       harness.add_relationship('alpha', 'warm-0')
-      harness.remember_relationship(Struct.new(:name).new('alpha'), 'warm-0', [{ 'id' => 'a1', 'following' => true }])
+      harness.remember_relationship(Struct.new(:name).new('alpha'), 'warm-0', [CompactRestBenchmark::Equivalence.blank_relationship('a1').merge('following' => true)])
       report = CompactRestBenchmark::Aggregate.report(harness.samples, harness.notes)
       combined = report.dig('cases', 0, 'timeline_plus_relationship_get', 'paired_nested_plus_relationship_minus_compact', 'wall_ms')
 
@@ -575,6 +586,6 @@ def compact_page(row)
     'statuses' => [row.merge('account' => row['account']['id'])],
     'referenced_statuses' => [],
     'accounts' => [row['account']],
-    'relationships' => [{ 'id' => 'a1', 'following' => false }],
+    'relationships' => [CompactRestBenchmark::Equivalence.blank_relationship('a1')],
   }
 end

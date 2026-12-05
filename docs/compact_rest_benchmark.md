@@ -94,7 +94,8 @@ Jest は実 importer、normalizer、reducer を呼びます。数えるものは
 - 履歴の挿入 0 / 1 / 複数。追加の relationships GET は 0。
 - `filterMatches.baseline` があるときの `/api/v2/filters`。
 - 同じ `updated_at` と本文の再 import で translation が残ること。
-- primary だけが timeline items に入ること。参照先は status state に入る。
+- primary だけが timeline items に入ること。参照先は status state に入る。引用は `quote_id` で解決する。
+- 関係の比較対象は following、delivery_following、showing_reblogs、notifying、notifying_reblogs、followed_by、blocking、blocked_by、muting、muting_notifications、requested、requested_by、domain_blocking、endorsed、subscribing です。note と languages は見ていません。compact にだけ許す ID はブーストした投稿者です。
 
 `runtime` は `not_a_browser_profile` です。Jest のミリ秒をブラウザ実測と呼ばないでください。React commit、GC、peak memory は Jest では未測定です。
 
@@ -113,7 +114,7 @@ Jest は実 importer、normalizer、reducer を呼びます。数えるものは
 
 - 通常は配列、compact は `statuses` / `referenced_statuses` / `accounts` / `relationships` です。
 - compact の `account` / `reblog` / `quote` は ID です。
-- タイムライン応答の `RelationshipSerializer` は compact だけがソースアカウントごとに作ります。通常形式の追加関係は、WebUI の `fetchRelationshipsFromStatuses` と同じ ID 抽出で別 GET します。ブーストでは元投稿のアカウントを見に行き、ブーストしたアカウントは含めません。compact の relationships はそのブーストしたアカウントも含みます。重なる ID の関係フィールドは比較します。
+- タイムライン応答の `RelationshipSerializer` は compact だけがソースアカウントごとに作ります。通常形式の追加関係は、WebUI の `fetchRelationshipsFromStatuses` と同じ ID 抽出で別 GET します。ブーストでは元投稿のアカウントを見に行き、ブーストしたアカウントは含めません。compact の relationships はそのブーストしたアカウントも含みます。重なる ID は `following` `delivery_following` `showing_reblogs` `notifying` `notifying_reblogs` `followed_by` `blocking` `blocked_by` `muting` `muting_notifications` `requested` `requested_by` `domain_blocking` `endorsed` と `account_subscribing` を、キーの存在と型まで見て比較します。`note` と `languages` は未比較です。WebUI は `account_subscribing` を reducer で `subscribing` にします。
 - 小さい JSON では `gzip_bytes` が `raw_bytes` より大きくなることがあります。Rack::Deflater の本体長とも別です。
 - 通常形式が同じ元投稿をブーストの数だけ埋め込むのは、参照先 ID の集合が同じなら非等価ではありません。埋め込み回数は `nested_embed_count`、compact の参照行の重複は `compact_duplicate_referenced_rows` です。compact の重複行は非等価です。
 
