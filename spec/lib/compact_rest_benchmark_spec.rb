@@ -159,7 +159,7 @@ RSpec.describe CompactRestBenchmark do
     it 'compares a primary fully when that id is also a nested quote' do
       quoted = row_for('s1', 'author1', 'quote' => nil)
       nested_quote = quoted.merge('quote' => nil, 'quote_muted' => true)
-      quoter = row_for('q1', 'quoter', 'quote' => nested_quote)
+      quoter = row_for('q1', 'quoter', 'quote' => nested_quote, 'quote_id' => 's1')
       compact = compact_from([quoter, quoted], [])
       changed = compact.deep_dup
       changed['statuses'].find { |row| row['id'] == 's1' }['content'] = '<p>changed</p>'
@@ -231,12 +231,17 @@ RSpec.describe CompactRestBenchmark do
       also = row_for('d1', 'authord', 'quote' => target, 'quote_id' => 'c1')
       missing_required = compact_from([quoter, also], [quoted])
       present = compact_from([quoter, also], [quoted, target])
-      official = compact.deep_dup
-      official['statuses'][0].delete('quote')
+      dropped_key = compact.deep_dup
+      dropped_key['statuses'][0].delete('quote')
+      both_nested = [quoter.deep_dup]
+      both_nested[0].delete('quote_id')
+      both_compact = compact.deep_dup
+      both_compact['statuses'][0].delete('quote_id')
 
       expect(compact['referenced_statuses'][0]['quote']).to eq('c1')
       expect(CompactRestBenchmark::Equivalence.compare([quoter], compact)['equivalent']).to eq(true)
-      expect(CompactRestBenchmark::Equivalence.compare([quoter], official)['equivalent']).to eq(true)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], dropped_key)['content_field_mismatches']).to include('quote')
+      expect(CompactRestBenchmark::Equivalence.compare(both_nested, both_compact)['content_field_mismatches']).to include('quote_id')
       expect(CompactRestBenchmark::Equivalence.compare([quoter], dropped)['content_field_mismatches']).to include('quote_id')
       expect(CompactRestBenchmark::Equivalence.compare([quoter], typed)['content_field_mismatches']).to include('quote_id')
       expect(CompactRestBenchmark::Equivalence.compare([quoter], other)['equivalent']).to eq(false)

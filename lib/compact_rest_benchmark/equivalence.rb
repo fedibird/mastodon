@@ -212,6 +212,7 @@ module CompactRestBenchmark
       return ['quote_id'] if left_kind == :invalid || right_kind == :invalid
       return ['quote_id'] if left_kind != right_kind
       return ['quote_id'] if left_kind == :string && left_value != right_value
+      return ['quote_id'] if left_kind == :absent && (embedded_quote_id(left) || embedded_quote_id(right))
 
       []
     end
@@ -228,13 +229,8 @@ module CompactRestBenchmark
 
     def quote_embed_mismatches(left, right, nested_quote)
       return [] if nested_quote
-      return [] if official_quote_omission?(left) || official_quote_omission?(right)
 
       embedded_quote_id(left) == embedded_quote_id(right) ? [] : ['quote']
-    end
-
-    def official_quote_omission?(node)
-      node.is_a?(Hash) && !node.key?('quote') && quote_id_kind(node).first == :string
     end
 
     def quote_id_conflicts(rows)
