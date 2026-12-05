@@ -364,7 +364,7 @@ const withRevision = (status, revision) => {
 // exists, a newer observed revision still renders with the applied rules.
 // An older payload must not bring reactions back or lower the revision
 // stored on the status. Server-filtered reactions are not reconstructed.
-export const guardImportedReactions = (previous, status, rules, reactionsAccepted, appliedRevision, observedRevision) => {
+export const guardImportedReactions = (previous, status, rules, reactionsAccepted, appliedRevision, observedRevision, offProjection = false) => {
   if (!status || typeof status !== 'object') {
     return status;
   }
@@ -375,8 +375,20 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
   const observedAhead = hasAppliedRevision && observedRevision !== null && observedRevision !== undefined && revisionStale(observedRevision, appliedRevision);
   const waitingWithoutSnapshot = !hasAppliedRevision && observedRevision !== null && observedRevision !== undefined;
 
-  if (incoming !== null && incoming !== undefined && current !== null && current !== undefined && revisionStale(current, incoming)) {
+  // Effects-off statuses are stamped 0. That stamp may replace a higher
+  // collection revision. A rev 0 payload is not authoritative once effects
+  // are on again.
+  const serverOff = offProjection === true && String(incoming) === '0';
+
+  if (!serverOff && incoming !== null && incoming !== undefined && current !== null && current !== undefined && revisionStale(current, incoming)) {
     return keepPreviousReactions(previous, status);
+  }
+
+  if (serverOff) {
+    const accepted = { ...status, emoji_mutes_revision: '0' };
+    delete accepted.emoji_reactions_withheld;
+    delete accepted.emoji_reactions_restore_at;
+    return accepted;
   }
 
   // No applied snapshot yet, or the viewer has not accepted events: do not
@@ -405,7 +417,7 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
     const kept = withRevision(keepPreviousReactions(previous, status), globallyStale ? appliedRevision : null);
 
     if (payloadAhead && kept && typeof kept === 'object') {
-      return { ...kept, emoji_reactions_withheld: true };
+      return { ...kept, emoji_reactions_restore_at: String(incoming) };
     }
 
     return kept;
@@ -420,10 +432,13 @@ export const guardImportedReactions = (previous, status, rules, reactionsAccepte
   };
 
   if (payloadAhead) {
-    accepted.emoji_reactions_withheld = true;
+    delete accepted.emoji_reactions_withheld;
+    accepted.emoji_reactions_restore_at = String(incoming);
     accepted.emoji_mutes_revision = String(incoming);
     return accepted;
   }
+
+  delete accepted.emoji_reactions_restore_at;
 
   delete accepted.emoji_reactions_withheld;
 

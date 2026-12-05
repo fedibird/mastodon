@@ -40,12 +40,12 @@ import { normalizeStatusTranslation } from '../actions/importer/normalizer';
 import { me } from '../initial_state';
 import { Map as ImmutableMap, List, fromJS } from 'immutable';
 import { guardImportedReactions, projectStatusReactions, projectStreamReaction, reactionTokenStale, revisionStale } from '../features/emoji/emoji_mute_projection';
-import { appliedEmojiMuteRevision, currentEmojiMutes, emojiReactionEventsAccepted, observedEmojiMuteRevision } from '../features/emoji/emoji_mute_store';
+import { appliedEmojiMuteRevision, currentEmojiMutes, emojiMuteOffProjectionActive, emojiReactionEventsAccepted, observedEmojiMuteRevision } from '../features/emoji/emoji_mute_store';
 import { emojiReactionsForStatus } from '../utils/emoji_reactions';
 import { EMOJI_MUTES_APPLY } from '../actions/emoji_mutes';
 
 const protectEmojiReactionProjection = (previous, status) => (
-  guardImportedReactions(previous, status, currentEmojiMutes(), emojiReactionEventsAccepted(), appliedEmojiMuteRevision(), observedEmojiMuteRevision())
+  guardImportedReactions(previous, status, currentEmojiMutes(), emojiReactionEventsAccepted(), appliedEmojiMuteRevision(), observedEmojiMuteRevision(), emojiMuteOffProjectionActive())
 );
 
 const importStatus = (state, status) => {

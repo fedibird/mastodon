@@ -30,6 +30,9 @@ let snapshotEstablished = false;
 // A display snapshot can be the previous OFF list. This is true only after
 // an enabled rules document for the current boot has actually been adopted.
 let enabledRulesAdopted = false;
+// Collection revision does not change when effects turn off. This is the
+// mode the visible reactions were projected with.
+let projectionEffectsEnabled = false;
 let enabledRulesFetchOwned = false;
 let adoptionSerial = 0;
 let notificationFetchEpoch = 0;
@@ -142,6 +145,10 @@ export function emojiMuteDisplaySnapshotEstablished() {
 
 export function emojiMuteEnabledRulesAdopted() {
   return enabledRulesAdopted && currentEmojiMuteBoot().availability === 'enabled';
+}
+
+export function emojiMuteOffProjectionActive() {
+  return snapshotEstablished && !projectionEffectsEnabled;
 }
 
 export function emojiMuteRulesRequestInFlight() {
@@ -266,6 +273,7 @@ export function resetEmojiMuteSession() {
   snapshotEstablished = false;
   enabledRulesAdopted = false;
   enabledRulesFetchOwned = false;
+  projectionEffectsEnabled = false;
   adoptionSerial = 0;
   authorizationFailure = null;
   temporaryIgnore = false;
@@ -316,6 +324,7 @@ export function applyEmojiMuteDisabledDocument(explicit = false) {
   settled = true;
   snapshotEstablished = true;
   enabledRulesAdopted = false;
+  projectionEffectsEnabled = false;
   appliedRevision = appliedRevision || '0';
   observedRevision = appliedRevision;
   mutes = [];
@@ -381,8 +390,86 @@ function documentPreference(document) {
   return null;
 }
 
-function adopt(document, minRevision, preferenceGeneration) {
+const EFFECT_KEYS = ['replace_in_text', 'reject_reactions_to_own_posts', 'hide_reactions', 'hide_in_picker'];
+
+function presentEmojiIdentity(emoji) {
+  if (!emoji || typeof emoji !== 'object' || Array.isArray(emoji)) {
+    return false;
+  }
+
+  if (emoji.kind === 'unicode') {
+    return typeof emoji.native === 'string' && emoji.native !== '';
+  }
+
+  if (emoji.kind === 'custom' && emoji.scope === 'local') {
+    return emoji.custom_emoji_id !== null && emoji.custom_emoji_id !== undefined && String(emoji.custom_emoji_id) !== '';
+  }
+
+  if (emoji.kind === 'custom' && emoji.scope === 'remote') {
+    return typeof emoji.domain === 'string' && emoji.domain !== '' && typeof emoji.shortcode === 'string' && emoji.shortcode !== '';
+  }
+
+  return false;
+}
+
+function presentRule(rule) {
+  if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
+    return false;
+  }
+
+  if (!presentEmojiIdentity(rule.emoji)) {
+    return false;
+  }
+
+  if (!rule.effects || typeof rule.effects !== 'object' || Array.isArray(rule.effects)) {
+    return false;
+  }
+
+  const effectsValid = EFFECT_KEYS.every(key => (
+    !Object.prototype.hasOwnProperty.call(rule.effects, key) || typeof rule.effects[key] === 'boolean'
+  ));
+
+  if (!effectsValid) {
+    return false;
+  }
+
+  if (rule.detail !== undefined && rule.detail !== null && (typeof rule.detail !== 'object' || Array.isArray(rule.detail))) {
+    return false;
+  }
+
+  if (rule.replacement !== undefined && rule.replacement !== null && typeof rule.replacement !== 'string') {
+    return false;
+  }
+
+  if (rule.revision !== undefined && rule.revision !== null && !REVISION.test(String(rule.revision))) {
+    return false;
+  }
+
+  return true;
+}
+
+function presentDocument(document) {
   if (!document || !Array.isArray(document.emoji_mutes) || !REVISION.test(String(document.revision))) {
+    return false;
+  }
+
+  if (document.enabled !== undefined && document.enabled !== true && document.enabled !== false) {
+    return false;
+  }
+
+  if (document.emoji_mute_enabled !== undefined && document.emoji_mute_enabled !== true && document.emoji_mute_enabled !== false) {
+    return false;
+  }
+
+  if (document.preference_revision !== undefined && document.preference_revision !== null && document.preference_revision !== '' && !REVISION.test(String(document.preference_revision))) {
+    return false;
+  }
+
+  return document.emoji_mutes.every(presentRule);
+}
+
+function adopt(document, minRevision, preferenceGeneration) {
+  if (!document || !REVISION.test(String(document.revision))) {
     throw new Error('Invalid emoji mute document');
   }
 
@@ -390,6 +477,7 @@ function adopt(document, minRevision, preferenceGeneration) {
   const preference = documentPreference(document);
 
   // An older list must not turn the feature on or off after a newer list.
+  // Its item shape does not matter, and it must not fail the newer sync.
   if (appliedRevision !== null && compareRevision(next, appliedRevision) < 0) {
     return mutes;
   }
@@ -402,6 +490,12 @@ function adopt(document, minRevision, preferenceGeneration) {
   // response below that revision is never an authoritative document.
   if (observedRevision !== null && compareRevision(next, observedRevision) < 0) {
     return mutes;
+  }
+
+  // Reject the whole document before any snapshot field changes. An empty
+  // list is valid. detail may be absent or say the emoji is unavailable.
+  if (!presentDocument(document)) {
+    throw new Error('Invalid emoji mute document');
   }
 
   if (preference === false) {
@@ -430,6 +524,7 @@ function adopt(document, minRevision, preferenceGeneration) {
     settled = true;
     snapshotEstablished = true;
     enabledRulesAdopted = currentEmojiMuteBoot().availability === 'enabled';
+    projectionEffectsEnabled = preference !== false;
     authorizationFailure = null;
     adoptionSerial += 1;
   }
@@ -726,6 +821,7 @@ export function installEmojiMutesForTests(document) {
   settled = true;
   snapshotEstablished = true;
   enabledRulesAdopted = currentEmojiMuteBoot().availability === 'enabled';
+  projectionEffectsEnabled = currentEmojiMuteBoot().availability !== 'disabled';
   authorizationFailure = null;
   notifyEmojiMuteDocument();
 }

@@ -209,6 +209,10 @@ export default function emojiMutes(state = initialState, action) {
     return withDisplay(next.set('failure', null));
   }
   case EMOJI_MUTES_SYNC_SETTLED:
+    if (action.succeeded === true && snapshotEstablished(state)) {
+      return state.set('syncPhase', 'idle').set('syncFailure', null);
+    }
+
     if (snapshotEstablished(state) && state.get('syncPhase') === 'loading') {
       return state.set('syncPhase', 'idle');
     }

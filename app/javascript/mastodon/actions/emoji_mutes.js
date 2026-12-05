@@ -27,6 +27,7 @@ import {
   beginEmojiMutePreferenceConfirmation,
   emojiMuteDisplaySnapshotEstablished,
   emojiMuteEnabledRulesAdopted,
+  emojiMuteOffProjectionActive,
   emojiMuteRulesRequestInFlight,
   emojiMuteRulesRequest,
   emojiMuteEnabledRulesFetchOwned,
@@ -179,7 +180,10 @@ function applyAuthoritativeEmojiMutePreference(enabled, explicit, notificationRe
       if (boot.availability === 'disabled' && boot.explicit === explicitOff) {
         // The saved row did not change. Release a reconnect confirmation
         // that is still open, without touching the snapshot on screen.
+        // This read is the current preference result, so a failure recorded
+        // for that same check is no longer the latest outcome.
         abandonEmojiMutePreferenceConfirmation();
+        dispatch({ type: EMOJI_MUTES_SYNC_SETTLED, succeeded: true });
         return Promise.resolve(null);
       }
 
@@ -394,13 +398,33 @@ const needsRestore = (state, id) => {
 
   const revision = status.get('emoji_mutes_revision');
 
-  return revision !== null && revision !== undefined && revisionStale(applied, revision);
+  if (revision !== null && revision !== undefined && revisionStale(applied, revision)) {
+    return true;
+  }
+
+  // Effects-off projections are stamped 0. A status still carrying the
+  // collection revision was drawn while effects were on.
+  return emojiMuteOffProjectionActive() && revision !== null && revision !== undefined && String(revision) !== '0';
 };
 
 // A status imported while the mute document was unsettled can lack both
 // reactions and a revision. Refetch it only after the viewer rules are ready.
 const needsWithheldRestore = (state, id) => emojiReactionEventsAccepted() &&
   state.getIn(['statuses', id, 'emoji_reactions_withheld']) === true;
+
+// A payload newer than the applied rules was projected locally. Refetch it
+// only after a document at that server revision has been adopted.
+const needsProjectionRestore = (state, id) => {
+  const status = state.getIn(['statuses', id]);
+  const needed = status && typeof status.get === 'function' ? status.get('emoji_reactions_restore_at') : null;
+  const applied = appliedEmojiMuteRevision();
+
+  if (needed === null || needed === undefined || applied === null || applied === undefined) {
+    return false;
+  }
+
+  return !revisionStale(String(needed), String(applied));
+};
 
 // A custom group from a cache written before parts has a domain or URL and
 // no identity list. Hiding it by the representative domain would drop a
@@ -428,7 +452,7 @@ const hasLegacyCustomGroup = status => {
 };
 
 const statusNeedsFetch = (state, id, withheldOnly = false) => {
-  if (needsWithheldRestore(state, id)) {
+  if (needsProjectionRestore(state, id) || needsWithheldRestore(state, id)) {
     return true;
   }
 
@@ -1039,6 +1063,7 @@ export function syncEmojiMutes(options = {}) {
     const previousRevision = appliedEmojiMuteRevision();
     const previousSignature = hideReactionSignature(currentEmojiMutes());
     const adoptionBefore = emojiMuteAdoptionSerial();
+    const effectsBefore = emojiMuteOffProjectionActive();
     const pending = options.changed ? noteEmojiMutesChanged(options.changed) : loadEmojiMutes({
       force: options.verify === true,
       strict: options.verify === true,
@@ -1108,7 +1133,8 @@ export function syncEmojiMutes(options = {}) {
 
       const nextRevision = appliedEmojiMuteRevision();
       const nextSignature = hideReactionSignature(mutes);
-      const sameDocument = previousRevision !== null && previousRevision === nextRevision;
+      const effectsChanged = effectsBefore !== emojiMuteOffProjectionActive();
+      const sameDocument = previousRevision !== null && previousRevision === nextRevision && !effectsChanged;
       const hideShrunk = hideSignatureShrunk(previousSignature, nextSignature);
       const hideGrew = hideSignatureGrew(previousSignature, nextSignature);
 

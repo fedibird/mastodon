@@ -223,9 +223,13 @@ a revision notice, or a failed refresh does not discard that snapshot.
 actually adopted. A newer observed revision is not itself applied. New
 statuses and notifications keep using the applied rules. A payload whose
 server revision is newer than the applied rules is projected with those
-rules, keeps that server revision, and is marked withheld so the successful
-document can refetch it. The client does not put the removed reactions back
-itself. A payload whose `emoji_mutes_revision` is older than the revision
+rules and keeps that server revision. The client remembers the revision it
+still needs and refetches only after a document at that revision is
+adopted. It does not put the removed reactions back itself. Turning effects
+off does not advance the rule-collection revision. Statuses are stamped 0
+while effects are off, and that stamp is not treated as an older mute
+document. A later ON with the same collection revision still refreshes the
+visible reactions. A payload whose `emoji_mutes_revision` is older than the revision
 already stored is not allowed to rewind reactions. Reactions the server
 already removed are not invented. While the snapshot is behind an observed
 revision, a newly muted emoji can remain visible and a removed mute can
