@@ -1,4 +1,5 @@
 const recorded = [];
+let mockFailTimeline = false;
 
 jest.mock('../../api', () => ({
   __esModule: true,
@@ -13,6 +14,8 @@ jest.mock('../../api', () => ({
         promise = Promise.resolve({ data: ids.map(id => relationshipRow(id)) });
       } else if (String(args[0]).includes('/filters')) {
         promise = Promise.resolve({ data: [] });
+      } else if (mockFailTimeline) {
+        promise = Promise.reject(Object.assign(new Error('bench fail'), { response: { status: 500 } }));
       } else {
         promise = Promise.resolve({ data: getBenchBody(), status: 200 });
       }
@@ -39,6 +42,7 @@ import {
   buildReport,
   measureSample,
   pageFixture,
+  pairCohort,
   paired,
   quoteFixture,
   relationshipContractMatch,
@@ -65,6 +69,7 @@ const COMPARED_SNAPSHOT = {
 
 beforeEach(() => {
   recorded.length = 0;
+  mockFailTimeline = false;
   jest.spyOn(normalizer, 'normalizeStatus');
   jest.spyOn(normalizer, 'normalizeAccount');
 });
@@ -231,6 +236,7 @@ describe('compact REST web report', () => {
             expect(row.layers[layer][mode][phase].n).toBe(report.pairs);
             expect(row.layers[layer][mode][phase].incomplete).toBe(0);
             expect(row.layers[layer][mode][phase].inequivalent).toBe(0);
+            expect(row.layers[layer][mode][phase].failed).toBe(0);
           });
         });
       });
@@ -273,6 +279,41 @@ describe('compact REST web report', () => {
     expect(relationshipContractMatch(boostLeft, boostRight, boostShape).booster_only).toEqual(['80']);
     expect(boosterAuthorIds(boostShape).has('80')).toBe(true);
   });
+
+  it('keeps a failed expand out of the success cohort', async () => {
+    mockFailTimeline = true;
+    const fixture = pageFixture(1);
+    const nested = await measureSample({
+      state: createImportState(),
+      mode: 'nested',
+      fixture,
+      via: 'expandTimeline',
+      counters,
+      calls: recorded,
+    });
+    const compact = await measureSample({
+      state: createImportState(),
+      mode: 'compact',
+      fixture,
+      via: 'expandTimeline',
+      counters,
+      calls: recorded,
+    });
+    nested.view_match = { match: true };
+    compact.view_match = { match: true };
+
+    expect(nested.action_types).toContain('TIMELINE_EXPAND_FAIL');
+    expect(compact.action_types).toContain('TIMELINE_EXPAND_FAIL');
+    expect(pairCohort(nested, compact)).toBe('failed');
+
+    const report = await buildReport({ calls: recorded, pairs: 1, warmup: 0, counters });
+    report.cases.forEach(row => {
+      const warm = row.layers.expandTimeline.nested.warm_state;
+      expect(warm.failed).toBe(1);
+      expect(warm.n).toBe(0);
+      expect(row.paired.expandTimeline.warm_state.sync_import_ms.n).toBe(0);
+    });
+  }, 60000);
 
   it('counts filter revalidation with the same terminal condition', async () => {
     jest.useFakeTimers();

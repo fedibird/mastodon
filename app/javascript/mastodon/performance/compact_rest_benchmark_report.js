@@ -222,6 +222,7 @@ export async function measureSample({ state, mode, fixture, via, counters, calls
     normalize_status_calls: counters ? counters.status() - beforeStatus : null,
     normalize_account_calls: counters ? counters.account() - beforeAccount : null,
     actions: run.actions.length,
+    action_types: run.actions,
     followup_actions: run.followup_actions,
     api_calls: seen.length,
     relationship_requests: relationships.length,
@@ -421,6 +422,7 @@ const bucket = (samples) => {
           n: success.length,
           recorded_n: recorded.length,
           incomplete: recorded.filter(sample => sample.cohort === 'incomplete').length,
+          failed: recorded.filter(sample => sample.cohort === 'failed').length,
           inequivalent: recorded.filter(sample => sample.cohort === 'inequivalent').length,
           orders: success.map(row => row.order),
           summary,
@@ -552,13 +554,29 @@ async function prefillStates(fixture, calls, counters) {
 
 const TERMINAL_OK = 'returned_promise_and_tracked_inflight';
 
+export function pairCohort(left, right) {
+  const failed = hasFailureAction(left) || hasFailureAction(right);
+  const terminalOk = left.terminal === TERMINAL_OK && right.terminal === TERMINAL_OK;
+  if (!terminalOk || failed) {
+    return 'failed';
+  }
+  if (!left.view_match || !left.view_match.match) {
+    return 'inequivalent';
+  }
+  return 'equivalent';
+}
+
+function hasFailureAction(sample) {
+  return (sample.action_types || []).some(type => String(type).endsWith('_FAIL'));
+}
+
 async function runCase(name, fixture, pairs, warmup, calls, counters) {
   const samples = [];
 
-  await runPhase(samples, fixture, 'cold_state', pairs, calls, counters, {});
   if (warmup > 0) {
     await runPhase(samples, fixture, 'warmup', warmup, calls, counters, {});
   }
+  await runPhase(samples, fixture, 'cold_state', pairs, calls, counters, {});
   const filled = await prefillStates(fixture, calls, counters);
   await runPhase(samples, fixture, 'warm_state', pairs, calls, counters, filled.prefilled);
 
@@ -568,15 +586,9 @@ async function runCase(name, fixture, pairs, warmup, calls, counters) {
       return;
     }
     const view = viewsMatch(sample.view, partner.view, fixture);
-    const terminalOk = sample.terminal === TERMINAL_OK && partner.terminal === TERMINAL_OK;
-    let cohort = 'inequivalent';
-    if (!terminalOk) {
-      cohort = 'incomplete';
-    } else if (view.match) {
-      cohort = 'equivalent';
-    }
     sample.view_match = view;
     partner.view_match = view;
+    const cohort = pairCohort(sample, partner);
     sample.cohort = cohort;
     partner.cohort = cohort;
   });
@@ -616,6 +628,7 @@ async function runCase(name, fixture, pairs, warmup, calls, counters) {
     display_compared: compared.length,
     display_mismatches: compared.filter(sample => sample.cohort === 'inequivalent').length,
     inequivalent: samples.filter(sample => sample.mode === 'nested' && sample.cohort === 'inequivalent').length,
+    failed: samples.filter(sample => sample.mode === 'nested' && sample.cohort === 'failed').length,
     incomplete: incomplete.length,
     prefill_incomplete: filled.incomplete,
     layers: bucket(samples),

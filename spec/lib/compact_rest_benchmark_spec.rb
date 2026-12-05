@@ -50,6 +50,9 @@ RSpec.describe CompactRestBenchmark do
       expect(report['equal']).to eq(true)
       expect(report['expected_compact_query_flag']).to eq(true)
       expect(CompactRestBenchmark::Pagination.compare(nested, dropped, 20)['equal']).to eq(false)
+      other_path = '<https://example.test/api/v1/timelines/list/9?limit=20&max_id=9&compact=true>; rel="next", <https://example.test/api/v1/timelines/home?limit=20&min_id=10&compact=true>; rel="prev"'
+      expect(CompactRestBenchmark::Pagination.compare(nested, other_path, 20)['differences']).to include('next_path')
+      expect(CompactRestBenchmark::Pagination.compare('', 'not a link', 20)).to include('equal' => false, 'differences' => ['link_parse'])
       expect(text).not_to include('max_id=9')
       expect(text).not_to include('min_id=10')
     end
@@ -157,12 +160,15 @@ RSpec.describe CompactRestBenchmark do
       quoted = row_for('s1', 'author1', 'quote' => nil)
       nested_quote = quoted.merge('quote' => nil, 'quote_muted' => true)
       quoter = row_for('q1', 'quoter', 'quote' => nested_quote)
-      compact = compact_from([quoter], [quoted])
+      compact = compact_from([quoter, quoted], [])
       changed = compact.deep_dup
-      changed['referenced_statuses'][0]['content'] = '<p>changed</p>'
+      changed['statuses'].find { |row| row['id'] == 's1' }['content'] = '<p>changed</p>'
+      wrong_target = compact.deep_dup
+      wrong_target['statuses'].find { |row| row['id'] == 'q1' }['quote'] = 'other'
 
-      expect(CompactRestBenchmark::Equivalence.compare([quoter], compact)['equivalent']).to eq(true)
-      expect(CompactRestBenchmark::Equivalence.compare([quoter], changed)['equivalent']).to eq(false)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter, quoted], compact)['equivalent']).to eq(true)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter, quoted], changed)['equivalent']).to eq(false)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter, quoted], wrong_target)['equivalent']).to eq(false)
     end
 
     it 'separates extra relationship ids from shared field mismatches' do
@@ -193,6 +199,36 @@ RSpec.describe CompactRestBenchmark do
 
       expect(report['acceptable']).to eq(false)
       expect(report['shared_field_mismatches']).to include('blocking')
+    end
+
+    it 'rejects account_subscribing when both sides use a boolean' do
+      left = CompactRestBenchmark::Equivalence.blank_relationship('a').merge('account_subscribing' => false)
+      right = CompactRestBenchmark::Equivalence.blank_relationship('a').merge('account_subscribing' => false)
+      report = CompactRestBenchmark::Equivalence.compare_relationships([left], [right])
+
+      expect(report['acceptable']).to eq(false)
+      expect(report['shared_field_mismatches']).to include('account_subscribing')
+    end
+
+    it 'keeps a second-hop quote id out of the referenced set and still checks quote_id' do
+      inner = row_for('b1', 'authorb', 'quote' => nil, 'quote_id' => 'c1')
+      quoter = row_for('a1', 'authora', 'quote' => inner, 'quote_id' => 'b1')
+      compact = compact_from([quoter], [inner])
+      conflict = compact.deep_dup
+      conflict['statuses'][0]['quote_id'] = 'c1'
+      shaped = compact.deep_dup
+      shaped['statuses'][0]['reblog'] = { 'id' => 'z1' }
+      target = row_for('c1', 'authorc')
+      primary = inner.merge('quote' => target, 'quote_id' => 'c1')
+      both = compact_from([quoter, primary], [target])
+      wrong_primary = both.deep_dup
+      wrong_primary['statuses'][1]['quote_id'] = 'z9'
+
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], compact)['equivalent']).to eq(true)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], conflict)['equivalent']).to eq(false)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter], shaped)['content_field_mismatches']).to include('compact_reference_shape')
+      expect(CompactRestBenchmark::Equivalence.compare([quoter, primary], both)['equivalent']).to eq(true)
+      expect(CompactRestBenchmark::Equivalence.compare([quoter, primary], wrong_primary)['equivalent']).to eq(false)
     end
 
     it 'rejects an empty compact relationship list when the endpoint has the accounts' do
@@ -316,6 +352,19 @@ RSpec.describe CompactRestBenchmark do
       expect(list['compact']).to eq(false)
       expect(list['cursor']).to eq('max_id+since_id')
       expect(list['only_media']).to eq(true)
+
+      ordered = <<~LOG
+        I, [2026-12-05T01:02:03.000000 #1]  INFO -- : [req-home-0001] method=GET path=/api/v1/timelines/home?limit=20&since_id=10&min_id=20 format=json controller=Api::V1::Timelines::HomeController action=show status=200 duration=8.0 view=6.0 db=1.5
+      LOG
+      joined = CompactRestBenchmark::LogSummary.parse(ordered, "request_id=req-home-0001 status=200 bytes=4 cursor=since_id+min_id hour=2026-12-05T01\n")
+      ordered_home = joined['groups'].find { |row| row['endpoint'] == '/api/v1/timelines/home' }
+      mixed = CompactRestBenchmark::LogSummary.parse(ordered, "request_id=req-home-0001 status=200 bytes=4 cursor=min_id+since_id hour=2026-12-05T01\nrequest_id=req-home-0001 status=bad bytes=9 cursor=min_id hour=2026-12-05T01\n")
+
+      expect(ordered_home['cursor']).to eq('min_id+since_id')
+      expect(ordered_home['bytes']['n']).to eq(1)
+      expect(mixed.dig('join', 'duplicate_request_id')).to eq(1)
+      expect(mixed.dig('join', 'matched')).to eq(0)
+      expect(mixed['groups'].find { |row| row['endpoint'] == '/api/v1/timelines/home' }['bytes']['n']).to eq(0)
     end
   end
 
@@ -354,6 +403,7 @@ RSpec.describe CompactRestBenchmark do
       redis = Redis.new(url: ENV['REDIS_URL'])
       key = "compact-rest-benchmark-probe-#{SecureRandom.hex(4)}"
       probe = CompactRestBenchmark::Instrumentation.new
+      original_process = Redis::Client.instance_method(:process)
       _value, metrics = probe.measure do
         redis.set(key, '1')
         redis.pipelined do |client|
@@ -363,11 +413,47 @@ RSpec.describe CompactRestBenchmark do
       end
 
       expect(metrics[:redis_command_count]).to eq(3)
+      expect(Redis::Client.instance_method(:process)).to eq(original_process)
       expect { probe.measure { raise 'boom' } }.to raise_error(RuntimeError, 'boom')
+      expect(Redis::Client.instance_method(:process)).to eq(original_process)
       _again, after = probe.measure { redis.ping }
       expect(after[:redis_command_count]).to eq(1)
     ensure
       redis&.del(key)
+    end
+  end
+
+  describe CompactRestBenchmark::SerializerCounter do
+    it 'keeps NestedQuoteSerializer as its own class while counting and after restore' do
+      account = Account.new(id: 2, username: 'bench')
+      quoted = Status.new(id: 3, text: 'quoted', visibility: :public, account: account)
+      status = Status.new(id: 1, text: 'post', visibility: :public, account: account, quote: quoted, quote_id: 3)
+      expect(REST::StatusSerializer.ancestors).to include(ActiveModel::Serializer)
+      owner = REST::NestedQuoteSerializer.method(:new).owner
+      counter = CompactRestBenchmark::SerializerCounter.new
+      counter.enable
+      during = REST::NestedQuoteSerializer.new(status, root: false)
+      counts = counter.counts.dup
+      counter.disable
+      restored = REST::NestedQuoteSerializer.new(status, root: false)
+      counter.enable
+      again = REST::NestedQuoteSerializer.new(status, root: false)
+      begin
+        raise 'stop'
+      rescue RuntimeError
+        counter.disable
+      end
+
+      expect(during.class).to eq(REST::NestedQuoteSerializer)
+      expect(counts['REST::NestedQuoteSerializer']).to eq(1)
+      expect(counts['REST::StatusSerializer'].to_i).to eq(0)
+      expect(again.class).to eq(REST::NestedQuoteSerializer)
+      expect(restored.class).to eq(REST::NestedQuoteSerializer)
+      expect(restored.method(:quote).owner).to eq(during.method(:quote).owner)
+      expect(REST::NestedQuoteSerializer.method(:new).owner).to eq(owner)
+      expect(REST::NestedQuoteSerializer.singleton_class.instance_methods(false)).not_to include(:new)
+    ensure
+      counter&.disable
     end
   end
 

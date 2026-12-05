@@ -38,7 +38,7 @@ RAILS_ENV=test bundle exec rails runner script/compact_rest_benchmark.rb
 
 層は分けます。
 
-- `serializer`: feed の読み出しと preload の後。`StatusSerializer` または `CompactStatusesSerializer` と、コントローラと同じ presenter 構築。
+- `serializer`: feed の読み出しと preload の後。`StatusSerializer` または `CompactStatusesSerializer` と、コントローラと同じ presenter 構築。生成回数のフックは差替え前に継承状態を保存し、計測中も `NestedQuoteSerializer.new` は自分のクラスを返し、解除後は継承された `new` に戻します。
 - `http_timeline`: 認証済みの in-process GET。feed 読み出しを含む。
 - `http_relationships`: ネスト形式の応答から、WebUI の `fetchRelationshipsFromStatuses` と同じアカウント ID で `/api/v1/accounts/relationships` を 1 回。ID が無いときはリクエストしない。
 - `timeline_plus_relationship_get`: 上の 2 つの wall を足し、compact の timeline wall を引いたペア差。1 本の通信の waterfall ではありません。
@@ -113,8 +113,8 @@ Jest は実 importer、normalizer、reducer を呼びます。数えるものは
 比較器は本文・CW・公開範囲・自分の操作状態・投票の id と選択肢と multiple・添付の id と type と description・フィルタ・絵文字の shortcode・リアクションの name と count・引用 ID・ブースト ID・account の対応を揃えて見ます。これは比較したフィールドの一致であり、JSON 全体の完全等価ではありません。poll の票数・voted・own_votes、media と emoji の URL、リアクションの me と account id、account note、preview card、application は未比較です。次は形の差として分け、内容の不一致にはしません。
 
 - 通常は配列、compact は `statuses` / `referenced_statuses` / `accounts` / `relationships` です。
-- compact の `account` / `reblog` / `quote` は ID です。
-- タイムライン応答の `RelationshipSerializer` は compact だけがソースアカウントごとに作ります。通常形式の追加関係は、WebUI の `fetchRelationshipsFromStatuses` と同じ ID 抽出で別 GET します。ブーストでは元投稿のアカウントを見に行き、ブーストしたアカウントは含めません。compact の relationships はそのブーストしたアカウントも含みます。重なる ID は `following` `delivery_following` `showing_reblogs` `notifying` `notifying_reblogs` `followed_by` `blocking` `blocked_by` `muting` `muting_notifications` `requested` `requested_by` `domain_blocking` `endorsed` と `account_subscribing` を、キーの存在と型まで見て比較します。`note` と `languages` は未比較です。WebUI は `account_subscribing` を reducer で `subscribing` にします。
+- compact の `account` / `reblog` / `quote` は空でない ID 文字列か、正当な nil / 省略です。`{id: ...}` のような Hash は ID が同じでも等価にしません。`quote` の埋め込みと `quote_id` は別々に見ます。NestedQuoteSerializer が次の引用を null にし `quote_id` だけ残す二段目は、compact が同梱しない契約なので、それだけでは非等価にしません。その ID が primary やブースト先としても現れる場合は full 比較し、必要な参照の欠落や `quote_id` の矛盾は免除しません。
+- タイムライン応答の `RelationshipSerializer` は compact だけがソースアカウントごとに作ります。通常形式の追加関係は、WebUI の `fetchRelationshipsFromStatuses` と同じ ID 抽出で別 GET します。ブーストでは元投稿のアカウントを見に行き、ブーストしたアカウントは含めません。compact の relationships はそのブーストしたアカウントも含みます。重なる ID は `following` `delivery_following` `showing_reblogs` `notifying` `notifying_reblogs` `followed_by` `blocking` `blocked_by` `muting` `muting_notifications` `requested` `requested_by` `domain_blocking` `endorsed` と `account_subscribing` を、キーの存在と型まで見て比較します。`account_subscribing` は両側とも Hash です。`{}` は有効で、`false` 同士は不一致です。`note` と `languages` は未比較です。WebUI は `account_subscribing` を reducer で `subscribing` にします。
 - 小さい JSON では `gzip_bytes` が `raw_bytes` より大きくなることがあります。Rack::Deflater の本体長とも別です。
 - 通常形式が同じ元投稿をブーストの数だけ埋め込むのは、参照先 ID の集合が同じなら非等価ではありません。埋め込み回数は `nested_embed_count`、compact の参照行の重複は `compact_duplicate_referenced_rows` です。compact の重複行は非等価です。
 
@@ -124,7 +124,7 @@ Jest は実 importer、normalizer、reducer を呼びます。数えるものは
 
 `LogSummary` は home と list だけを残し、list の ID、`max_id` / `since_id` / `min_id` の値、IP、本文を捨てます。残すクエリは compact、limit、only_media と、カーソルの種類だけです。
 
-運営者が別ファイルを渡したときだけ、同じ request id が rails 側と sidecar 側に一つずつあり、status、only_media、compact、limit、cursor が矛盾しない場合に結合します。cursor は `none`、`unknown`、`absent`、または `max_id` / `since_id` / `min_id` の組み合わせだけです。hour は `YYYY-MM-DDTHH` だけです。それ以外、重複、status や only_media の矛盾は結合せず、任意の文字列は出力しません。query が無い rails 行は `unknown`、sidecar に項目が無いものは `absent` です。`coverage` は request id がある rails 行のうち結合できた割合です。一致しない行は unmatched として件数だけ数え、値は作りません。
+運営者が別ファイルを渡したときだけ、同じ request id が rails 側と sidecar 側に一つずつあり、status、only_media、compact、limit、cursor が矛盾しない場合に結合します。cursor は `none`、`unknown`、`absent`、または `max_id` / `min_id` / `since_id` の順に並べた組み合わせだけです。不正な sidecar 行を落とす前に request id の重複を数え、重複した ID は有効行が残っていても結合しません。hour は `YYYY-MM-DDTHH` だけです。それ以外、重複、status や only_media の矛盾は結合せず、任意の文字列は出力しません。query が無い rails 行は `unknown`、sidecar に項目が無いものは `absent` です。`coverage` は request id がある rails 行のうち結合できた割合です。一致しない行は unmatched として件数だけ数え、値は作りません。
 
 ```ruby
 require Rails.root.join('lib/compact_rest_benchmark')

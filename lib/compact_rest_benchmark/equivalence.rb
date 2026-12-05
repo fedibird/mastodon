@@ -106,7 +106,17 @@ module CompactRestBenchmark
     end
 
     def referenced_id_set
-      (reference_targets(@nested) - primary_ids).uniq.sort
+      (reference_targets(@nested).reject { |id| second_hop_only?(id) } - primary_ids).uniq.sort
+    end
+
+    def second_hop_only?(id)
+      nested_quote_only_ids.include?(id) && !direct_reference_ids.include?(id)
+    end
+
+    def direct_reference_ids
+      occurrences(@nested).reject { |item| item[:role] == 'nested_quote' }.flat_map do |item|
+        [reference(item[:node], 'reblog'), explicit_quote_id(item[:node]) || embedded_quote_id(item[:node])]
+      end.compact
     end
 
     def compact_referenced_id_set
@@ -142,6 +152,8 @@ module CompactRestBenchmark
       found = content_mismatches + binding_mismatches + reference_mismatches + account_set_mismatches
       found.concat(account_id_mismatches)
       found.concat(relationship_coverage_mismatches)
+      found.concat(compact_reference_shape_mismatches)
+      found.concat(quote_id_conflicts(@nested) + quote_id_conflicts(@compact['statuses']) + quote_id_conflicts(@compact['referenced_statuses']))
       found << 'compact_duplicate_referenced_row' if compact_duplicate_referenced_rows.positive?
       found
     end
@@ -186,8 +198,52 @@ module CompactRestBenchmark
       names << 'emojis' unless emoji_shortcodes(left) == emoji_shortcodes(right)
       names << 'emoji_reactions' unless reaction_names(left) == reaction_names(right)
       names << 'reblog_id' unless reference(left, 'reblog') == reference(right, 'reblog')
-      names << 'quote_id' unless nested_quote || reference(left, 'quote') == reference(right, 'quote')
+      names.concat(quote_field_mismatches(left, right, nested_quote))
       names
+    end
+
+    def quote_field_mismatches(left, right, nested_quote)
+      names = []
+      left_id = explicit_quote_id(left)
+      right_id = explicit_quote_id(right)
+      if nested_quote
+        names << 'quote_id' if left_id != right_id
+      else
+        names << 'quote_id' unless (left_id || embedded_quote_id(left)) == (right_id || embedded_quote_id(right))
+      end
+      names
+    end
+
+    def quote_id_conflicts(rows)
+      Array(rows).flat_map do |row|
+        next [] unless row.is_a?(Hash)
+
+        explicit = explicit_quote_id(row)
+        embedded = embedded_quote_id(row)
+        conflict = explicit && embedded && explicit != embedded ? ['quote_id_conflict'] : []
+        conflict + quote_id_conflicts([row['reblog'], row['quote']])
+      end
+    end
+
+    def explicit_quote_id(node)
+      return nil unless node.is_a?(Hash)
+
+      value = node['quote_id']
+      value.is_a?(String) && !value.empty? ? value : nil
+    end
+
+    def embedded_quote_id(node)
+      return nil unless node.is_a?(Hash)
+
+      value = node['quote']
+      return value['id'] if value.is_a?(Hash) && value['id'].is_a?(String) && !value['id'].empty?
+      return value if value.is_a?(String) && !value.empty?
+
+      nil
+    end
+
+    def nested_quote_only_ids
+      occurrences(@nested).select { |item| item[:role] == 'nested_quote' }.filter_map { |item| explicit_quote_id(item[:node]) }
     end
 
     def binding_mismatches
@@ -235,8 +291,12 @@ module CompactRestBenchmark
     end
 
     def relationship_row?(row)
-      row.is_a?(Hash) && row['id'].is_a?(String) && !row['id'].empty? && row.key?('account_subscribing') &&
+      row.is_a?(Hash) && row['id'].is_a?(String) && !row['id'].empty? && subscription_value(row) &&
         RELATIONSHIP_BOOLEANS.all? { |field| row[field] == true || row[field] == false }
+    end
+
+    def subscription_value(row)
+      row.is_a?(Hash) && row.key?('account_subscribing') && row['account_subscribing'].is_a?(Hash)
     end
 
     def account_set_mismatches
@@ -250,9 +310,36 @@ module CompactRestBenchmark
 
     def reference_mismatches
       known = (compact_primary_ids + compact_referenced_id_set).uniq
-      (@compact['statuses'] + @compact['referenced_statuses']).flat_map do |row|
-        [reference(row, 'reblog'), reference(row, 'quote')].compact.map { |target| 'unresolved_reference' unless known.include?(target) }
-      end.compact
+      compact_rows.flat_map do |row|
+        %w(reblog quote).filter_map do |key|
+          target = compact_reference_id(row, key)
+          'unresolved_reference' unless target.nil? || known.include?(target)
+        end
+      end
+    end
+
+    def compact_reference_shape_mismatches
+      compact_rows.flat_map do |row|
+        %w(reblog quote).filter_map do |key|
+          next unless row.key?(key)
+
+          value = row[key]
+          'compact_reference_shape' unless value.nil? || (value.is_a?(String) && !value.empty?)
+        end
+      end
+    end
+
+    def compact_rows
+      return [] unless @compact.is_a?(Hash)
+
+      Array(@compact['statuses']) + Array(@compact['referenced_statuses'])
+    end
+
+    def compact_reference_id(row, key)
+      return nil unless row.is_a?(Hash)
+
+      value = row[key]
+      value.is_a?(String) && !value.empty? ? value : nil
     end
 
     def reference(node, key)
@@ -319,7 +406,7 @@ module CompactRestBenchmark
 
     def relationship_field_mismatches(left, right)
       names = RELATIONSHIP_BOOLEANS.reject { |field| boolean_field?(left, field) && boolean_field?(right, field) && left[field] == right[field] }
-      names << 'account_subscribing' unless left.key?('account_subscribing') && right.key?('account_subscribing') && left['account_subscribing'] == right['account_subscribing']
+      names << 'account_subscribing' unless subscription_value(left) && subscription_value(right) && left['account_subscribing'] == right['account_subscribing']
       names
     end
 

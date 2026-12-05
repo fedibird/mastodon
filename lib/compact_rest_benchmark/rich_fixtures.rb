@@ -38,8 +38,13 @@ module CompactRestBenchmark
     def build_home_page_max_id
       writer = author('pageid')
       40.times { |index| push_home(Fabricate(:status, account: writer, text: "bench page #{index}")) }
-      first = HomeFeed.new(viewer.account).get(20)
-      page(name: 'home_page_max_id', limit: 20, max_id: first.last.id)
+      ordered = @inserted.sort_by { |row| -row[:id].to_i }
+      cursor = ordered[19][:id]
+      first_expected = ordered.first(20).map { |row| row[:id] }
+      first_feed = HomeFeed.new(viewer.account).get(20).map { |status| status.id.to_s }
+      built = page(name: 'home_page_max_id', limit: 20, max_id: cursor)
+      built.feed_matches_inserts = false unless first_feed == first_expected
+      built
     end
 
     def build_list_full_page

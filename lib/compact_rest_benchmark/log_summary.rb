@@ -93,7 +93,7 @@ module CompactRestBenchmark
       return { 'compact' => 'unknown', 'limit' => 'unknown', 'only_media' => 'unknown', 'cursor' => 'unknown' } if query.nil?
 
       pairs = URI.decode_www_form(query).to_h
-      cursors = %w(max_id since_id min_id).select { |key| pairs.key?(key) }
+      cursors = %w(max_id min_id since_id).select { |key| pairs.key?(key) }
       {
         'compact' => pairs.key?('compact') ? bool_flag(pairs['compact']) : 'absent',
         'limit' => pairs.key?('limit') ? integer_or_nil(pairs['limit']) : 'absent',
@@ -113,7 +113,7 @@ module CompactRestBenchmark
 
     def join_sidecar(events)
       rows = sidecar_rows
-      report = { 'matched' => 0, 'unmatched_sidecar' => 0, 'duplicate_request_id' => 0, 'contradiction' => 0, 'invalid_sidecar' => @invalid_sidecar.to_i, 'coverage' => 0 }
+      report = { 'matched' => 0, 'unmatched_sidecar' => 0, 'duplicate_request_id' => @duplicate_request_ids.size, 'contradiction' => 0, 'invalid_sidecar' => @invalid_sidecar.to_i, 'coverage' => 0 }
       grouped = events.group_by { |event| event['request_id'] }
       sidecar_groups = rows.group_by { |row| row['request_id'] }
       sidecar_groups.each do |request_id, group|
@@ -166,11 +166,17 @@ module CompactRestBenchmark
 
     def sidecar_rows
       @invalid_sidecar = 0
+      @duplicate_request_ids = []
       return [] if @sidecar.strip.empty?
 
-      @sidecar.each_line.filter_map do |line|
+      parsed = @sidecar.each_line.filter_map do |line|
         fields = fields_for(line)
-        next if fields['request_id'].blank?
+        fields if fields['request_id'].present?
+      end
+      counts = parsed.group_by { |fields| fields['request_id'] }
+      @duplicate_request_ids = counts.select { |_id, group| group.size > 1 }.keys
+      parsed.filter_map do |fields|
+        next if @duplicate_request_ids.include?(fields['request_id'])
 
         row = sidecar_row(fields)
         @invalid_sidecar += 1 if row.nil?
@@ -207,7 +213,7 @@ module CompactRestBenchmark
       parts = value.split('+')
       return :invalid unless parts == parts.uniq && parts.all? { |part| %w(max_id min_id since_id).include?(part) }
 
-      parts.sort.join('+')
+      parts.sort_by { |part| %w(max_id min_id since_id).index(part) }.join('+')
     end
 
     def hour_value(fields)

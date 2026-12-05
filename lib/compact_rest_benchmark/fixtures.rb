@@ -117,11 +117,9 @@ module CompactRestBenchmark
     end
 
     def attach_jpeg(status)
-      record = MediaAttachment.create!(
-        account: status.account,
-        status: status,
-        file: File.open(Rails.root.join('spec/fixtures/files/attachment.jpg'))
-      )
+      record = File.open(Rails.root.join('spec/fixtures/files/attachment.jpg')) do |file|
+        MediaAttachment.create!(account: status.account, status: status, file: file)
+      end
       track_paperclip(record, :file)
       mark = @inserted.find { |row| row[:id] == status.id.to_s }
       mark[:media] = true if mark

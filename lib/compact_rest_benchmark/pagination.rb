@@ -6,15 +6,18 @@ module CompactRestBenchmark
     def self.compare(nested_header, compact_header, limit)
       nested = parse(nested_header.to_s)
       compact = parse(compact_header.to_s)
-      if nested.empty? && compact.empty?
+      if nested[:error] || compact[:error]
+        return { 'equal' => false, 'differences' => ['link_parse'], 'expected_compact_query_flag' => false }
+      end
+      if nested[:links].empty? && compact[:links].empty?
         return { 'equal' => true, 'differences' => [], 'expected_compact_query_flag' => false }
       end
 
-      differences = rel_differences(nested, compact, limit)
+      differences = rel_differences(nested[:links], compact[:links], limit)
       {
         'equal' => differences.empty?,
         'differences' => differences,
-        'expected_compact_query_flag' => compact.any? { |link| truthy?(link[:compact_flag]) } && nested.none? { |link| truthy?(link[:compact_flag]) },
+        'expected_compact_query_flag' => compact[:links].any? { |link| truthy?(link[:compact_flag]) } && nested[:links].none? { |link| truthy?(link[:compact_flag]) },
       }
     end
 
@@ -32,6 +35,7 @@ module CompactRestBenchmark
         differences << "#{rel}_cursor_kind" unless left[:cursor_kind] == right[:cursor_kind]
         differences << "#{rel}_cursor_value" unless left[:cursor_values] == right[:cursor_values]
         differences << "#{rel}_query" unless left[:unsigned] == right[:unsigned]
+        differences << "#{rel}_path" unless left[:path] == right[:path]
         differences << "#{rel}_compact_flag" unless compact_kept?(left, right)
       end
       differences
@@ -46,21 +50,30 @@ module CompactRestBenchmark
     end
 
     def self.parse(header)
-      header.scan(/<([^>]+)>\s*;\s*rel="([^"]+)"/).map do |url, rel|
-        query = URI(url).query
-        pairs = query ? URI.decode_www_form(query).to_h : {}
-        cursors = %w(max_id since_id min_id).select { |key| pairs.key?(key) }
-        {
-          rel: rel,
-          limit: pairs['limit'],
-          cursor_kind: cursors.empty? ? 'none' : cursors.join('+'),
-          cursor_values: pairs.slice(*%w(max_id since_id min_id)),
-          unsigned: pairs.except('compact', 'max_id', 'since_id', 'min_id').sort,
-          compact_flag: pairs.key?('compact') ? pairs['compact'] : 'absent',
-        }
-      end
-    rescue URI::InvalidURIError
-      []
+      text = header.to_s.strip
+      return { links: [], error: false } if text.empty?
+
+      links = text.scan(/<([^>]+)>\s*;\s*rel="([^"]+)"/).map { |url, rel| link_contract(url, rel) }
+      return { links: [], error: true } if links.empty?
+
+      { links: links, error: false }
+    rescue URI::InvalidURIError, ArgumentError
+      { links: [], error: true }
+    end
+
+    def self.link_contract(url, rel)
+      uri = URI(url)
+      pairs = uri.query ? URI.decode_www_form(uri.query).to_h : {}
+      cursors = %w(max_id min_id since_id).select { |key| pairs.key?(key) }
+      {
+        rel: rel,
+        path: uri.path,
+        limit: pairs['limit'],
+        cursor_kind: cursors.empty? ? 'none' : cursors.join('+'),
+        cursor_values: pairs.slice(*%w(max_id since_id min_id)),
+        unsigned: pairs.except('compact', 'max_id', 'since_id', 'min_id').sort,
+        compact_flag: pairs.key?('compact') ? pairs['compact'] : 'absent',
+      }
     end
   end
 end
