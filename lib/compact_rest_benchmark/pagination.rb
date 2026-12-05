@@ -4,46 +4,58 @@ module CompactRestBenchmark
   # Compares Link contracts without copying cursor values into the report.
   class Pagination
     def self.compare(nested_header, compact_header, limit)
-      nested = contract(nested_header)
-      compact = contract(compact_header)
-      if nested[:rels].empty? && compact[:rels].empty?
+      nested = parse(nested_header.to_s)
+      compact = parse(compact_header.to_s)
+      if nested.empty? && compact.empty?
         return { 'equal' => true, 'differences' => [], 'expected_compact_query_flag' => false }
       end
-      differences = []
-      differences << 'rels' unless nested[:rels] == compact[:rels]
-      differences << 'limit' unless nested[:limit] == limit.to_s && compact[:limit] == limit.to_s
-      differences << 'cursor_kind' unless nested[:cursor_kind] == compact[:cursor_kind]
-      differences << 'cursor_value' unless nested[:cursor_value] == compact[:cursor_value]
+
+      differences = rel_differences(nested, compact, limit)
       {
         'equal' => differences.empty?,
         'differences' => differences,
-        'expected_compact_query_flag' => nested[:compact_flag] != compact[:compact_flag],
+        'expected_compact_query_flag' => compact.any? { |link| truthy?(link[:compact_flag]) } && nested.none? { |link| truthy?(link[:compact_flag]) },
       }
     end
 
-    def self.contract(header)
-      links = parse(header.to_s)
-      next_link = links.find { |link| link[:rel] == 'next' } || {}
-      {
-        rels: links.map { |link| link[:rel] }.sort,
-        limit: next_link[:limit],
-        cursor_kind: next_link[:cursor_kind],
-        cursor_value: next_link[:cursor_value],
-        compact_flag: next_link[:compact_flag],
-      }
+    def self.rel_differences(nested, compact, limit)
+      differences = []
+      nested_rels = nested.map { |link| link[:rel] }.sort
+      compact_rels = compact.map { |link| link[:rel] }.sort
+      differences << 'rels' unless nested_rels == compact_rels
+      (nested_rels | compact_rels).each do |rel|
+        left = nested.find { |link| link[:rel] == rel }
+        right = compact.find { |link| link[:rel] == rel }
+        next if left.nil? || right.nil?
+
+        differences << "#{rel}_limit" unless left[:limit] == limit.to_s && right[:limit] == limit.to_s
+        differences << "#{rel}_cursor_kind" unless left[:cursor_kind] == right[:cursor_kind]
+        differences << "#{rel}_cursor_value" unless left[:cursor_values] == right[:cursor_values]
+        differences << "#{rel}_query" unless left[:unsigned] == right[:unsigned]
+        differences << "#{rel}_compact_flag" unless compact_kept?(left, right)
+      end
+      differences
+    end
+
+    def self.compact_kept?(left, right)
+      !truthy?(left[:compact_flag]) && truthy?(right[:compact_flag])
+    end
+
+    def self.truthy?(value)
+      %w(true 1).include?(value.to_s)
     end
 
     def self.parse(header)
       header.scan(/<([^>]+)>\s*;\s*rel="([^"]+)"/).map do |url, rel|
         query = URI(url).query
         pairs = query ? URI.decode_www_form(query).to_h : {}
-        cursor_kind = %w(max_id since_id min_id).select { |key| pairs.key?(key) }.join('+')
-        cursor_kind = 'none' if cursor_kind.empty?
+        cursors = %w(max_id since_id min_id).select { |key| pairs.key?(key) }
         {
           rel: rel,
           limit: pairs['limit'],
-          cursor_kind: cursor_kind,
-          cursor_value: pairs['max_id'] || pairs['since_id'] || pairs['min_id'],
+          cursor_kind: cursors.empty? ? 'none' : cursors.join('+'),
+          cursor_values: pairs.slice(*%w(max_id since_id min_id)),
+          unsigned: pairs.except('compact', 'max_id', 'since_id', 'min_id').sort,
           compact_flag: pairs.key?('compact') ? pairs['compact'] : 'absent',
         }
       end

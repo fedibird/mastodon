@@ -64,14 +64,26 @@ module CompactRestBenchmark
       return if rows.nil?
 
       report = Equivalence.compare_relationships(rows, endpoint_json)
+      tally = relationship_tally(page)
+      tally['compared'] += 1
+      acceptable = report['acceptable'] == true
+      tally['mismatches'] += 1 unless acceptable
+      tally['endpoint_only_pairs'] += 1 if report['endpoint_only_count'].to_i.positive?
+      tally['known_extra_pairs'] += 1 if acceptable && report['known_extra_relationship_ids'].to_i.positive?
       @notes[page.name]['relationships'] = report
-      fields_match = report['shared_field_mismatches'].empty?
+      @notes[page.name]['relationship_comparisons'] = tally
       @samples.each do |sample|
         next unless sample['case'] == page.name && sample['pair'] == pair && sample['layer'] == 'http_relationships'
 
-        sample['relationship_fields_match'] = fields_match
-        sample['cohort'] = 'inequivalent' if sample['ok'] && !fields_match
+        sample['relationship_fields_match'] = acceptable
+        sample['cohort'] = 'inequivalent' if sample['ok'] && !acceptable
       end
+    end
+
+    def relationship_tally(page)
+      @notes[page.name]['relationship_comparisons'] ||= {
+        'compared' => 0, 'mismatches' => 0, 'endpoint_only_pairs' => 0, 'known_extra_pairs' => 0
+      }
     end
 
     def cohort_for(page, pair)

@@ -44,6 +44,8 @@ module CompactRestBenchmark
         'limit' => note['limit'],
         'only_media' => note['only_media'],
         'cursor' => note['cursor'],
+        'fetch_shape' => note['fetch_shape'],
+        'relationship_comparisons' => note['relationship_comparisons'],
         'pagination' => note['pagination'],
         'equivalence' => note['equivalence'],
         'relationships' => note['relationships'],

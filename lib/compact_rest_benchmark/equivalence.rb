@@ -14,7 +14,12 @@ module CompactRestBenchmark
       following followed_by blocking blocked_by muting requested
       domain_blocking showing_reblogs notifying subscribing
     ).freeze
-    UNCOMPARED = %w(account_note account_fields preview_card emoji_reaction_account_ids application).freeze
+    UNCOMPARED = %w(
+      account_note account_fields preview_card application
+      poll_votes_count poll_voters_count poll_voted poll_own_votes
+      media_url media_preview_url emoji_url emoji_static_url
+      emoji_reaction_me emoji_reaction_account_ids
+    ).freeze
     SHAPE_NOTES = %w(
       top_level_array_versus_object
       account_reblog_quote_are_ids_on_compact
@@ -52,7 +57,8 @@ module CompactRestBenchmark
         'compact_duplicate_referenced_rows' => compact_duplicate_referenced_rows,
         'account_bindings_match' => binding_mismatches.empty?,
         'content_field_mismatches' => mismatches.uniq.sort,
-        'uncompared' => UNCOMPARED
+        'uncompared' => UNCOMPARED,
+        'equivalence_scope' => 'compared_fields_only'
       )
     end
 
@@ -61,12 +67,14 @@ module CompactRestBenchmark
       right = index_relationships(endpoint_rows)
       shared = left.keys & right.keys
       mismatches = shared_mismatches(left, right, shared)
+      endpoint_only = (right.keys - left.keys).size
       {
         'ids_match' => left.keys.sort == right.keys.sort,
         'compact_only_count' => (left.keys - right.keys).size,
-        'endpoint_only_count' => (right.keys - left.keys).size,
+        'endpoint_only_count' => endpoint_only,
         'known_extra_relationship_ids' => (left.keys - right.keys).size,
         'shared_values_match' => mismatches.empty?,
+        'acceptable' => mismatches.empty? && endpoint_only.zero?,
         'shared_field_mismatches' => mismatches,
       }
     end
@@ -124,6 +132,8 @@ module CompactRestBenchmark
 
     def collected_mismatches
       found = content_mismatches + binding_mismatches + reference_mismatches + account_set_mismatches
+      found.concat(account_id_mismatches)
+      found.concat(relationship_coverage_mismatches)
       found << 'compact_duplicate_referenced_row' if compact_duplicate_referenced_rows.positive?
       found
     end
@@ -176,13 +186,9 @@ module CompactRestBenchmark
       accounts = @compact['accounts'].index_by { |row| row['id'] }
       (primary_ids | referenced_id_set).flat_map do |id|
         compact_nodes(id).flat_map do |right|
-          full_nodes(id).flat_map { |left| bind_pair(left, right, accounts) }
+          occurrences(@nested).select { |item| item[:id] == id }.flat_map { |item| bind_pair(item[:node], right, accounts) }
         end
       end
-    end
-
-    def full_nodes(id)
-      occurrences(@nested).select { |item| item[:id] == id && item[:role] != 'nested_quote' }.map { |item| item[:node] }
     end
 
     def bind_pair(left, right, accounts)
@@ -195,6 +201,33 @@ module CompactRestBenchmark
 
       ACCOUNT_FIELDS.each { |field| found << "account_#{field}" unless nested_account[field] == compact_account[field] }
       found
+    end
+
+    def account_id_mismatches
+      rows = Array(@compact.is_a?(Hash) ? @compact['statuses'] : nil) + Array(@compact.is_a?(Hash) ? @compact['referenced_statuses'] : nil)
+      rows.flat_map do |row|
+        next ['account_id'] unless row.is_a?(Hash)
+
+        account_id = row['account']
+        account_id.is_a?(String) && !account_id.empty? ? [] : ['account_id']
+      end
+    end
+
+    def relationship_coverage_mismatches
+      return [] unless @compact.is_a?(Hash)
+
+      accounts = Array(@compact['accounts']).filter_map { |row| row['id'] if row.is_a?(Hash) && row['id'].is_a?(String) }
+      rels = Array(@compact['relationships'])
+      ids = rels.map { |row| row.is_a?(Hash) ? row['id'] : nil }
+      found = []
+      found << 'relationship_missing' if (accounts - ids.compact).any?
+      found << 'relationship_extra' if (ids.compact - accounts).any?
+      found << 'relationship_bad_row' if rels.any? { |row| !relationship_row?(row) }
+      found
+    end
+
+    def relationship_row?(row)
+      row.is_a?(Hash) && row['id'].is_a?(String) && !row['id'].empty? && row.key?('following')
     end
 
     def account_set_mismatches

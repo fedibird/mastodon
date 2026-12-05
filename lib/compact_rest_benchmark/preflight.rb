@@ -21,7 +21,7 @@ module CompactRestBenchmark
       config = ActiveRecord::Base.connection_db_config
       name = config.database.to_s
       host = config.host.to_s
-      name.include?('test') && (host.empty? || LOCAL_HOSTS.include?(host))
+      name.match?(/\A[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*_test\d*\z/) && (host.empty? || LOCAL_HOSTS.include?(host))
     end
 
     def local_test_redis?
@@ -31,7 +31,8 @@ module CompactRestBenchmark
     end
 
     def isolated_redis_client?(client)
-      return false unless redis_namespace(client).start_with?('mastodon_test')
+      namespace = redis_namespace(client)
+      return false if namespace.nil? || !namespace.start_with?('mastodon_test')
 
       raw = client.respond_to?(:redis) ? client.redis : client
       location = raw.respond_to?(:_client) ? raw._client : nil
@@ -41,9 +42,12 @@ module CompactRestBenchmark
     end
 
     def redis_namespace(client)
-      return client.namespace.to_s if client.respond_to?(:namespace)
+      return nil unless client.respond_to?(:namespace)
 
-      ENV.fetch('REDIS_NAMESPACE', '').to_s
+      value = client.namespace
+      return nil if value.nil? || value.to_s.empty?
+
+      value.to_s
     end
 
     def local_redis_location?(location)

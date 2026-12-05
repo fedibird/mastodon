@@ -202,7 +202,7 @@ module CompactRestBenchmark
       value = fields['cursor']
       return 'unknown' if value == 'unknown'
       return 'none' if value == 'none'
-      return 'absent' if value.blank?
+      return 'absent' if value.blank? || value == 'absent'
 
       parts = value.split('+')
       return :invalid unless parts == parts.uniq && parts.all? { |part| %w(max_id min_id since_id).include?(part) }
@@ -242,7 +242,7 @@ module CompactRestBenchmark
 
     def limit_value(value)
       return 'unknown' if value == 'unknown'
-      return 'absent' if value.blank?
+      return 'absent' if value.blank? || value == 'absent'
 
       parsed = integer_or_nil(value)
       parsed.nil? ? :invalid : parsed

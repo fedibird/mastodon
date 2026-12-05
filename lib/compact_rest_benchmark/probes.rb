@@ -8,7 +8,7 @@ module CompactRestBenchmark
 
     def load(page)
       feed = page.endpoint == :list ? ListFeed.new(List.find(page.list_id)) : HomeFeed.new(@user.account)
-      records = feed.get(page.limit, page.max_id, nil, nil, [], only_media: page.only_media)
+      records = feed.get(page.limit, page.max_id, page.since_id, nil, [], only_media: page.only_media)
       Status.preload_cacheable_associations(records) if records.present?
       records
     end
@@ -90,6 +90,7 @@ module CompactRestBenchmark
       query = { limit: page.limit }
       query[:compact] = 'true' if compact
       query[:max_id] = page.max_id if page.max_id
+      query[:since_id] = page.since_id if page.since_id
       query[:only_media] = 'true' if page.only_media
       query
     end

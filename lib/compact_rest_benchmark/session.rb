@@ -140,7 +140,8 @@ module CompactRestBenchmark
         'endpoint' => page.endpoint.to_s,
         'limit' => page.limit,
         'only_media' => page.only_media,
-        'cursor' => page.max_id.present? ? 'max_id' : 'none',
+        'cursor' => cursor_label(page),
+        'fetch_shape' => page.since_id.present? ? 'since_id_delta' : 'head_or_max_id',
         'feed_matches_inserts' => page.feed_matches_inserts,
         'cold' => 'unmeasured',
         'first_pass' => 'cache_uncontrolled',
@@ -149,6 +150,13 @@ module CompactRestBenchmark
         'pagination' => { 'equal' => 0, 'unequal' => 0, 'difference_kinds' => [] },
         'rack_deflater' => nil,
       }
+    end
+
+    def cursor_label(page)
+      kinds = []
+      kinds << 'max_id' if page.max_id.present?
+      kinds << 'since_id' if page.since_id.present?
+      kinds.empty? ? 'none' : kinds.join('+')
     end
 
     def tally

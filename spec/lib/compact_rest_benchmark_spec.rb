@@ -39,6 +39,22 @@ RSpec.describe CompactRestBenchmark do
     end
   end
 
+  describe CompactRestBenchmark::Pagination do
+    it 'compares every rel and requires the compact flag only on the compact links' do
+      nested = '<https://example.test/api/v1/timelines/home?limit=20&max_id=9>; rel="next", <https://example.test/api/v1/timelines/home?limit=20&min_id=10>; rel="prev"'
+      compact = '<https://example.test/api/v1/timelines/home?limit=20&max_id=9&compact=true>; rel="next", <https://example.test/api/v1/timelines/home?limit=20&min_id=10&compact=true>; rel="prev"'
+      dropped = '<https://example.test/api/v1/timelines/home?limit=20&max_id=9>; rel="next", <https://example.test/api/v1/timelines/home?limit=20&min_id=10>; rel="prev"'
+      report = CompactRestBenchmark::Pagination.compare(nested, compact, 20)
+      text = JSON.generate(report)
+
+      expect(report['equal']).to eq(true)
+      expect(report['expected_compact_query_flag']).to eq(true)
+      expect(CompactRestBenchmark::Pagination.compare(nested, dropped, 20)['equal']).to eq(false)
+      expect(text).not_to include('max_id=9')
+      expect(text).not_to include('min_id=10')
+    end
+  end
+
   describe CompactRestBenchmark::Envelope do
     it 'rejects a compact object for an empty nested page and duplicate ids' do
       expect(CompactRestBenchmark::Envelope.problem([], :nested)).to be_nil
@@ -80,7 +96,7 @@ RSpec.describe CompactRestBenchmark do
         'statuses' => [nested_status.merge('account' => 'a1', 'content' => '<p>other</p>')],
         'referenced_statuses' => [],
         'accounts' => [account],
-        'relationships' => [],
+        'relationships' => [{ 'id' => 'a1', 'following' => false }],
       }
 
       report = CompactRestBenchmark::Equivalence.compare([nested_status], compact)
@@ -97,7 +113,7 @@ RSpec.describe CompactRestBenchmark do
         'statuses' => [right],
         'referenced_statuses' => [],
         'accounts' => [account],
-        'relationships' => [],
+        'relationships' => [{ 'id' => 'a1', 'following' => false }],
       }
 
       report = CompactRestBenchmark::Equivalence.compare([left], compact)
@@ -162,8 +178,28 @@ RSpec.describe CompactRestBenchmark do
       expect(extra['ids_match']).to eq(false)
       expect(extra['known_extra_relationship_ids']).to eq(1)
       expect(extra['shared_values_match']).to eq(true)
+      expect(extra['acceptable']).to eq(true)
       expect(shared['shared_values_match']).to eq(false)
+      expect(shared['acceptable']).to eq(false)
       expect(shared['shared_field_mismatches']).to eq(['following'])
+    end
+
+    it 'rejects an empty compact relationship list when the endpoint has the accounts' do
+      missing = CompactRestBenchmark::Equivalence.compare_relationships([], [{ 'id' => 'a', 'following' => false }])
+      swapped = row_for('s1', 'quoter', 'quote' => row_for('q1', 'quoted'))
+      compact = compact_from([swapped], [swapped['quote']])
+      compact['referenced_statuses'][0]['account'] = 'quoter'
+
+      expect(missing['acceptable']).to eq(false)
+      expect(missing['endpoint_only_count']).to eq(1)
+      expect(CompactRestBenchmark::Equivalence.compare([swapped], compact)['content_field_mismatches']).to include('account_binding')
+    end
+
+    it 'rejects a compact row whose account is not a string id' do
+      compact = compact_from([nested_status], [])
+      compact['statuses'][0]['account'] = { 'id' => 'a' }
+
+      expect(CompactRestBenchmark::Equivalence.compare([nested_status], compact)['content_field_mismatches']).to include('account_id')
     end
 
     def row_for(id, username, extra = {})
@@ -184,7 +220,7 @@ RSpec.describe CompactRestBenchmark do
         'statuses' => rows.map { |row| compact_node(row) },
         'referenced_statuses' => referenced.map { |row| compact_node(row) },
         'accounts' => accounts.values,
-        'relationships' => [],
+        'relationships' => accounts.values.map { |person| { 'id' => person['id'], 'following' => false } },
       }
     end
 
@@ -250,6 +286,15 @@ RSpec.describe CompactRestBenchmark do
       expect(text).not_to include('leak-token')
       expect(text).not_to include('yesterday')
       expect(text).not_to include('9999')
+
+      absent = CompactRestBenchmark::LogSummary.parse(rails_log, "request_id=req-list-0002 cursor=absent limit=absent status=200 bytes=4\n")
+      list = absent['groups'].find { |row| row['endpoint'] == '/api/v1/timelines/list/:id' }
+
+      expect(absent.dig('join', 'invalid_sidecar')).to eq(0)
+      expect(absent.dig('join', 'matched')).to eq(1)
+      expect(list['cursor']).to eq('absent')
+      expect(list['limit']).to eq('absent')
+      expect(list['bytes']['median']).to eq(4)
 
       conflict = CompactRestBenchmark::LogSummary.parse(rails_log, "request_id=req-home-0001 status=500 bytes=9999 cursor=max_id\n")
       filled = CompactRestBenchmark::LogSummary.parse(rails_log, "request_id=req-list-0002 compact=false cursor=since_id+max_id status=200 only_media=true\n")
@@ -399,6 +444,8 @@ RSpec.describe CompactRestBenchmark do
       expect(preflight.send(:isolated_redis_client?, local)).to be(true)
       expect(preflight.send(:isolated_redis_client?, remote)).to be(false)
       expect(preflight.send(:isolated_redis_client?, other)).to be(false)
+      bare = double(redis: double(_client: double(host: '127.0.0.1', path: nil)))
+      expect(preflight.send(:isolated_redis_client?, bare)).to be(false)
       CompactRestBenchmark::Preflight.assert!
       expect(Paperclip::Attachment.default_options[:path]).to eq(path)
     end
@@ -528,6 +575,6 @@ def compact_page(row)
     'statuses' => [row.merge('account' => row['account']['id'])],
     'referenced_statuses' => [],
     'accounts' => [row['account']],
-    'relationships' => [],
+    'relationships' => [{ 'id' => 'a1', 'following' => false }],
   }
 end

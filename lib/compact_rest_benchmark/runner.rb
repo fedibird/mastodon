@@ -7,6 +7,8 @@ module CompactRestBenchmark
       home_20_low_overlap home_20_high_overlap
       home_40_reblogs home_quotes_in_page home_rich
       home_only_media home_page_max_id list_full_page
+      home_since_20_empty home_since_20_one
+      home_since_40_empty home_since_40_one
     ).freeze
     PAIR_CAP = 40
 
@@ -58,7 +60,36 @@ module CompactRestBenchmark
         session.record_setup_failure(name, e)
       end
       body = Aggregate.report(session.samples, session.notes)
-      metadata(fixtures).merge(body).merge('stopped' => session.stop, 'stop_reason' => session.stop_reason, 'complete' => !session.stop)
+      metadata(fixtures).merge(body).merge(run_status(session))
+    end
+
+    def run_status(session)
+      failures = session.samples.reject { |sample| sample['ok'] }
+      missing = @case_names - session.notes.keys
+      short = warm_pair_shortfall(session)
+      inequivalent = session.samples.count { |sample| sample['ok'] && sample['cohort'] == 'inequivalent' }
+      {
+        'stopped' => session.stop,
+        'stop_reason' => session.stop_reason,
+        'failure_count' => failures.size,
+        'inequivalent_sample_count' => inequivalent,
+        'cases_requested' => @case_names,
+        'cases_missing' => missing,
+        'warm_pair_shortfall' => short,
+        'expected_warm_pairs' => @pairs,
+        'complete' => !session.stop && failures.empty? && missing.empty? && short.empty?,
+      }
+    end
+
+    def warm_pair_shortfall(session)
+      return [] if session.stop
+
+      @case_names.select do |name|
+        count = session.samples.count do |sample|
+          sample['case'] == name && sample['phase'] == 'warm' && sample['layer'] == 'http_timeline' && sample['mode'] == 'nested' && sample['ok']
+        end
+        count < @pairs
+      end
     end
 
     def metadata(fixtures)

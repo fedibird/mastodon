@@ -12,6 +12,8 @@
 RAILS_ENV=test bundle exec rails runner script/compact_rest_benchmark.rb
 ```
 
+前提は専用のテスト資源です。`RAILS_ENV=test`、データベース名は `mastodon_test` のように `_test` で終わるテスト用の名前、接続先は空か localhost です。Redis は実クライアントの namespace が `mastodon_test` で始まり、接続先が localhost か実在するローカルソケットであること。namespace をクライアントから読めない実行は拒否します。ストレージは filesystem で、添付は実行ごとの一時ディレクトリです。production や development のデータベース名では動きません。
+
 `PAIRS` は 1 から 40、初期値 20 です。`WARMUP` は 0 から 5、初期値 2 で、集計から除外します。`CASES` はカンマ区切りです。未指定時は次の代表ケースです。
 
 | ケース | 内容 |
@@ -27,6 +29,10 @@ RAILS_ENV=test bundle exec rails runner script/compact_rest_benchmark.rb
 | `home_only_media` | 添付あり 5 件と本文のみ 5 件。`only_media` |
 | `home_page_max_id` | 40 件のうち 2 ページ目。`max_id` は出力しない |
 | `list_full_page` | リスト 20 件 |
+| `home_since_20_empty` | 保持 20 件に対する `since_id`。新しい投稿 0 件。head の 0 件とは別 |
+| `home_since_20_one` | 保持 20 件に対する `since_id`。新しい投稿 1 件 |
+| `home_since_40_empty` | 保持 40 件に対する `since_id`。新しい投稿 0 件 |
+| `home_since_40_one` | 保持 40 件に対する `since_id`。新しい投稿 1 件 |
 
 キャッシュを flush せず fixture 作成時に feed を読むため、cold は未測定です。HTTP の最初の AB と BA は `first_pass`（cache uncontrolled）として warm に混ぜません。serializer は HTTP の測定が終わった後に別枠で測ります。p95 は n=20 でも参考値です。出力の `p95_note` は常に `reference_only` です。中央値の差と paired 差分は別の欄です。429 は失敗として記録し、以降の計測を止めます。206、200 以外、JSON 不正、primary id 列の不一致は成功標本に混ぜません。閾値は CI に固定しません。
 
@@ -77,7 +83,7 @@ yarn jest app/javascript/mastodon/performance/__tests__/compact_rest_benchmark-t
 COMPACT_REST_WEBUI_REPORT=1 yarn jest app/javascript/mastodon/performance/__tests__/compact_rest_benchmark_report-test.js --runInBand
 ```
 
-2 番目のコマンドは `tmp/compact_rest_benchmark/webui-report.json` に、0/1/20/40 件、低重複、高重複、ブースト、引用、cold state、warm state、AB/BA、simulated import、実 `expandTimeline`（compact 応答と配列フォールバック）、simulated history の 0/1/複数を書きます。mock の待ちは `settle_wait_ms` であり、import 時間には入れません。終端は返ってきた promise と、そのあと追跡した in-flight です。#882 の実履歴経路とブラウザの切替は未測定です。
+2 番目のコマンドは `tmp/compact_rest_benchmark/webui-report.json` に書きます。`COMPACT_REST_WEBUI_PAIRS`（初期 8、上限 40）と `COMPACT_REST_WEBUI_WARMUP`（初期 1、上限 5）で反復します。cold は毎回空の state、warm は同じ事前取り込み state から開始し、各 phase で AB と BA を交互に取り、n / 中央値 / 範囲 / p95 / paired を残します。`async_elapsed_ms` は mock 待ちと応答ハンドラの処理を含む経過であり、純粋な待ち時間ではありません。`followup_thunk_ms` は reducer を除いた thunk の CPU です。expand の JSON.parse は mock がオブジェクトを返すため未測定です。この計測はページ全体の fixture であり、Rails の `since_id` 差分 GET とは別です。#882 の実履歴経路とブラウザの切替は未測定です。
 
 Jest は実 importer、normalizer、reducer を呼びます。数えるものは次です。
 
@@ -103,7 +109,7 @@ Jest は実 importer、normalizer、reducer を呼びます。数えるものは
 
 ## 形の差
 
-比較器は本文・CW・公開範囲・自分の操作状態・投票・添付・フィルタ・引用 ID・ブースト ID を揃えて見ます。次は形の差として分け、内容の不一致にはしません。
+比較器は本文・CW・公開範囲・自分の操作状態・投票の id と選択肢と multiple・添付の id と type と description・フィルタ・絵文字の shortcode・リアクションの name と count・引用 ID・ブースト ID・account の対応を揃えて見ます。これは比較したフィールドの一致であり、JSON 全体の完全等価ではありません。poll の票数・voted・own_votes、media と emoji の URL、リアクションの me と account id、account note、preview card、application は未比較です。次は形の差として分け、内容の不一致にはしません。
 
 - 通常は配列、compact は `statuses` / `referenced_statuses` / `accounts` / `relationships` です。
 - compact の `account` / `reblog` / `quote` は ID です。

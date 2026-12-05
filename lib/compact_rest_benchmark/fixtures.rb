@@ -5,7 +5,7 @@ module CompactRestBenchmark
   # not run. The SQL transaction that calls this class is rolled back.
   class Fixtures
     Page = Struct.new(
-      :name, :endpoint, :list_id, :limit, :max_id, :only_media, :expected_ids, :feed_ids, :feed_matches_inserts,
+      :name, :endpoint, :list_id, :limit, :max_id, :since_id, :only_media, :expected_ids, :feed_ids, :feed_matches_inserts,
       keyword_init: true
     )
 
@@ -60,6 +60,26 @@ module CompactRestBenchmark
       authors = [author('higha'), author('highb')]
       20.times { |index| push_home(Fabricate(:status, account: authors[index % 2], text: "bench high #{index}")) }
       page(name: 'home_20_high_overlap', limit: 20)
+    end
+
+    def build_home_since_20_empty
+      20.times { |index| push_home(Fabricate(:status, account: author("se#{index}"), text: "bench since empty #{index}")) }
+      page(name: 'home_since_20_empty', limit: 20, since_id: newest_insert_id)
+    end
+
+    def build_home_since_20_one
+      20.times { |index| push_home(Fabricate(:status, account: author("so#{index}"), text: "bench since one #{index}")) }
+      page(name: 'home_since_20_one', limit: 20, since_id: insert_id_before_newest)
+    end
+
+    def build_home_since_40_empty
+      40.times { |index| push_home(Fabricate(:status, account: author("s4e#{index}"), text: "bench since40 empty #{index}")) }
+      page(name: 'home_since_40_empty', limit: 20, since_id: newest_insert_id)
+    end
+
+    def build_home_since_40_one
+      40.times { |index| push_home(Fabricate(:status, account: author("s4o#{index}"), text: "bench since40 one #{index}")) }
+      page(name: 'home_since_40_one', limit: 20, since_id: insert_id_before_newest)
     end
 
     def build_home_40_reblogs
@@ -120,14 +140,15 @@ module CompactRestBenchmark
       name = attrs.fetch(:name)
       limit = attrs.fetch(:limit)
       max_id = attrs[:max_id]
+      since_id = attrs[:since_id]
       only_media = attrs[:only_media] == true
       endpoint = attrs[:endpoint] || :home
       list_id = attrs[:list_id]
       feed = endpoint == :list ? ListFeed.new(List.find(list_id)) : HomeFeed.new(@viewer.account)
-      feed_ids = feed.get(limit, max_id, nil, nil, [], only_media: only_media).map { |status| status.id.to_s }
-      expected = expected_from_inserts(limit, max_id, only_media)
+      feed_ids = feed.get(limit, max_id, since_id, nil, [], only_media: only_media).map { |status| status.id.to_s }
+      expected = expected_from_inserts(limit, max_id, since_id, only_media)
       Page.new(
-        name: name, endpoint: endpoint, list_id: list_id, limit: limit, max_id: max_id, only_media: only_media,
+        name: name, endpoint: endpoint, list_id: list_id, limit: limit, max_id: max_id, since_id: since_id, only_media: only_media,
         expected_ids: expected, feed_ids: feed_ids, feed_matches_inserts: feed_ids == expected
       )
     end
@@ -136,11 +157,20 @@ module CompactRestBenchmark
       @inserted << { id: status.id.to_s, media: status.media_attachments.exists? }
     end
 
-    def expected_from_inserts(limit, max_id, only_media)
+    def expected_from_inserts(limit, max_id, since_id, only_media)
       rows = @inserted
       rows = rows.select { |row| row[:media] } if only_media
       rows = rows.select { |row| row[:id].to_i < max_id.to_i } if max_id
+      rows = rows.select { |row| row[:id].to_i > since_id.to_i } if since_id
       rows.sort_by { |row| -row[:id].to_i }.first(limit).map { |row| row[:id] }
+    end
+
+    def newest_insert_id
+      @inserted.max_by { |row| row[:id].to_i }[:id]
+    end
+
+    def insert_id_before_newest
+      @inserted.sort_by { |row| row[:id].to_i }[-2][:id]
     end
 
     def delete_feed(type, id)

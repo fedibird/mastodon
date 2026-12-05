@@ -99,24 +99,28 @@ export async function drainInflight() {
   }
 }
 
+function addTime(timing, key, elapsed) {
+  timing[key] += elapsed;
+}
+
 export function runDispatch(state, work) {
   const actions = [];
-  const timing = { syncReducer: 0, followupReducer: 0, phase: 'sync' };
+  const timing = { syncReducer: 0, followupReducer: 0, syncThunk: 0, followupThunk: 0, phase: 'sync' };
   const holder = { state };
   const dispatch = (action) => {
     if (typeof action === 'function') {
-      return action(dispatch, () => holder.state);
+      const reducerBefore = timing.syncReducer + timing.followupReducer;
+      const thunkBefore = timing.syncThunk + timing.followupThunk;
+      const startedThunk = clock();
+      const result = action(dispatch, () => holder.state);
+      const own = Math.max(0, clock() - startedThunk - ((timing.syncReducer + timing.followupReducer) - reducerBefore) - ((timing.syncThunk + timing.followupThunk) - thunkBefore));
+      addTime(timing, timing.phase === 'sync' ? 'syncThunk' : 'followupThunk', own);
+      return result;
     }
 
     const started = clock();
     holder.state = reduceState(holder.state, action);
-    const elapsed = clock() - started;
-
-    if (timing.phase === 'sync') {
-      timing.syncReducer += elapsed;
-    } else {
-      timing.followupReducer += elapsed;
-    }
+    addTime(timing, timing.phase === 'sync' ? 'syncReducer' : 'followupReducer', clock() - started);
 
     actions.push(action.type);
     return action;
@@ -157,12 +161,38 @@ export async function settleRun(run, flush) {
   }
 
   run.followup_reducer_ms = run.timing.followupReducer;
-  run.settle_wait_ms = Math.max(0, clock() - started - run.timing.followupReducer);
+  run.followup_thunk_ms = run.timing.followupThunk;
+  run.async_elapsed_ms = Math.max(0, clock() - started);
+  run.async_unseparated_ms = Math.max(0, run.async_elapsed_ms - run.followup_reducer_ms - run.followup_thunk_ms);
+  run.async_elapsed_definition = 'wall of returned promises and tracked in-flight work. Includes mock wait plus response-handler CPU. Not a pure wait.';
   run.followup_actions = run.actions.slice(run.sync_action_count);
-  run.settled_phases_sum_ms = run.phases_sum_ms + run.followup_reducer_ms;
-  run.terminal = 'returned_promise_and_tracked_inflight';
+  run.settled_phases_sum_ms = run.phases_sum_ms + run.followup_reducer_ms + run.followup_thunk_ms;
+  run.pending_timers = pendingTimerCount();
+  if (inflight.size > 0) {
+    run.terminal = 'incomplete_inflight';
+  } else if (run.pending_timers) {
+    run.terminal = 'incomplete_timers';
+  } else {
+    run.terminal = 'returned_promise_and_tracked_inflight';
+  }
   run.mock_network = 'not_real_http';
   return run;
+}
+
+function pendingTimerCount() {
+  if (typeof jest === 'undefined' || typeof jest.isMockFunction !== 'function' || !jest.isMockFunction(setTimeout)) {
+    return null;
+  }
+
+  try {
+    return jest.getTimerCount();
+  } catch (error) {
+    return null;
+  }
+}
+
+export function inflightCount() {
+  return inflight.size;
 }
 
 export function parsePayload(text) {
