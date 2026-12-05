@@ -628,26 +628,174 @@ const pollOptionTitles = (poll) => {
   }).join('\n');
 };
 
-// Body, CW, language, and media descriptions. updated_at also moves for
-// counter refreshes, so it is not the identity. A poll on the page is part
-// of the keyword target; a page that omits the poll does not fail the match.
-const sameFilterTarget = (stored, body, polls) => {
-  if (statusSourceSignature(stored) !== statusSourceSignature(body)) {
+const readField = (status, key) => {
+  if (!status) {
+    return undefined;
+  }
+
+  return status.get ? status.get(key) : status[key];
+};
+
+const hasField = (status, key) => {
+  if (!status) {
     return false;
   }
 
-  if (!body.poll || typeof body.poll !== 'object') {
-    return true;
-  }
-
-  const storedPoll = polls && polls.get && polls.get(String(stored.get('poll') || ''));
-
-  return pollOptionTitles(storedPoll) === pollOptionTitles(body.poll);
+  return status.get ? status.has(key) : Object.prototype.hasOwnProperty.call(status, key);
 };
 
-const quoteRelationshipConceals = (state, stored) => {
-  const quoteId = referenceId(stored.get('quote_id') || stored.get('quote'));
-  const accountId = quoteId && referenceId(state.getIn(['statuses', quoteId, 'account']));
+const asList = (value) => {
+  if (!value) {
+    return [];
+  }
+
+  if (typeof value.toArray === 'function') {
+    return value.toArray();
+  }
+
+  return Array.isArray(value) ? value : null;
+};
+
+const sortedJoin = (items) => (items || []).map(item => (item === undefined || item === null ? '' : String(item))).filter(Boolean).sort().join('\n');
+
+const tagSignature = (tags) => {
+  const list = asList(tags);
+
+  if (!list) {
+    return '';
+  }
+
+  return sortedJoin(list.map(tag => {
+    if (!tag) {
+      return '';
+    }
+
+    if (typeof tag === 'string') {
+      return tag.toLowerCase();
+    }
+
+    const name = tag.get ? tag.get('name') : tag.name;
+
+    return name ? String(name).toLowerCase() : '';
+  }));
+};
+
+const idSignature = (ids) => {
+  const list = asList(ids);
+
+  if (!list) {
+    return '';
+  }
+
+  return sortedJoin(list.map(item => referenceId(item) || (typeof item === 'string' || typeof item === 'number' ? String(item) : '')));
+};
+
+const referenceSignature = (references) => {
+  const list = asList(references);
+
+  if (!list) {
+    return '';
+  }
+
+  return sortedJoin(list.map(item => {
+    if (!item) {
+      return '';
+    }
+
+    if (typeof item === 'string') {
+      return item;
+    }
+
+    return (item.get ? item.get('url') : item.url) || referenceId(item) || '';
+  }));
+};
+
+// 'same' when the REST fields a keyword or tag filter can see match.
+// 'unknown' when the page does not carry a field the stored status has, so a
+// hide must not be cleared. 'different' when a carried field disagrees.
+// updated_at is not part of this: a counter refresh is still the same target.
+const compareCarried = (stored, body, key, signature) => {
+  const storedSig = signature(readField(stored, key));
+
+  if (!hasField(body, key)) {
+    return storedSig ? 'unknown' : 'same';
+  }
+
+  return signature(readField(body, key)) === storedSig ? 'same' : 'different';
+};
+
+const comparePoll = (stored, body, polls) => {
+  const storedId = referenceId(readField(stored, 'poll'));
+  const pageHasPoll = hasField(body, 'poll') && body.poll;
+
+  if (!pageHasPoll) {
+    return storedId ? 'unknown' : 'same';
+  }
+
+  if (!storedId) {
+    return 'different';
+  }
+
+  const storedPoll = polls && polls.get && polls.get(storedId);
+  const storedTitles = pollOptionTitles(storedPoll);
+  const pageTitles = pollOptionTitles(body.poll);
+
+  if (storedTitles === null || pageTitles === null) {
+    return 'unknown';
+  }
+
+  return storedTitles === pageTitles ? 'same' : 'different';
+};
+
+const compareEditedAt = (stored, body) => {
+  const storedEdited = readField(stored, 'edited_at') || '';
+
+  if (!hasField(body, 'edited_at')) {
+    return storedEdited ? 'unknown' : 'same';
+  }
+
+  return String(storedEdited) === String(body.edited_at || '') ? 'same' : 'different';
+};
+
+const compareText = (stored, body, key) => {
+  const storedText = readField(stored, key) || '';
+
+  if (!hasField(body, key)) {
+    return storedText ? 'unknown' : 'same';
+  }
+
+  return String(storedText) === String(body[key] || '') ? 'same' : 'different';
+};
+
+const filterTargetVerdict = (stored, body, polls) => {
+  if (statusSourceSignature(stored) !== statusSourceSignature(body)) {
+    return 'different';
+  }
+
+  const parts = [
+    compareCarried(stored, body, 'tags', tagSignature),
+    comparePoll(stored, body, polls),
+    compareCarried(stored, body, 'references', referenceSignature),
+    compareCarried(stored, body, 'status_reference_ids', idSignature),
+    compareEditedAt(stored, body),
+    compareText(stored, body, 'url'),
+  ];
+
+  if (parts.indexOf('different') !== -1) {
+    return 'different';
+  }
+
+  if (parts.indexOf('unknown') !== -1) {
+    return 'unknown';
+  }
+
+  return 'same';
+};
+
+// quote_muted on a status is that status's own author, not the author of a
+// quote nested inside it. components/status reads this field on the quoted row.
+const authorRelationshipConceals = (state, stored) => {
+  const accountId = referenceId(stored.get('account'));
   const relationship = accountId && state.getIn(['relationships', accountId]);
 
   if (!relationship || !relationship.get) {
@@ -658,6 +806,28 @@ const quoteRelationshipConceals = (state, stored) => {
     || relationship.get('blocking') === true
     || relationship.get('blocked_by') === true
     || relationship.get('domain_blocking') === true;
+};
+
+const overlayFilterIds = (state, id) => {
+  const generation = state.getIn(['filterMatches', 'generation'], 0);
+  const match = state.getIn(['filterMatches', 'entries', String(id)]);
+
+  if (!match || !match.get || !match.has || !match.has('filterIds') || match.get('resultGeneration') !== generation) {
+    return null;
+  }
+
+  return match.get('filterIds').toArray().map(item => String(item)).filter(Boolean);
+};
+
+const storedFilteredIds = (stored) => {
+  const filtered = stored.get('filtered');
+  const list = asList(filtered) || [];
+
+  return list.map(result => {
+    const filter = result && result.get ? result.get('filter') : result && result.filter;
+
+    return referenceId(filter) || (typeof filter === 'string' || typeof filter === 'number' ? String(filter) : '');
+  }).filter(Boolean);
 };
 
 const pageFiltered = (body) => {
@@ -676,10 +846,16 @@ const normalizePageFiltered = (filtered) => {
   const definitions = [];
   const unknownIds = [];
   const results = (filtered || []).map(result => {
-    if (result && result.filter && typeof result.filter === 'object' && result.filter.id !== undefined && result.filter.id !== null) {
-      definitions.push({ ...result.filter, id: String(result.filter.id) });
-    } else if (result && result.filter !== undefined && result.filter !== null && typeof result.filter !== 'object') {
-      unknownIds.push(String(result.filter));
+    if (result && result.filter !== undefined && result.filter !== null) {
+      const id = String(typeof result.filter === 'object' ? result.filter.id : result.filter);
+
+      if (id && id !== 'undefined') {
+        unknownIds.push(id);
+      }
+
+      if (typeof result.filter === 'object' && result.filter.id !== undefined && result.filter.id !== null) {
+        definitions.push({ ...result.filter, id: String(result.filter.id) });
+      }
     }
 
     return normalizeFilterResult(result);
@@ -688,33 +864,44 @@ const normalizePageFiltered = (filtered) => {
   return { results, definitions, unknownIds };
 };
 
-// A page filter belongs on the stored status only when it judged the same
-// body. A rules change, or a filterMatches result for the current generation,
-// is newer than this response: do not let the page clear the hide. A false
-// quote_muted does not lift concealment that the current relationship holds.
+const filtersFromIds = (ids) => (ids || []).map(id => ({ filter: id }));
+
+// A page filter is applied only when every carried filter target matches.
+// The boost selector reads the reblog's filtered list, not that reblog's
+// filterMatches overlay, so a current overlay hide is written onto filtered
+// when the list is empty. The overlay itself stays on that status. A false
+// quote_muted does not lift concealment held by this row's own author.
 const storedAnnotation = (state, stored, body, filtersAtRequest) => {
-  if (!sameFilterTarget(stored, body, state.get('polls'))) {
-    return null;
-  }
-
-  const update = { id: String(stored.get('id')) };
+  const verdict = filterTargetVerdict(stored, body, state.get('polls'));
   const generation = state.getIn(['filterMatches', 'generation'], 0);
-  const match = state.getIn(['filterMatches', 'entries', update.id]);
-  const authoritative = !!(match && match.has && match.has('filterIds') && match.get('resultGeneration') === generation);
+  const rulesCurrent = generation === filtersAtRequest;
+  const overlayIds = overlayFilterIds(state, stored.get('id'));
   const filtered = pageFiltered(body);
+  const update = { id: String(stored.get('id')) };
+  const applyPage = verdict === 'same' && rulesCurrent && filtered !== null;
 
-  if (filtered !== null && generation === filtersAtRequest && !authoritative) {
-    const normalized = normalizePageFiltered(filtered);
+  if (applyPage) {
+    const clears = filtered.length === 0;
 
-    update.filtered = normalized.results;
-    update.definitions = normalized.definitions;
-    update.unknownIds = normalized.unknownIds;
+    if (clears && overlayIds && overlayIds.length) {
+      update.filtered = filtersFromIds(overlayIds);
+      update.unknownIds = overlayIds.slice();
+    } else {
+      const normalized = normalizePageFiltered(filtered);
+
+      update.filtered = normalized.results;
+      update.definitions = normalized.definitions;
+      update.unknownIds = normalized.unknownIds;
+    }
+  } else if (overlayIds && overlayIds.length && !storedFilteredIds(stored).length) {
+    update.filtered = filtersFromIds(overlayIds);
+    update.unknownIds = overlayIds.slice();
   }
 
-  if (pageHasOwn(body, 'quote_muted')) {
+  if (verdict === 'same' && pageHasOwn(body, 'quote_muted')) {
     const clearing = body.quote_muted === false && stored.get('quote_muted') === true;
 
-    if (!(clearing && quoteRelationshipConceals(state, stored))) {
+    if (!(clearing && authorRelationshipConceals(state, stored))) {
       update.quote_muted = body.quote_muted;
     }
   }
