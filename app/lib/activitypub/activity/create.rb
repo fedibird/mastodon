@@ -60,9 +60,12 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     return reject_payload! if unsupported_object_type? || non_matching_uri_hosts?(@account.uri, object_uri) || tombstone_exists? || !related_to_local_activity? || reject_pattern?(content)
 
     with_redis_lock("create:#{object_uri}") do
-      return if delete_arrived_first?(object_uri) || poll_vote?
+      return if delete_arrived_first?(object_uri) || RemoteStatusExpiryMarker.recorded?(@account, object_uri)
 
       @status = find_existing_status
+
+      # A retained expired status is not a new post or a new audience delivery.
+      return if @status&.expired? || poll_vote?
 
       if @status.nil?
         process_status
@@ -188,9 +191,15 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
   end
 
   def find_existing_status
-    status   = status_from_uri(object_uri)
-    status ||= Status.find_by(uri: @object['atomUri']) if @object['atomUri'].present?
-    status if status&.account_id == @account.id
+    # Check the exact, actor-owned URI first, including retained expired rows.
+    # Keep the legacy local/fragment lookup and atomUri fallback for old posts.
+    status = Status.include_expired.find_by(uri: object_uri, account: @account)
+    return status if status
+
+    status = status_from_uri(object_uri) if object_uri.include?('#') || ActivityPub::TagManager.instance.local_uri?(object_uri)
+    return status if status&.account_id == @account.id
+
+    Status.include_expired.find_by(uri: @object['atomUri'], account: @account) if @object['atomUri'].present?
   end
 
   def process_status_params

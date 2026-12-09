@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_11_24_200000) do
+ActiveRecord::Schema.define(version: 2026_12_09_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -2252,6 +2252,14 @@ create_table "managed_groups", force: :cascade do |t|
     t.integer "state", default: 0, null: false
   end
 
+  create_table "remote_status_expiry_markers", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.string "uri_digest", limit: 64, null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["account_id", "uri_digest"], name: "index_remote_status_expiry_markers_on_account_and_uri", unique: true
+  end
+
   create_table "report_notes", force: :cascade do |t|
     t.text "content", null: false
     t.bigint "report_id", null: false
@@ -2930,6 +2938,7 @@ create_table "managed_groups", force: :cascade do |t|
 
   add_foreign_key "posting_identity_link_requests", "users", column: "target_user_id", on_delete: :cascade
   add_foreign_key "preview_card_trends", "preview_cards", on_delete: :cascade
+  add_foreign_key "remote_status_expiry_markers", "accounts", on_delete: :cascade
   add_foreign_key "report_notes", "accounts", on_delete: :cascade
   add_foreign_key "report_notes", "reports", on_delete: :cascade
   add_foreign_key "reports", "accounts", column: "action_taken_by_account_id", name: "fk_bca45b75fd", on_delete: :nullify
