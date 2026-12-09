@@ -24,6 +24,16 @@ class StatusExpire < ApplicationRecord
   
   def reset_parent_cache
     return if status_id.nil?
-    StatusStat.find_by(status_id: status_id)&.touch || StatusStat.create!(status_id: status_id)
+
+    stat = StatusStat.find_by(status_id: status_id)
+    if stat
+      stat.touch
+    elsif destroyed?
+      # The parent may already be expired or discarded and therefore hidden
+      # by Status's default scope. Invalidate its cache without creating stats.
+      Rails.cache.delete("statuses/#{status_id}")
+    else
+      StatusStat.create!(status_id: status_id)
+    end
   end
 end
