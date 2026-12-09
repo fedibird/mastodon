@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class ActivityPub::UndoAnnounceSerializer < ActivityPub::Serializer
+  context_extensions :expiry
+
   attributes :id, :type, :actor, :to
   attribute :expiry, if: -> { expiry? }
 
@@ -31,6 +33,6 @@ class ActivityPub::UndoAnnounceSerializer < ActivityPub::Serializer
   end
 
   def expiry
-    instance_options[:expiry].expiry.iso8601
+    instance_options[:expiry].iso8601
   end
 end
