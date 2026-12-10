@@ -14,11 +14,11 @@ export const toggleAccountNotification = (id, key) => (dispatch, getState) => {
   if (!relationship || !(relationship.get('following') || relationship.get('requested'))) return undefined;
 
   const field = key === 'notify' ? 'notifying' : 'notifying_reblogs';
-  dispatch({ type: ACCOUNT_NOTIFICATIONS_REQUEST, id });
+  dispatch({ type: ACCOUNT_NOTIFICATIONS_REQUEST, id, field });
 
   return api(getState).post(`/api/v1/accounts/${id}/follow`, { [key]: !relationship.get(field, false) }).then(({ data }) => {
-    dispatch({ type: ACCOUNT_NOTIFICATIONS_SUCCESS, id, relationship: data });
+    dispatch({ type: ACCOUNT_NOTIFICATIONS_SUCCESS, id, field, relationship: data });
   }).catch(error => {
-    dispatch({ type: ACCOUNT_NOTIFICATIONS_FAIL, id, error });
+    dispatch({ type: ACCOUNT_NOTIFICATIONS_FAIL, id, field, error });
   });
 };

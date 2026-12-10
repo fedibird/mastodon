@@ -1,4 +1,4 @@
-import { ACCOUNT_NOTIFICATIONS_SUCCESS } from '../actions/account_notifications';
+import { ACCOUNT_NOTIFICATIONS_FAIL, ACCOUNT_NOTIFICATIONS_REQUEST, ACCOUNT_NOTIFICATIONS_SUCCESS } from '../actions/account_notifications';
 import {
   ACCOUNT_FOLLOW_SUCCESS,
   ACCOUNT_FOLLOW_REQUEST,
@@ -13,7 +13,11 @@ import {
   ACCOUNT_UNSUBSCRIBE_REQUEST,
   ACCOUNT_UNSUBSCRIBE_FAIL,
   ACCOUNT_BLOCK_SUCCESS,
+  ACCOUNT_BLOCK_REQUEST,
+  ACCOUNT_BLOCK_FAIL,
   ACCOUNT_UNBLOCK_SUCCESS,
+  ACCOUNT_UNBLOCK_REQUEST,
+  ACCOUNT_UNBLOCK_FAIL,
   ACCOUNT_MUTE_SUCCESS,
   ACCOUNT_UNMUTE_SUCCESS,
   ACCOUNT_PIN_SUCCESS,
@@ -27,7 +31,7 @@ import {
 import {
   ACCOUNT_NOTE_SUBMIT_SUCCESS,
 } from '../actions/account_notes';
-import { Map as ImmutableMap, fromJS } from 'immutable';
+import { Map as ImmutableMap, fromJS, is as immutableIs } from 'immutable';
 
 const normalizeRelationship = (state, relationship) => {
   const { account_subscribing: subscribing, ...other_relationship } = relationship;
@@ -52,46 +56,281 @@ const setDomainBlocking = (state, accounts, blocking) => {
 
 const nextRelationshipGeneration = (count) => (typeof count === 'number' && !Number.isNaN(count) ? count : 0) + 1;
 
+// One counter per account the signed-in user has operated on. pending keeps an
+// optimistic follow or subscription until that request settles. revision moves
+// on every start, success, and failure, so a value that returns to where it
+// started is still a newer local change. This is not updateCount: block and
+// domain changes still own that generation.
+export const HISTORY_RELATIONSHIP_TOUCH = '__historyTouch';
+const HISTORY_TOUCH = HISTORY_RELATIONSHIP_TOUCH;
+
+// own: false records a request that has not changed the stored value. Blocking
+// requests do not set blocking, so they must not look like a confirmed false.
+const bumpHistoryTouch = (state, id, pendingDelta, fields, options = {}) => {
+  if (id === undefined || id === null || id === '') {
+    return state;
+  }
+
+  const own = options.own !== false;
+  const key = String(id);
+  const current = state.getIn([HISTORY_TOUCH, key], ImmutableMap({
+    revision: 0,
+    pending: ImmutableMap(),
+    fields: ImmutableMap(),
+  }));
+  const revision = (current.get('revision') || 0) + 1;
+  let pending = current.get('pending') || ImmutableMap();
+  let owned = current.get('fields') || ImmutableMap();
+
+  (fields || []).forEach(field => {
+    pending = pending.set(field, Math.max(0, (pending.get(field) || 0) + pendingDelta));
+
+    if (own) {
+      owned = owned.set(field, revision);
+    }
+  });
+
+  let next = current.merge({
+    revision,
+    pending,
+    fields: owned,
+  });
+  const blockingPending = pending.get('blocking') || 0;
+
+  if ((fields || []).indexOf('blocking') !== -1 && blockingPending === 0) {
+    next = next.delete('blockingIntent');
+  } else if (options.intent) {
+    next = next.set('blockingIntent', options.intent);
+  }
+
+  return state.setIn([HISTORY_TOUCH, key], next);
+};
+
+const FOLLOW_RELATIONSHIP_FIELDS = ['following', 'requested', 'delivery_following', 'showing_reblogs', 'notifying', 'notifying_reblogs', 'languages'];
+const BLOCK_SIDE_EFFECT_FIELDS = ['following', 'requested', 'subscribing'];
+
+const bumpHistoryTouchList = (state, ids, pendingDelta, fields) => {
+  const list = ids && ids.toArray ? ids.toArray() : ids;
+
+  (list || []).forEach(id => {
+    state = bumpHistoryTouch(state, id, pendingDelta, fields);
+  });
+
+  return state;
+};
+
+// A pending notification keeps its current value in the reducer. Do not record
+// that field as adopted by the page. A pending block still accepts page true.
+const withoutPendingOverwrites = (state, historyFields) => {
+  const filtered = {};
+
+  Object.keys(historyFields || {}).forEach(id => {
+    const pending = state.getIn([HISTORY_TOUCH, String(id), 'pending']);
+    const intent = state.getIn([HISTORY_TOUCH, String(id), 'blockingIntent']);
+
+    filtered[id] = (historyFields[id] || []).filter(field => {
+      const count = pending && pending.get ? (pending.get(field) || 0) : 0;
+
+      return !(count > 0 && !(field === 'blocking' && intent === 'block'));
+    });
+  });
+
+  return filtered;
+};
+
+// A non-history replacement changed these values, so an older history stamp
+// no longer explains them. local:true marks a success payload. Those fields
+// stay page-updatable unless the action owns them. A fetch does not.
+const clearReplacedHistoryStamps = (previous, next, relationships, local) => {
+  (relationships || []).forEach(relationship => {
+    if (!relationship || relationship.id === undefined || relationship.id === null) {
+      return;
+    }
+
+    const key = String(relationship.id);
+    const before = previous.get(key);
+    const after = next.get(key);
+    const hadStamp = previous.getIn([HISTORY_TOUCH, key, 'fetched']) || previous.getIn([HISTORY_TOUCH, key, 'localFields']);
+
+    // A plain fetch for an account with no history metadata must not create
+    // empty maps.
+    if (!hadStamp && !local) {
+      return;
+    }
+
+    if (!after || !after.get) {
+      return;
+    }
+
+    let fetched = next.getIn([HISTORY_TOUCH, key, 'fetched']) || ImmutableMap();
+    let localFields = next.getIn([HISTORY_TOUCH, key, 'localFields']) || ImmutableMap();
+
+    const changed = (field) => !immutableIs(before && before.get ? before.get(field) : undefined, after.get(field));
+
+    fetched.keySeq().forEach(field => {
+      if (changed(field)) {
+        fetched = fetched.delete(field);
+      }
+    });
+
+    ['blocking', 'muting', 'blocked_by', 'domain_blocking'].forEach(field => {
+      localFields = localFields.delete(field);
+    });
+
+    if (local) {
+      after.keySeq().forEach(field => {
+        if (field !== 'blocking' && field !== 'muting' && field !== 'blocked_by' && field !== 'domain_blocking') {
+          localFields = localFields.set(field, true);
+        }
+      });
+    } else {
+      localFields.keySeq().forEach(field => {
+        if (changed(field)) {
+          localFields = localFields.delete(field);
+        }
+      });
+    }
+
+    const touch = next.getIn([HISTORY_TOUCH, key], ImmutableMap());
+
+    next = next.setIn([HISTORY_TOUCH, key], touch.set('fetched', fetched).set('localFields', localFields));
+  });
+
+  return next;
+};
+
+// Fields a history page actually received and kept. A later request number
+// wins over an earlier one. Cache-filled keys are not recorded here.
+const noteHistoryFields = (state, sequence, historyFields) => {
+  Object.keys(historyFields || {}).forEach(id => {
+    const key = String(id);
+    const current = state.getIn([HISTORY_TOUCH, key], ImmutableMap());
+    let fetched = current.get('fetched') || ImmutableMap();
+
+    (historyFields[id] || []).forEach(field => {
+      if ((fetched.get(field) || 0) < sequence) {
+        fetched = fetched.set(field, sequence);
+      }
+    });
+
+    state = state.setIn([HISTORY_TOUCH, key], current.set('fetched', fetched));
+  });
+
+  return state;
+};
+
+const keepPendingRelationshipFields = (previous, next, relationships) => {
+  (relationships || []).forEach(relationship => {
+    if (!relationship || relationship.id === undefined || relationship.id === null) {
+      return;
+    }
+
+    const key = String(relationship.id);
+    const pending = previous.getIn([HISTORY_TOUCH, key, 'pending']);
+    const before = previous.get(key);
+    const blockingIntent = previous.getIn([HISTORY_TOUCH, key, 'blockingIntent']);
+
+    if (!pending || !pending.forEach || !before || !before.get) {
+      return;
+    }
+
+    pending.forEach((count, field) => {
+      if (!(count > 0)) {
+        return;
+      }
+
+      // Pending block keeps a confirmed true and still accepts an explicit true.
+      if (field === 'blocking' && blockingIntent === 'block') {
+        if (before.get(field) === true) {
+          next = next.setIn([key, field], true);
+        }
+
+        return;
+      }
+
+      // A notification toggle owns the field even when the row has no key yet.
+      if ((field === 'notifying' || field === 'notifying_reblogs') && !before.has(field)) {
+        next = next.deleteIn([key, field]);
+
+        return;
+      }
+
+      if (before.has(field)) {
+        next = next.setIn([key, field], before.get(field));
+      }
+    });
+  });
+
+  return next;
+};
+
 const initialState = ImmutableMap({ updateCount: 0 });
 
 export default function relationships(state = initialState, action) {
   switch(action.type) {
   case ACCOUNT_FOLLOW_REQUEST:
-    return state.getIn([action.id, 'following']) ? state : state.setIn([action.id, action.locked ? 'requested' : 'following'], true);
+    return bumpHistoryTouch(state.getIn([action.id, 'following']) ? state : state.setIn([action.id, action.locked ? 'requested' : 'following'], true), action.id, 1, FOLLOW_RELATIONSHIP_FIELDS);
   case ACCOUNT_FOLLOW_FAIL:
-    return state.setIn([action.id, action.locked ? 'requested' : 'following'], false);
+    return bumpHistoryTouch(state.setIn([action.id, action.locked ? 'requested' : 'following'], false), action.id, -1, FOLLOW_RELATIONSHIP_FIELDS);
   case ACCOUNT_UNFOLLOW_REQUEST:
-    return state.setIn([action.id, 'following'], false);
+    return bumpHistoryTouch(state.setIn([action.id, 'following'], false), action.id, 1, FOLLOW_RELATIONSHIP_FIELDS);
   case ACCOUNT_UNFOLLOW_FAIL:
-    return state.setIn([action.id, 'following'], true);
+    return bumpHistoryTouch(state.setIn([action.id, 'following'], true), action.id, -1, FOLLOW_RELATIONSHIP_FIELDS);
   case ACCOUNT_SUBSCRIBE_REQUEST:
-    return state.setIn([action.id, 'subscribing'], true);
+    return bumpHistoryTouch(state.setIn([action.id, 'subscribing'], true), action.id, 1, ['subscribing']);
   case ACCOUNT_SUBSCRIBE_FAIL:
-    return state.setIn([action.id, 'subscribing'], false);
+    return bumpHistoryTouch(state.setIn([action.id, 'subscribing'], false), action.id, -1, ['subscribing']);
   case ACCOUNT_UNSUBSCRIBE_REQUEST:
-    return state.setIn([action.id, 'subscribing'], false);
+    return bumpHistoryTouch(state.setIn([action.id, 'subscribing'], false), action.id, 1, ['subscribing']);
   case ACCOUNT_UNSUBSCRIBE_FAIL:
-    return state.setIn([action.id, 'subscribing'], true);
+    return bumpHistoryTouch(state.setIn([action.id, 'subscribing'], true), action.id, -1, ['subscribing']);
+  case ACCOUNT_BLOCK_REQUEST:
+    return bumpHistoryTouch(state, action.id, 1, ['blocking'], { own: false, intent: 'block' });
+  case ACCOUNT_UNBLOCK_REQUEST:
+    return bumpHistoryTouch(state, action.id, 1, ['blocking'], { own: false, intent: 'unblock' });
+  case ACCOUNT_BLOCK_FAIL:
+  case ACCOUNT_UNBLOCK_FAIL:
+    return bumpHistoryTouch(state, action.id, -1, ['blocking'], { own: false });
   case ACCOUNT_BLOCK_SUCCESS:
   case ACCOUNT_UNBLOCK_SUCCESS:
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(
+      bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, -1, ['blocking']),
+      action.relationship && action.relationship.id,
+      0,
+      BLOCK_SIDE_EFFECT_FIELDS,
+    ), [action.relationship], true);
   case ACCOUNT_MUTE_SUCCESS:
   case ACCOUNT_UNMUTE_SUCCESS:
-    return normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration);
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, 0, ['muting', 'muting_notifications']), [action.relationship], true);
+  case ACCOUNT_NOTIFICATIONS_REQUEST:
+    return action.field ? bumpHistoryTouch(state, action.id, 1, [action.field], { own: false }) : state;
   case ACCOUNT_NOTIFICATIONS_SUCCESS:
-  case ACCOUNT_FOLLOW_SUCCESS:
-  case ACCOUNT_UNFOLLOW_SUCCESS:
-  case ACCOUNT_SUBSCRIBE_SUCCESS:
-  case ACCOUNT_UNSUBSCRIBE_SUCCESS:
+    return clearReplacedHistoryStamps(state, action.field ? bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.id, -1, [action.field]) : normalizeRelationship(state, action.relationship), [action.relationship], true);
+  case ACCOUNT_NOTIFICATIONS_FAIL:
+    return action.field ? bumpHistoryTouch(state, action.id, -1, [action.field], { own: false }) : state;
   case ACCOUNT_PIN_SUCCESS:
   case ACCOUNT_UNPIN_SUCCESS:
   case ACCOUNT_NOTE_SUBMIT_SUCCESS:
-    return normalizeRelationship(state, action.relationship);
-  case RELATIONSHIPS_FETCH_SUCCESS:
-    return normalizeRelationships(state, action.relationships);
+    return clearReplacedHistoryStamps(state, normalizeRelationship(state, action.relationship), [action.relationship], true);
+  case ACCOUNT_FOLLOW_SUCCESS:
+  case ACCOUNT_UNFOLLOW_SUCCESS:
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, FOLLOW_RELATIONSHIP_FIELDS), [action.relationship], true);
+  case ACCOUNT_SUBSCRIBE_SUCCESS:
+  case ACCOUNT_UNSUBSCRIBE_SUCCESS:
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, ['subscribing']), [action.relationship], true);
+  case RELATIONSHIPS_FETCH_SUCCESS: {
+    const next = keepPendingRelationshipFields(state, normalizeRelationships(state, action.relationships), action.relationships);
+
+    if (!action.historyRequest) {
+      return clearReplacedHistoryStamps(state, next, action.relationships);
+    }
+
+    return noteHistoryFields(next, action.historyRequest, withoutPendingOverwrites(state, action.historyFields));
+  }
   case DOMAIN_BLOCK_SUCCESS:
-    return setDomainBlocking(state, action.accounts, true).update('updateCount', nextRelationshipGeneration);
+    return bumpHistoryTouchList(setDomainBlocking(state, action.accounts, true).update('updateCount', nextRelationshipGeneration), action.accounts, 0, ['domain_blocking']);
   case DOMAIN_UNBLOCK_SUCCESS:
-    return setDomainBlocking(state, action.accounts, false).update('updateCount', nextRelationshipGeneration);
+    return bumpHistoryTouchList(setDomainBlocking(state, action.accounts, false).update('updateCount', nextRelationshipGeneration), action.accounts, 0, ['domain_blocking']);
   default:
     return state;
   }

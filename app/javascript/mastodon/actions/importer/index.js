@@ -8,6 +8,7 @@ export const ACCOUNT_IMPORT  = 'ACCOUNT_IMPORT';
 export const ACCOUNTS_IMPORT = 'ACCOUNTS_IMPORT';
 export const STATUS_IMPORT   = 'STATUS_IMPORT';
 export const STATUSES_IMPORT = 'STATUSES_IMPORT';
+export const STATUSES_ANNOTATE = 'STATUSES_ANNOTATE';
 export const POLLS_IMPORT    = 'POLLS_IMPORT';
 export const FILTERS_IMPORT  = 'FILTERS_IMPORT';
 export const CUSTOM_EMOJI_DETAIL_IMPORT  = 'CUSTOM_EMOJI_DETAIL_IMPORT';
@@ -66,6 +67,12 @@ export function importStatus(status) {
 
 export function importStatuses(statuses) {
   return { type: STATUSES_IMPORT, statuses };
+}
+
+// Filtered results and quote_muted only. The stored body, HTML, poll, reactions,
+// and translation stay on the record the reducer already holds.
+export function annotateStatuses(updates) {
+  return { type: STATUSES_ANNOTATE, updates };
 }
 
 export function importPolls(polls) {
