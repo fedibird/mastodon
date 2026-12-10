@@ -54,7 +54,7 @@ const deferred = () => {
 const hideRule = {
   id: '15',
   emoji: { kind: 'unicode', native: '👍' },
-  effects: { hide_reactions: true },
+  effects: { replace_in_text: false, hide_reactions: true, hide_in_picker: false, reject_reactions_to_own_posts: false },
 };
 
 const flush = () => new Promise(resolve => {
@@ -555,15 +555,20 @@ describe('emoji mute preference flow', () => {
     expect(emojiMutes.get('availability')).not.toBe('disabled');
   });
 
-  it('hides emoji when a known-off tab cannot confirm the preference after reconnect', async () => {
+  it('keeps a known-off tab visible when reconnect cannot confirm the preference', async () => {
     noteEmojiMuteDisabledLocally();
+    applyEmojiMuteDisabledDocument();
+    emojiMutes = reducer(emojiMutes, { type: 'EMOJI_MUTES_DISABLE' });
     api().get.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }));
 
     await syncEmojiMutes({ reconnect: true })(dispatch, root);
 
-    expect(emojiMutes.get('display')).toBe('suppress');
-    expect(emojiMutes.get('phase')).toBe('error');
-    expect(emojiMutes.get('availability')).toBe('unknown');
+    expect(emojiMutes.get('display')).toBe('show');
+    expect(emojiMutes.get('phase')).toBe('ready');
+    expect(emojiMutes.get('availability')).toBe('disabled');
+    expect(emojiMutes.get('failure')).toBe(null);
+    expect(emojiMutes.get('syncFailure')).toBe('unavailable');
+    expect(emojiReactionEventsAccepted()).toBe(true);
   });
 
   it('does not fetch a preference while a known-off tab is loading for the first time', async () => {
@@ -707,9 +712,10 @@ describe('emoji mute preference flow', () => {
     expect(appliedEmojiMuteRevision()).toBe('4');
   });
 
-  it('withholds reaction notifications while a known-off tab confirms the preference', async () => {
+  it('keeps reaction notifications visible while a known-off tab confirms the preference', async () => {
     noteEmojiMuteDisabledLocally();
     applyEmojiMuteDisabledDocument();
+    emojiMutes = reducer(emojiMutes, { type: 'EMOJI_MUTES_DISABLE' });
     expect(emojiReactionEventsAccepted()).toBe(true);
 
     const pending = deferred();
@@ -718,8 +724,9 @@ describe('emoji mute preference flow', () => {
     ));
 
     const confirming = syncEmojiMutes({ reconnect: true })(dispatch, root);
-    expect(emojiReactionEventsAccepted()).toBe(false);
-    expect(emojiMuteDocumentReady()).toBe(false);
+    expect(emojiReactionEventsAccepted()).toBe(true);
+    expect(emojiMuteDocumentReady()).toBe(true);
+    expect(emojiMutes.get('display')).toBe('show');
 
     dispatch({
       type: 'NOTIFICATIONS_UPDATE',
@@ -732,8 +739,8 @@ describe('emoji mute preference flow', () => {
     });
 
     const held = notifications.get('emojiMuteWithheld').some(entry => entry.getIn(['notification', 'id']) === '8');
-    expect(held).toBe(true);
-    expect(notifications.get('items').some(item => item && item.get('id') === '8')).toBe(false);
+    expect(held).toBe(false);
+    expect(notifications.get('items').some(item => item && item.get('id') === '8')).toBe(true);
 
     pending.resolve({ data: { enabled: false, explicit: true, known: true, preference_revision: '3' } });
     await confirming;
@@ -766,7 +773,7 @@ describe('emoji mute preference flow', () => {
     });
 
     const older = syncEmojiMutes({ reconnect: true })(dispatch, root);
-    expect(emojiReactionEventsAccepted()).toBe(false);
+    expect(emojiReactionEventsAccepted()).toBe(true);
 
     await dispatch(applyRemoteEmojiMutePreference());
     first.reject(Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }));
@@ -803,9 +810,10 @@ describe('emoji mute preference flow', () => {
     expect(appliedEmojiMuteRevision()).toBe('2');
   });
 
-  it('moves a failed newer preference read during confirmation onto the recovery notice', async () => {
+  it('does not let a failed newer preference read retire a confirmed off snapshot', async () => {
     noteEmojiMuteDisabledLocally();
     applyEmojiMuteDisabledDocument();
+    emojiMutes = reducer(emojiMutes, { type: 'EMOJI_MUTES_DISABLE' });
     const first = deferred();
     let preferenceReads = 0;
 
@@ -823,22 +831,25 @@ describe('emoji mute preference flow', () => {
     });
 
     const older = syncEmojiMutes({ reconnect: true })(dispatch, root);
-    expect(emojiMutes.get('phase')).toBe('loading');
-    expect(emojiMutes.get('display')).toBe('suppress');
+    expect(emojiMutes.get('phase')).toBe('ready');
+    expect(emojiMutes.get('display')).toBe('show');
+    expect(emojiReactionEventsAccepted()).toBe(true);
 
     await dispatch(applyRemoteEmojiMutePreference());
-    expect(emojiMutes.get('phase')).toBe('error');
-    expect(emojiMutes.get('failure')).toBe('unavailable');
-    expect(emojiMutes.get('display')).toBe('suppress');
-    expect(emojiReactionEventsAccepted()).toBe(false);
+    expect(emojiMutes.get('phase')).toBe('ready');
+    expect(emojiMutes.get('failure')).toBe(null);
+    expect(emojiMutes.get('syncFailure')).toBe('unavailable');
+    expect(emojiMutes.get('display')).toBe('show');
+    expect(emojiReactionEventsAccepted()).toBe(true);
 
     first.resolve({ data: { enabled: false, explicit: true, known: true, preference_revision: '4' } });
     await older;
 
-    expect(emojiMutes.get('phase')).toBe('error');
-    expect(emojiMutes.get('availability')).toBe('unknown');
-    expect(currentEmojiMuteBoot().availability).toBe('unknown');
-    expect(emojiReactionEventsAccepted()).toBe(false);
+    expect(emojiMutes.get('phase')).toBe('ready');
+    expect(emojiMutes.get('display')).toBe('show');
+    expect(emojiMutes.get('availability')).toBe('disabled');
+    expect(currentEmojiMuteBoot().availability).toBe('disabled');
+    expect(emojiReactionEventsAccepted()).toBe(true);
   });
 
   it('accepts the default off preference on reconnect without loading rules', async () => {
@@ -918,15 +929,19 @@ describe('emoji mute preference flow', () => {
     expect(api().get.mock.calls.filter(call => call[0] === '/api/v1/fedibird/emoji_mute_preference')).toHaveLength(1);
   });
 
-  it('treats a malformed preference response during confirmation as a failure', async () => {
+  it('keeps the confirmed off snapshot when a reconnect preference response is malformed', async () => {
     noteEmojiMuteDisabledLocally();
+    applyEmojiMuteDisabledDocument();
+    emojiMutes = reducer(emojiMutes, { type: 'EMOJI_MUTES_DISABLE' });
     api().get.mockResolvedValueOnce({ data: { enabled: 'no', explicit: true } });
 
     await syncEmojiMutes({ reconnect: true })(dispatch, root);
 
-    expect(emojiMutes.get('phase')).toBe('error');
-    expect(emojiMutes.get('display')).toBe('suppress');
-    expect(emojiMutes.get('availability')).toBe('unknown');
-    expect(emojiReactionEventsAccepted()).toBe(false);
+    expect(emojiMutes.get('phase')).toBe('ready');
+    expect(emojiMutes.get('display')).toBe('show');
+    expect(emojiMutes.get('availability')).toBe('disabled');
+    expect(emojiMutes.get('failure')).toBe(null);
+    expect(emojiMutes.get('syncFailure')).toBe('unavailable');
+    expect(emojiReactionEventsAccepted()).toBe(true);
   });
 });
