@@ -45,7 +45,7 @@ import zlib from 'zlib';
 import { List as ImmutableList, Map as ImmutableMap, fromJS } from 'immutable';
 
 import api from '../../api';
-import { ACCOUNT_BLOCK_FAIL, ACCOUNT_BLOCK_REQUEST, ACCOUNT_BLOCK_SUCCESS, ACCOUNT_FOLLOW_REQUEST, ACCOUNT_FOLLOW_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_SUBSCRIBE_FAIL, ACCOUNT_SUBSCRIBE_REQUEST, ACCOUNT_SUBSCRIBE_SUCCESS, ACCOUNT_UNBLOCK_REQUEST, ACCOUNT_UNBLOCK_SUCCESS, ACCOUNT_UNFOLLOW_FAIL, ACCOUNT_UNFOLLOW_REQUEST, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNSUBSCRIBE_REQUEST, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
+import { ACCOUNT_BLOCK_FAIL, ACCOUNT_BLOCK_REQUEST, ACCOUNT_BLOCK_SUCCESS, ACCOUNT_FOLLOW_REQUEST, ACCOUNT_FOLLOW_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_PIN_SUCCESS, ACCOUNT_SUBSCRIBE_FAIL, ACCOUNT_SUBSCRIBE_REQUEST, ACCOUNT_SUBSCRIBE_SUCCESS, ACCOUNT_UNBLOCK_REQUEST, ACCOUNT_UNBLOCK_SUCCESS, ACCOUNT_UNFOLLOW_FAIL, ACCOUNT_UNFOLLOW_REQUEST, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNMUTE_SUCCESS, ACCOUNT_UNPIN_SUCCESS, ACCOUNT_UNSUBSCRIBE_REQUEST, ACCOUNT_UNSUBSCRIBE_SUCCESS, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
 import { ACCOUNT_NOTIFICATIONS_FAIL, ACCOUNT_NOTIFICATIONS_REQUEST, ACCOUNT_NOTIFICATIONS_SUCCESS, toggleAccountNotification } from '../account_notifications';
 import accountNotifications from '../../reducers/account_notifications';
 import { ACCOUNT_NOTE_SUBMIT_SUCCESS } from '../account_notes';
@@ -4291,5 +4291,495 @@ describe('normal home and list history compact pages', () => {
     expect(before.imported).toBe(after.imported);
     expect(measurement.repeated.compact.json).toBeLessThan(measurement.repeated.embedded.json);
     expect(measurement.repeated.compact.gzip).toBeLessThan(measurement.repeated.embedded.gzip);
+  });
+
+  const quoteAttachment = {
+    id: 'm30',
+    type: 'image',
+    url: 'https://example.test/q.jpg',
+    preview_url: 'https://example.test/q.jpg',
+    description: 'quote',
+  };
+
+  const quotedStatus = () => compactStatus('30', '9', {
+    content: '<p>quoted</p>',
+    media_attachments: [quoteAttachment],
+  });
+
+  it('T1: keeps a mute when a non-history update restores it, then accepts a history started after that update', async () => {
+    let releaseHome;
+    let releaseList;
+    let releaseRecovery;
+    const both = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { muting: true, following: true })],
+      }),
+      timelines: {
+        'list:4': timelineRecord(['100', '80']),
+        'list:5': timelineRecord(['300', '200']),
+      },
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseHome = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('150', '9', { content: '<p>author</p>' }),
+                  compactStatus('140', '4', { content: '<p>live</p>' }),
+                ],
+                accounts: [account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: false, following: true })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return new Promise(resolve => {
+            releaseList = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('90', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('86', '7', { content: '<p>boost</p>', reblog: '110' }),
+                  compactStatus('85', '9', { content: '<p>direct</p>' }),
+                  compactStatus('84', '4', { content: '<p>neighbour</p>' }),
+                ],
+                referenced_statuses: [
+                  quotedStatus(),
+                  compactStatus('110', '9', { content: '<p>original</p>' }),
+                ],
+                accounts: [account('8'), account('7'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: false, following: true, note: '' })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/5') {
+          return new Promise(resolve => {
+            releaseRecovery = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('250', '8', { content: '<p>parent</p>', quote: '31', quote_id: '31' }),
+                  compactStatus('240', '9', { content: '<p>after</p>' }),
+                  compactStatus('220', '4', { content: '<p>neighbour</p>' }),
+                ],
+                referenced_statuses: [compactStatus('31', '9', {
+                  content: '<p>later quote</p>',
+                  media_attachments: [quoteAttachment],
+                })],
+                accounts: [account('8'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { muting: false, following: true, note: 'kept' })],
+              },
+            });
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: memberPost,
+    }));
+    both.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    releaseHome();
+    await settle();
+    const adopted = both.read();
+    const followingStamp = adopted.getIn(['relationships', '__historyTouch', '9', 'fetched', 'following']);
+    const blockedByStamp = adopted.getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocked_by']);
+
+    expect(adopted.getIn(['relationships', '9', 'muting'])).toBe(false);
+    expect(adopted.getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting'])).toBeGreaterThan(0);
+    expect(adopted.getIn(['relationships', '__historyTouch', '9', 'fields', 'muting'])).toBeUndefined();
+    expect(followingStamp).toBeGreaterThan(0);
+    expect(blockedByStamp).toBeGreaterThan(0);
+    expect(adopted.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '150', '140', '100']);
+    both.dispatch({
+      type: ACCOUNT_NOTE_SUBMIT_SUCCESS,
+      relationship: wireRelationship('9', { muting: true, following: true, note: 'kept' }),
+    });
+    const restored = both.read();
+
+    expect(restored.getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(restored.getIn(['relationships', '9', 'note'])).toBe('kept');
+    expect(restored.getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting'])).toBeUndefined();
+    expect(restored.getIn(['relationships', '__historyTouch', '9', 'fetched', 'following'])).toBe(followingStamp);
+    expect(restored.getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocked_by'])).toBe(blockedByStamp);
+    expect(restored.getIn(['relationships', '__historyTouch', '9', 'fields', 'following'])).toBeUndefined();
+    expect(restored.getIn(['relationships', '__historyTouch', '9', 'fields', 'blocked_by'])).toBeUndefined();
+    releaseList();
+    await settle();
+    const held = both.read();
+    const heldQuote = shownStatus(held, '90');
+
+    expect(held.getIn(['relationships', '9', 'muting'])).toBe(true);
+    expect(held.getIn(['relationships', '9', 'following'])).toBe(true);
+    expect(held.getIn(['relationships', '9', 'note'])).toBe('kept');
+    expect(held.getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting'])).toBeUndefined();
+    expect(restored.getIn(['relationships', '__historyTouch', '9', 'fields', 'muting'])).toBeGreaterThan(0);
+    expect(held.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '84', '80']);
+    expect(held.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '150', '140', '100']);
+    expect(heldQuote.getIn(['quote', 'id'])).toBe('30');
+    expect(heldQuote.getIn(['quote', 'content'])).toBe('<p>quoted</p>');
+    expect(heldQuote.getIn(['quote', 'media_attachments', 0, 'id'])).toBe('m30');
+    expect(quoteMasked(held, heldQuote)).toBe(true);
+    both.dispatch(openExternalFeedView('list:5', { targets: [{ type: 'list', id: '5' }] }));
+    await drain();
+    releaseRecovery();
+    await settle();
+    const recovered = both.read();
+
+    expect(recovered.getIn(['relationships', '9', 'muting'])).toBe(false);
+    expect(recovered.getIn(['relationships', '__historyTouch', '9', 'fetched', 'muting'])).toBeGreaterThan(0);
+    expect(recovered.getIn(['relationships', '9', 'following'])).toBe(true);
+    expect(recovered.getIn(['timelines', 'list:5', 'items']).toArray()).toEqual(['300', '250', '240', '220', '200']);
+    expect(recovered.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '84', '80']);
+    expect(shownStatus(recovered, '250').getIn(['quote', 'content'])).toBe('<p>later quote</p>');
+    expect(shownStatus(recovered, '250').getIn(['quote', 'media_attachments', 0, 'id'])).toBe('m30');
+    expect(quoteMasked(recovered, shownStatus(recovered, '250'))).toBe(false);
+
+    const plain = relationshipsReducer(undefined, {
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [wireRelationship('4', { muting: true }), wireRelationship('8')],
+    });
+
+    expect(plain.get('__historyTouch')).toBeUndefined();
+  });
+
+  it('T2: does not let an earlier history true replace a later history false during a pending block', async () => {
+    let releaseHome;
+    let releaseList;
+    const both = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { blocking: true })],
+      }),
+      timelines: { 'list:4': timelineRecord(['100', '80']) },
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseHome = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('155', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('150', '9', { content: '<p>direct</p>' }),
+                  compactStatus('140', '4', { content: '<p>live</p>' }),
+                ],
+                referenced_statuses: [quotedStatus()],
+                accounts: [account('8'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { blocking: true })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return new Promise(resolve => {
+            releaseList = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('90', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('86', '7', { content: '<p>boost</p>', reblog: '110' }),
+                  compactStatus('85', '9', { content: '<p>direct</p>' }),
+                  compactStatus('84', '4', { content: '<p>neighbour</p>' }),
+                ],
+                referenced_statuses: [
+                  quotedStatus(),
+                  compactStatus('110', '9', { content: '<p>original</p>' }),
+                ],
+                accounts: [account('8'), account('7'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { blocking: false })],
+              },
+            });
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: memberPost,
+    }));
+    both.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    releaseList();
+    await settle();
+    const listStamp = both.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking']);
+    const listed = both.read();
+    const listedQuote = shownStatus(listed, '90');
+
+    expect(listed.getIn(['relationships', '9', 'blocking'])).toBe(false);
+    expect(listStamp).toBeGreaterThan(0);
+    expect(listed.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '86', '85', '84', '80']);
+    expect(listedQuote.getIn(['quote', 'content'])).toBe('<p>quoted</p>');
+    expect(listedQuote.getIn(['quote', 'media_attachments', 0, 'id'])).toBe('m30');
+    expect(quoteMasked(listed, listedQuote)).toBe(false);
+    both.dispatch({ type: ACCOUNT_BLOCK_REQUEST, id: '9' });
+    releaseHome();
+    await settle();
+    both.dispatch({ type: ACCOUNT_BLOCK_FAIL, id: '9', error: new Error('offline') });
+    const failed = both.read();
+    const homeQuote = shownStatus(failed, '155');
+
+    expect(failed.getIn(['relationships', '9', 'blocking'])).toBe(false);
+    expect(failed.getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking'])).toBe(listStamp);
+    expect(failed.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '155', '150', '140', '100']);
+    expect(failed.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '86', '85', '84', '80']);
+    expect(homeQuote.getIn(['quote', 'content'])).toBe('<p>quoted</p>');
+    expect(homeQuote.getIn(['quote', 'media_attachments', 0, 'id'])).toBe('m30');
+    expect(quoteMasked(failed, homeQuote)).toBe(false);
+    expect(quoteMasked(failed, shownStatus(failed, '90'))).toBe(false);
+  });
+
+  it('T3: keeps a note saved after a plain fetch from an older history, then accepts a later history', async () => {
+    let releaseHome;
+    let releaseList;
+    const both = harness({
+      key: 'home',
+      items: ['200', '100'],
+      permitted: true,
+      timelines: { 'list:4': timelineRecord(['100', '80']) },
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path === '/api/v1/timelines/home') {
+          return new Promise(resolve => {
+            releaseHome = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('155', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('140', '4', { content: '<p>live</p>' }),
+                ],
+                referenced_statuses: [quotedStatus()],
+                accounts: [account('8'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { note: '', following: true })],
+              },
+            });
+          });
+        }
+
+        if (path === '/api/v1/timelines/list/4') {
+          return new Promise(resolve => {
+            releaseList = () => resolve({
+              status: 200,
+              data: {
+                statuses: [
+                  compactStatus('90', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                  compactStatus('84', '4', { content: '<p>neighbour</p>' }),
+                ],
+                referenced_statuses: [quotedStatus()],
+                accounts: [account('8'), account('9'), account('4')],
+                relationships: [wireRelationship('9', { note: 'later', following: true })],
+              },
+            });
+          });
+        }
+
+        return Promise.resolve({ status: 200, data: [] });
+      },
+      post: memberPost,
+    }));
+    both.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    await drain();
+    both.dispatch({
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [wireRelationship('9', { note: '', following: true }), wireRelationship('4', { following: true })],
+    });
+    expect(both.read().getIn(['relationships', '__historyTouch'])).toBeUndefined();
+    expect(both.read().getIn(['relationships', '9', 'note'])).toBe('');
+    expect(both.read().getIn(['relationships', '4', 'following'])).toBe(true);
+    both.dispatch({
+      type: ACCOUNT_NOTE_SUBMIT_SUCCESS,
+      relationship: wireRelationship('9', { note: 'kept', following: true }),
+    });
+    const saved = both.read();
+
+    expect(saved.getIn(['relationships', '9', 'note'])).toBe('kept');
+    releaseHome();
+    await settle();
+    const held = both.read();
+    const heldQuote = shownStatus(held, '155');
+
+    expect(held.getIn(['relationships', '9', 'note'])).toBe('kept');
+    expect(held.getIn(['relationships', '9', 'following'])).toBe(true);
+    expect(saved.getIn(['relationships', '__historyTouch', '9', 'fields', 'note'])).toBeGreaterThan(0);
+    expect(held.getIn(['relationships', '__historyTouch', '9', 'fetched', 'note'])).toBeUndefined();
+    expect(held.getIn(['relationships', '__historyTouch', '4'])).toBeUndefined();
+    expect(held.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '155', '140', '100']);
+    expect(heldQuote.getIn(['quote', 'content'])).toBe('<p>quoted</p>');
+    expect(heldQuote.getIn(['quote', 'media_attachments', 0, 'id'])).toBe('m30');
+    expect(quoteMasked(held, heldQuote)).toBe(false);
+    both.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    releaseList();
+    await settle();
+    const later = both.read();
+
+    expect(later.getIn(['relationships', '9', 'note'])).toBe('later');
+    expect(later.getIn(['relationships', '__historyTouch', '9', 'fetched', 'note'])).toBeGreaterThan(0);
+    expect(later.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['100', '90', '84', '80']);
+    expect(later.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['200', '155', '140', '100']);
+    expect(quoteMasked(later, shownStatus(later, '90'))).toBe(false);
+    expect(later.getIn(['relationships', '__historyTouch', '4'])).toBeUndefined();
+  });
+
+  it('T4: keeps a confirmed pending block when another success replaces the row', async () => {
+    let release;
+    const pending = harness({
+      key: 'list:4',
+      items: ['200', '100'],
+      permitted: false,
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { blocking: false, note: '' })],
+      }),
+    });
+
+    api.mockImplementation(() => ({
+      get: (path) => {
+        if (path !== '/api/v1/timelines/list/4') {
+          return Promise.resolve({ status: 200, data: [] });
+        }
+
+        return new Promise(resolve => {
+          release = () => resolve({
+            status: 200,
+            data: {
+              statuses: [
+                compactStatus('150', '8', { content: '<p>parent</p>', quote: '30', quote_id: '30' }),
+                compactStatus('140', '4', { content: '<p>neighbour</p>' }),
+                compactStatus('130', '9', { content: '<p>direct</p>' }),
+                compactStatus('120', '7', { content: '<p>boost</p>', reblog: '110' }),
+              ],
+              referenced_statuses: [
+                quotedStatus(),
+                compactStatus('110', '9', { content: '<p>original</p>' }),
+              ],
+              accounts: [account('8'), account('4'), account('9'), account('7')],
+              relationships: [wireRelationship('9', { blocking: true, note: '' })],
+            },
+          });
+        });
+      },
+      post: memberPost,
+    }));
+    pending.dispatch(openExternalFeedView('list:4', { targets: [{ type: 'list', id: '4' }] }));
+    await drain();
+    pending.dispatch({ type: ACCOUNT_BLOCK_REQUEST, id: '9' });
+    release();
+    await settle();
+    const confirmed = pending.read();
+    const blockStamp = confirmed.getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking']);
+    const confirmedQuote = shownStatus(confirmed, '150');
+
+    expect(confirmed.getIn(['relationships', '9', 'blocking'])).toBe(true);
+    expect(blockStamp).toBeGreaterThan(0);
+    expect(confirmed.getIn(['relationships', '__historyTouch', '9', 'fields', 'blocking'])).toBeUndefined();
+    expect(confirmed.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['200', '150', '140', '100']);
+    expect(confirmedQuote.getIn(['quote', 'content'])).toBe('<p>quoted</p>');
+    expect(confirmedQuote.getIn(['quote', 'media_attachments', 0, 'id'])).toBe('m30');
+    expect(quoteMasked(confirmed, confirmedQuote)).toBe(true);
+    pending.dispatch({
+      type: ACCOUNT_NOTE_SUBMIT_SUCCESS,
+      relationship: wireRelationship('9', { blocking: false, note: 'kept', muting: false }),
+    });
+    const noted = pending.read();
+
+    expect(noted.getIn(['relationships', '9', 'blocking'])).toBe(true);
+    expect(noted.getIn(['relationships', '9', 'note'])).toBe('kept');
+    expect(noted.getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking'])).toBe(blockStamp);
+    expect(noted.getIn(['relationships', '__historyTouch', '9', 'fields', 'blocking'])).toBeUndefined();
+    expect(noted.getIn(['relationships', '__historyTouch', '9', 'pending', 'blocking'])).toBe(1);
+    pending.dispatch({ type: ACCOUNT_BLOCK_FAIL, id: '9', error: new Error('offline') });
+    const failed = pending.read();
+
+    expect(failed.getIn(['relationships', '9', 'blocking'])).toBe(true);
+    expect(failed.getIn(['relationships', '9', 'note'])).toBe('kept');
+    expect(failed.getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking'])).toBe(blockStamp);
+    expect(failed.getIn(['relationships', '__historyTouch', '9', 'pending', 'blocking'])).toBe(0);
+    expect(failed.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['200', '150', '140', '100']);
+    expect(quoteMasked(failed, shownStatus(failed, '150'))).toBe(true);
+    expect(shownStatus(failed, '150').getIn(['quote', 'media_attachments', 0, 'id'])).toBe('m30');
+
+    const blockingFalse = wireRelationship('9', { blocking: false });
+    const replacements = [
+      { type: ACCOUNT_MUTE_SUCCESS, relationship: wireRelationship('9', { blocking: false, muting: true }), field: 'muting', expected: true },
+      { type: ACCOUNT_UNMUTE_SUCCESS, relationship: wireRelationship('9', { blocking: false, muting: false }), field: 'muting', expected: false },
+      { type: ACCOUNT_FOLLOW_SUCCESS, relationship: wireRelationship('9', { blocking: false, following: true }), field: 'following', expected: true },
+      { type: ACCOUNT_UNFOLLOW_SUCCESS, relationship: wireRelationship('9', { blocking: false, following: false }), field: 'following', expected: false },
+      { type: ACCOUNT_SUBSCRIBE_SUCCESS, relationship: wireRelationship('9', { blocking: false, account_subscribing: { 5: { reblogs: true } } }), field: ['subscribing', '5', 'reblogs'], expected: true },
+      { type: ACCOUNT_UNSUBSCRIBE_SUCCESS, relationship: wireRelationship('9', { blocking: false, account_subscribing: {} }), field: 'subscribing', expected: ImmutableMap() },
+      { type: ACCOUNT_NOTIFICATIONS_SUCCESS, id: '9', fieldName: 'notifying', relationship: wireRelationship('9', { blocking: false, notifying: true }), field: 'notifying', expected: true },
+      { type: ACCOUNT_PIN_SUCCESS, relationship: wireRelationship('9', { blocking: false, endorsed: true }), field: 'endorsed', expected: true },
+      { type: ACCOUNT_UNPIN_SUCCESS, relationship: wireRelationship('9', { blocking: false, endorsed: false }), field: 'endorsed', expected: false },
+      { type: ACCOUNT_NOTE_SUBMIT_SUCCESS, relationship: wireRelationship('9', { blocking: false, note: 'kept' }), field: 'note', expected: 'kept' },
+    ];
+
+    replacements.forEach(entry => {
+      let state = relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { blocking: true })],
+        historyRequest: 1,
+        historyFields: { 9: ['blocking'] },
+      });
+
+      state = relationshipsReducer(state, { type: ACCOUNT_BLOCK_REQUEST, id: '9' });
+      const stamp = state.getIn(['__historyTouch', '9', 'fetched', 'blocking']);
+
+      state = relationshipsReducer(state, {
+        type: entry.type,
+        id: entry.id,
+        field: entry.fieldName,
+        relationship: entry.relationship,
+      });
+      const value = Array.isArray(entry.field) ? state.getIn(['9'].concat(entry.field)) : state.getIn(['9', entry.field]);
+
+      expect({ type: entry.type, blocking: state.getIn(['9', 'blocking']), stamp: state.getIn(['__historyTouch', '9', 'fetched', 'blocking']), value }).toEqual({
+        type: entry.type,
+        blocking: true,
+        stamp,
+        value: entry.expected,
+      });
+      state = relationshipsReducer(state, { type: ACCOUNT_BLOCK_FAIL, id: '9', error: new Error('offline') });
+      expect({ type: entry.type, blocking: state.getIn(['9', 'blocking']) }).toEqual({ type: entry.type, blocking: true });
+    });
+
+    let unblocked = relationshipsReducer(undefined, {
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [wireRelationship('9', { blocking: true })],
+      historyRequest: 1,
+      historyFields: { 9: ['blocking'] },
+    });
+
+    unblocked = relationshipsReducer(unblocked, { type: ACCOUNT_BLOCK_REQUEST, id: '9' });
+    unblocked = relationshipsReducer(unblocked, { type: ACCOUNT_BLOCK_SUCCESS, relationship: blockingFalse });
+    expect(unblocked.getIn(['9', 'blocking'])).toBe(false);
+    unblocked = relationshipsReducer(undefined, {
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [wireRelationship('9', { blocking: true })],
+    });
+    unblocked = relationshipsReducer(unblocked, { type: ACCOUNT_UNBLOCK_SUCCESS, relationship: blockingFalse });
+    expect(unblocked.getIn(['9', 'blocking'])).toBe(false);
   });
 });

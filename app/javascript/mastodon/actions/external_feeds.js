@@ -659,12 +659,13 @@ const relationshipsKeepingLocalChanges = (current, snapshot, incoming, requestSe
         const blockRevisionMoved = ((touch && touch.getIn && (touch.getIn(['fields', 'blocking']) || 0)) !== (beforeTouch && beforeTouch.getIn ? (beforeTouch.getIn(['fields', 'blocking']) || 0) : 0));
 
         // Pending block accepts an explicit true, and does not let a later
-        // false replace a true that is already stored. A successful unblock
-        // still owns the field through its revision.
+        // false replace a true that is already stored. A later history that
+        // already adopted false stays false. A successful unblock still owns
+        // the field through its revision.
         if (key === 'blocking' && pendingBlock && !blockRevisionMoved) {
           if (currentValue === true) {
             keep = true;
-          } else if (normalized.blocking === true) {
+          } else if (normalized.blocking === true && !laterHistory) {
             keep = false;
           }
         }

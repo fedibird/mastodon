@@ -167,9 +167,12 @@ const clearReplacedHistoryStamps = (previous, next, relationships, local) => {
 
     const changed = (field) => !immutableIs(before && before.get ? before.get(field) : undefined, after.get(field));
 
+    const changedFields = [];
+
     fetched.keySeq().forEach(field => {
       if (changed(field)) {
         fetched = fetched.delete(field);
+        changedFields.push(field);
       }
     });
 
@@ -194,6 +197,14 @@ const clearReplacedHistoryStamps = (previous, next, relationships, local) => {
     const touch = next.getIn([HISTORY_TOUCH, key], ImmutableMap());
 
     next = next.setIn([HISTORY_TOUCH, key], touch.set('fetched', fetched).set('localFields', localFields));
+
+    // Clearing an adoption number is a non-history change. Advance only those
+    // fields, so true → false → true still rejects the in-flight page. Stamps
+    // that remain are not owned here, and a plain fetch with no stamp never
+    // reaches this write.
+    if (changedFields.length > 0) {
+      next = bumpHistoryTouch(next, key, 0, changedFields);
+    }
   });
 
   return next;
@@ -264,6 +275,27 @@ const keepPendingRelationshipFields = (previous, next, relationships) => {
   return next;
 };
 
+// A pending block that already stored true must survive a success payload for
+// a different action. Restore it before stamp clearing, or the true looks
+// like a change and loses its adoption number. Block and unblock success own
+// blocking and do not use this.
+const keepConfirmedPendingBlock = (previous, next, relationship) => {
+  if (!relationship || relationship.id === undefined || relationship.id === null || !next || !next.setIn) {
+    return next;
+  }
+
+  const key = String(relationship.id);
+  const pending = previous.getIn([HISTORY_TOUCH, key, 'pending', 'blocking']) || 0;
+  const intent = previous.getIn([HISTORY_TOUCH, key, 'blockingIntent']);
+  const before = previous.get(key);
+
+  if (pending > 0 && intent === 'block' && before && before.get && before.get('blocking') === true) {
+    return next.setIn([key, 'blocking'], true);
+  }
+
+  return next;
+};
+
 const initialState = ImmutableMap({ updateCount: 0 });
 
 export default function relationships(state = initialState, action) {
@@ -301,23 +333,27 @@ export default function relationships(state = initialState, action) {
     ), [action.relationship], true);
   case ACCOUNT_MUTE_SUCCESS:
   case ACCOUNT_UNMUTE_SUCCESS:
-    return clearReplacedHistoryStamps(state, bumpHistoryTouch(normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship && action.relationship.id, 0, ['muting', 'muting_notifications']), [action.relationship], true);
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(keepConfirmedPendingBlock(state, normalizeRelationship(state, action.relationship).update('updateCount', nextRelationshipGeneration), action.relationship), action.relationship && action.relationship.id, 0, ['muting', 'muting_notifications']), [action.relationship], true);
   case ACCOUNT_NOTIFICATIONS_REQUEST:
     return action.field ? bumpHistoryTouch(state, action.id, 1, [action.field], { own: false }) : state;
-  case ACCOUNT_NOTIFICATIONS_SUCCESS:
-    return clearReplacedHistoryStamps(state, action.field ? bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.id, -1, [action.field]) : normalizeRelationship(state, action.relationship), [action.relationship], true);
+  case ACCOUNT_NOTIFICATIONS_SUCCESS: {
+    const normalized = action.field ? bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.id, -1, [action.field]) : normalizeRelationship(state, action.relationship);
+
+    return clearReplacedHistoryStamps(state, keepConfirmedPendingBlock(state, normalized, action.relationship), [action.relationship], true);
+  }
   case ACCOUNT_NOTIFICATIONS_FAIL:
     return action.field ? bumpHistoryTouch(state, action.id, -1, [action.field], { own: false }) : state;
   case ACCOUNT_PIN_SUCCESS:
   case ACCOUNT_UNPIN_SUCCESS:
+    return clearReplacedHistoryStamps(state, keepConfirmedPendingBlock(state, normalizeRelationship(state, action.relationship), action.relationship), [action.relationship], true);
   case ACCOUNT_NOTE_SUBMIT_SUCCESS:
-    return clearReplacedHistoryStamps(state, normalizeRelationship(state, action.relationship), [action.relationship], true);
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(keepConfirmedPendingBlock(state, normalizeRelationship(state, action.relationship), action.relationship), action.relationship && action.relationship.id, 0, ['note']), [action.relationship], true);
   case ACCOUNT_FOLLOW_SUCCESS:
   case ACCOUNT_UNFOLLOW_SUCCESS:
-    return clearReplacedHistoryStamps(state, bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, FOLLOW_RELATIONSHIP_FIELDS), [action.relationship], true);
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(keepConfirmedPendingBlock(state, normalizeRelationship(state, action.relationship), action.relationship), action.relationship && action.relationship.id, -1, FOLLOW_RELATIONSHIP_FIELDS), [action.relationship], true);
   case ACCOUNT_SUBSCRIBE_SUCCESS:
   case ACCOUNT_UNSUBSCRIBE_SUCCESS:
-    return clearReplacedHistoryStamps(state, bumpHistoryTouch(normalizeRelationship(state, action.relationship), action.relationship && action.relationship.id, -1, ['subscribing']), [action.relationship], true);
+    return clearReplacedHistoryStamps(state, bumpHistoryTouch(keepConfirmedPendingBlock(state, normalizeRelationship(state, action.relationship), action.relationship), action.relationship && action.relationship.id, -1, ['subscribing']), [action.relationship], true);
   case RELATIONSHIPS_FETCH_SUCCESS: {
     const next = keepPendingRelationshipFields(state, normalizeRelationships(state, action.relationships), action.relationships);
 
