@@ -328,9 +328,16 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
   end
 
   def new_limited_mention_allowed?(account)
-    return true unless @status.limited_visibility?
+    # The row may have been promoted to limited after this object was loaded
+    # and before this Update took the create:URI lock.
+    return true unless limited_visibility_now?
 
     audience_includes?(account)
+  end
+
+  def limited_visibility_now?
+    stored = Status.where(id: @status.id).pick(:visibility)
+    stored == 'limited' || stored == Status.visibilities[:limited]
   end
 
   def mention_for_href(href, existing)

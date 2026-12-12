@@ -393,6 +393,31 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do # rubo
       expect(status.mentions.find_by(account: carol)).to be_nil
     end
 
+    it 'does not add an out-of-audience mention when the saved row is already limited' do
+      status.update!(visibility: :personal)
+      stale = Status.find(status.id)
+      Status.where(id: status.id).update_all(visibility: Status.visibilities[:limited])
+      carol = local_user('carol')
+      mention_payload(carol, content: 'Hello universe')
+
+      subject.call(stale, json, json)
+
+      expect(stale.limited_visibility?).to be false
+      expect(status.mentions.find_by(account: carol)).to be_nil
+      expect(status.reload.visibility).to eq 'limited'
+    end
+
+    it 'adds a limited mention addressed by the local profile URL' do
+      status.update!(visibility: :limited)
+      carol = local_user('carol')
+      mention_payload(carol, content: 'Hello universe', audience: :to)
+      payload[:to] = [ActivityPub::TagManager.instance.url_for(carol)]
+
+      subject.call(status, json, json)
+
+      expect(status.mentions.find_by(account: carol)).to be_present
+    end
+
     it 'still adds a direct mention that is outside the update audience' do
       status.update!(visibility: :direct)
       carol = local_user('carol')

@@ -269,8 +269,10 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
 
     recipient = local_inbox_recipient
     # Mention tags outside the empty audience are not view permission.
+    # A tag naming the inbox owner is still not an audience, so it stays silent.
     @mentions.select! { |mention| mention.account_id == recipient.id }
-    @mentions << Mention.new(account: recipient, silent: true) unless @mentions.any? { |mention| mention.account_id == recipient.id }
+    @mentions.each { |mention| mention.silent = true }
+    @mentions << Mention.new(account: recipient, silent: true) if @mentions.empty?
     @params[:visibility] = :limited
   end
 
@@ -292,7 +294,12 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     recipient = local_inbox_recipient
     return if @status.mentions.where.not(account_id: recipient.id).exists?
 
-    @status.mentions.create!(account: recipient, silent: true) unless @status.mentions.exists?(account_id: recipient.id)
+    mention = @status.mentions.find_by(account_id: recipient.id)
+    if mention
+      mention.update!(silent: true) unless mention.silent?
+    else
+      @status.mentions.create!(account: recipient, silent: true)
+    end
     @status.update!(visibility: :limited)
 
     return unless recipient.following?(@account)

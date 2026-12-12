@@ -700,6 +700,17 @@ RSpec.describe ActivityPub::Activity::Create do
           expect(StatusPolicy.new(nil, status).show?).to be false
         end
 
+        it 'keeps the inbox recipient mention silent when their tag is present' do
+          object_json[:tag] = { type: 'Mention', href: ActivityPub::TagManager.instance.uri_for(recipient) }
+
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'limited'
+          expect(status.mentions.map(&:account)).to eq [recipient]
+          expect(status.mentions.first).to be_silent
+        end
+
         it 'does not turn an out-of-audience mention tag into view access' do
           object_json[:tag] = { type: 'Mention', href: ActivityPub::TagManager.instance.uri_for(stranger) }
 
@@ -858,6 +869,17 @@ RSpec.describe ActivityPub::Activity::Create do
           expect(status.mentions.find_by(account: recipient)).to be_silent
           expect(StatusPolicy.new(recipient, status).show?).to be true
           expect(StatusPolicy.new(stranger, status).show?).to be false
+        end
+
+        it 'silences an existing recipient mention when promoting' do
+          described_class.new(json, sender).perform
+          status = sender.statuses.first
+          status.mentions.create!(account: recipient, silent: false)
+
+          deliver
+
+          expect(status.reload.visibility).to eq 'limited'
+          expect(status.mentions.find_by(account: recipient)).to be_silent
         end
 
         it 'does not promote or delete mentions that another account cannot prove' do

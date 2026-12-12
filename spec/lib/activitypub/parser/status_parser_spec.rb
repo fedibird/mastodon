@@ -117,6 +117,19 @@ describe ActivityPub::Parser::StatusParser do
       expect(late.edited_at).to be_nil
     end
 
+    it 'parses the 1582-10-10 cutover on the proleptic Gregorian calendar' do
+      parser = described_class.new('published' => '1582-10-10T00:00:00Z')
+
+      expect(parser.created_at.iso8601).to eq '1582-10-10T00:00:00+00:00'
+    end
+
+    it 'returns nil for a time that has no calendar date' do
+      parser = described_class.new('published' => '08:31:22Z', 'updated' => '08:31:22Z')
+
+      expect(parser.created_at).to be_nil
+      expect(parser.edited_at).to be_nil
+    end
+
     it 'returns nil for non-string timestamps' do
       [123, true, { '@value' => '2022-01-22T15:00:00Z' }, ['2022-01-22T15:00:00Z']].each do |value|
         parser = described_class.new('published' => value, 'updated' => value)

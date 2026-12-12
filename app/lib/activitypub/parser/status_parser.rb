@@ -103,17 +103,27 @@ class ActivityPub::Parser::StatusParser
   end
 
   # ISO 8601 years are 0000..9999. A value that only fits before UTC
-  # conversion, or that is not a string, is absent rather than stored.
+  # conversion, or that is not a dateTime string, is absent rather than stored.
   def bounded_activitypub_datetime(value)
     return unless value.is_a?(String)
+    return unless value.match?(/\A[+-]?\d{4,}-\d{2}-\d{2}(?:[T\s]|\z)/)
 
-    datetime = value.to_datetime
+    datetime = parse_activitypub_datetime(value)
     return if datetime.blank?
 
     utc = datetime.utc
     datetime if (0..9999).cover?(datetime.year) && (0..9999).cover?(utc.year)
   rescue ArgumentError, TypeError, RangeError
     nil
+  end
+
+  # DateTime#to_datetime follows the Julian cutover and rejects 1582-10-05..14.
+  # Those days are real xsd:dateTime values, so parse them on the proleptic
+  # Gregorian calendar. Dates the default parser accepts stay on that parser.
+  def parse_activitypub_datetime(value)
+    value.to_datetime
+  rescue Date::Error
+    DateTime.parse(value, true, Date::GREGORIAN)
   end
 
   def summary_language_map?
