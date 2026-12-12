@@ -166,6 +166,156 @@ RSpec.describe ActivityPub::Activity::Create do
         end
       end
 
+      context 'when published and updated are the same instant in different offsets' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            published: '2022-01-22T16:00:00+01:00',
+            updated: '2022-01-22T15:00:00Z',
+          }
+        end
+
+        it 'does not mark the status edited' do
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.created_at).to eq '2022-01-22T15:00:00Z'.to_datetime
+          expect(status.edited?).to be false
+          expect(status.edited_at).to be_nil
+        end
+      end
+
+      context 'when updated is not a usable timestamp' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            published: '2022-01-22T15:00:00Z',
+            updated: { '@value' => '2022-01-22T16:00:00Z' },
+          }
+        end
+
+        it 'keeps the published time and does not mark the status edited' do
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.created_at).to eq '2022-01-22T15:00:00Z'.to_datetime
+          expect(status.edited?).to be false
+        end
+      end
+
+      context 'when published is inside the ISO8601 year bounds' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            to: 'https://www.w3.org/ns/activitystreams#Public',
+          }
+        end
+
+        %w(0000-01-01T00:00:00Z 9999-12-31T23:59:59Z).each do |published|
+          it "stores and serializes #{published}" do
+            object_json[:published] = published
+
+            subject.perform
+
+            status = sender.statuses.first.reload
+            expect(status.created_at.iso8601).to eq published
+            expect(ActivityPub::NoteSerializer.new(status).published).to eq published
+
+            rest = REST::StatusSerializer.new(status, scope: nil, scope_name: :current_user).serializable_hash
+            expect(rest[:created_at].iso8601).to eq published
+          end
+        end
+      end
+
+      context 'when published leaves the ISO8601 year bounds after UTC conversion' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            published: '9999-12-31T20:00:00-05:00',
+          }
+        end
+
+        it 'stores the receipt time instead of the shifted year' do
+          subject.perform
+
+          expect(sender.statuses.first.created_at).to be_within(30).of(Time.now.utc)
+        end
+      end
+
+      context 'when override_timestamps is set on an old published time' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            published: '2020-01-01T00:00:00Z',
+            to: 'https://www.w3.org/ns/activitystreams#Public',
+          }
+        end
+
+        it 'keeps the published time and assigns a current snowflake id' do
+          described_class.new(json, sender, override_timestamps: true).perform
+
+          status = sender.statuses.first
+          expect(status.created_at).to eq '2020-01-01T00:00:00Z'.to_datetime
+          expect(Mastodon::Snowflake.to_time(status.id)).to be_within(30).of(Time.now.utc)
+        end
+
+        it 'backdates the snowflake id when override_timestamps is absent' do
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.created_at).to eq '2020-01-01T00:00:00Z'.to_datetime
+          expect(Mastodon::Snowflake.to_time(status.id)).to be_within(2).of(status.created_at)
+        end
+
+        it 'does not rewrite an existing status id or created_at' do
+          subject.perform
+          status = sender.statuses.first
+          original_id = status.id
+          original_created_at = status.created_at
+
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+
+          status.reload
+          expect(status.id).to eq original_id
+          expect(status.created_at).to eq original_created_at
+        end
+      end
+
+      context 'when the dereferenced object carries the timestamps' do
+        let(:object_json) { 'http://example.com/object/123' }
+        let(:dereferenced_object_json) do
+          {
+            id: 'http://example.com/object/123',
+            type: 'Note',
+            content: 'Lorem ipsum',
+            published: '2022-01-22T15:00:00Z',
+            updated: '2022-01-22T16:00:00Z',
+            to: 'https://www.w3.org/ns/activitystreams#Public',
+          }
+        end
+
+        it 'parses published and updated from the fetched object' do
+          json['published'] = '2010-01-01T00:00:00Z'
+
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.created_at).to eq '2022-01-22T15:00:00Z'.to_datetime
+          expect(status.edited_at).to eq '2022-01-22T16:00:00Z'.to_datetime
+          expect(status.edited?).to be true
+        end
+      end
+
       context 'unknown object type' do
         let(:object_json) do
           {

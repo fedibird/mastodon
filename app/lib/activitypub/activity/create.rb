@@ -205,6 +205,10 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
   def process_status_params
     # Remote name and remote object type stay out of post_title and
     # ap_object_type. A remote Page is still the existing converted Note.
+    # Dates come from the dereferenced object. Equality of published and
+    # updated is a first-fetch rule; Update keeps its own edited_at comparison.
+    @status_parser = ActivityPub::Parser::StatusParser.new(@json, object: @object)
+
     @params = begin
       {
         uri: object_uri,
@@ -213,7 +217,8 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
         text: add_compatible_content(text_from_content || ''),
         language: detected_language,
         spoiler_text: converted_object_type? ? '' : (text_from_summary || ''),
-        created_at: @object['published'],
+        created_at: @status_parser.created_at,
+        edited_at: edited_at_for_first_fetch,
         override_timestamps: @options[:override_timestamps],
         reply: @object['inReplyTo'].present?,
         sensitive: @account.sensitized? || @object['sensitive'] || false,
@@ -228,6 +233,16 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
         fetch: !@options[:delivery],
       }
     end
+  end
+
+  def edited_at_for_first_fetch
+    edited = @status_parser.edited_at
+    return if edited.nil?
+
+    created = @status_parser.created_at
+    return if created.present? && edited == created
+
+    edited
   end
 
   def process_expiry_params

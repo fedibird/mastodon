@@ -8,8 +8,10 @@ class ActivityPub::Parser::StatusParser
   # @option magic_values [String] :followers_collection
   def initialize(json, magic_values = {})
     @json         = json
-    @object       = json['object'] || json
     @magic_values = magic_values
+    # Create passes the dereferenced object. The activity JSON can still
+    # hold the original URI string in "object".
+    @object       = magic_values[:object] || json['object'] || json
   end
 
   def uri
@@ -53,15 +55,11 @@ class ActivityPub::Parser::StatusParser
   end
 
   def created_at
-    @object['published']&.to_datetime
-  rescue ArgumentError
-    nil
+    bounded_activitypub_datetime(@object['published'])
   end
 
   def edited_at
-    @object['updated']&.to_datetime
-  rescue ArgumentError
-    nil
+    bounded_activitypub_datetime(@object['updated'])
   end
 
   def reply
@@ -102,6 +100,20 @@ class ActivityPub::Parser::StatusParser
 
   def audience_cc
     as_array(@object['cc'] || @json['cc']).map { |x| value_or_id(x) }
+  end
+
+  # ISO 8601 years are 0000..9999. A value that only fits before UTC
+  # conversion, or that is not a string, is absent rather than stored.
+  def bounded_activitypub_datetime(value)
+    return unless value.is_a?(String)
+
+    datetime = value.to_datetime
+    return if datetime.blank?
+
+    utc = datetime.utc
+    datetime if (0..9999).cover?(datetime.year) && (0..9999).cover?(utc.year)
+  rescue ArgumentError, TypeError, RangeError
+    nil
   end
 
   def summary_language_map?
