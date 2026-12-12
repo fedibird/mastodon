@@ -193,14 +193,74 @@ RSpec.describe ActivityPub::Activity::Create do
         end
 
         it 'dereferences object from URI' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
           expect(a_request(:get, 'http://example.com/object/123')).to have_been_made.once
         end
 
         it 'creates status' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
           status = sender.statuses.first
 
           expect(status).to_not be_nil
+          expect(status.account).to eq sender
+          expect(status.uri).to eq 'http://example.com/object/123'
           expect(status.visibility).to eq 'public'
+        end
+
+        it 'does not fetch an object on another host' do
+          json['object'] = 'http://evil.example/object/123'
+
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+          expect(a_request(:get, 'http://evil.example/object/123')).to_not have_been_made
+        end
+
+        it 'does not accept a response whose id differs from the requested URI' do
+          stub_request(:get, 'http://example.com/object/123').to_return(
+            status: 200,
+            body: Oj.dump(dereferenced_object_json.merge(id: 'http://example.com/object/999')),
+            headers: { 'Content-Type' => 'application/activity+json' }
+          )
+
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+          # A nil result is not memoized, so Create may look the URI up again.
+          # The rejected id still must not become a status.
+          expect(a_request(:get, 'http://example.com/object/123')).to have_been_made.at_least_once
+        end
+
+        it 'does not follow a redirect' do
+          stub_request(:get, 'http://example.com/object/123').to_return(status: 302, headers: { 'Location' => 'http://example.com/object/999' })
+          stub_request(:get, 'http://example.com/object/999').to_return(status: 200, body: Oj.dump(dereferenced_object_json), headers: { 'Content-Type' => 'application/activity+json' })
+
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+          expect(a_request(:get, 'http://example.com/object/999')).to_not have_been_made
+        end
+
+        it 'does not create a status when the object request is unauthorized' do
+          stub_request(:get, 'http://example.com/object/123').to_return(status: 401)
+
+          expect { subject.perform }.to raise_error(Mastodon::UnexpectedResponseError)
+          expect(sender.statuses).to be_empty
+          expect(a_request(:get, 'http://example.com/object/123')).to have_been_made.once
+        end
+
+        it 'does not create a second status when the same URI is received again' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+
+          status = sender.statuses.first
+          expect(status.account).to eq sender
+          expect(status.uri).to eq 'http://example.com/object/123'
+        end
+
+        it 'still signs the fetch when a local follower is available' do
+          follower = Fabricate(:account)
+          follower.follow!(sender)
+
+          subject.perform
+
+          expect(a_request(:get, 'http://example.com/object/123').with { |request| request.headers['Signature'].present? }).to have_been_made.once
         end
       end
 
@@ -216,15 +276,45 @@ RSpec.describe ActivityPub::Activity::Create do
         end
 
         it 'dereferences object from URI' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
           expect(a_request(:get, 'http://example.com/object/123').with(headers: { 'Authorization' => 'Bearer hoge' })).to have_been_made.once
         end
 
         it 'creates status' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
           status = sender.statuses.first
+          stranger = Fabricate(:account)
 
           expect(status).to_not be_nil
+          expect(status.account).to eq sender
           expect(status.uri).to eq 'http://example.com/object/123'
+          # Phase 1 records the visibility Create stores today. The bearcap
+          # token is not an audience; the personal expectation is applied
+          # with the empty-audience correction.
           expect(status.visibility).to eq 'direct'
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+          expect(StatusPolicy.new(nil, status).show?).to be false
+        end
+
+        it 'sends the bearer token and does not create a status when authorization fails' do
+          stub_request(:get, 'http://example.com/object/123').to_return(status: 401)
+
+          expect { subject.perform }.to raise_error(Mastodon::UnexpectedResponseError)
+          expect(sender.statuses).to be_empty
+          expect(a_request(:get, 'http://example.com/object/123').with(headers: { 'Authorization' => 'Bearer hoge' })).to have_been_made.once
+        end
+
+        it 'does not accept a bearcap whose response id differs' do
+          stub_request(:get, 'http://example.com/object/123').to_return(
+            status: 200,
+            body: Oj.dump(dereferenced_object_json.merge(id: 'http://example.com/object/999')),
+            headers: { 'Content-Type' => 'application/activity+json' }
+          )
+
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+          expect(a_request(:get, 'http://example.com/object/123').with(headers: { 'Authorization' => 'Bearer hoge' })).to have_been_made.at_least_once
         end
       end
 
