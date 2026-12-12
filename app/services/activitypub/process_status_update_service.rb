@@ -327,6 +327,12 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     Mention.where(id: removed.map(&:id)).update_all(silent: true) if removed.any?
   end
 
+  def new_limited_mention_allowed?(account)
+    return true unless @status.limited_visibility?
+
+    audience_includes?(account)
+  end
+
   def mention_for_href(href, existing)
     return if href.blank?
 
@@ -336,6 +342,10 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
 
     mention = existing.find { |item| item.account_id == account.id }
     if mention.nil?
+      # A limited post's viewers are its audience, not later Mention tags.
+      # Public and direct posts keep creating mentions from tags.
+      return unless new_limited_mention_allowed?(account)
+
       mention = account.mentions.new(status: @status)
       @newly_explicit_mentions << mention
     elsif mention.silent?

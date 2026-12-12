@@ -711,6 +711,68 @@ RSpec.describe ActivityPub::Activity::Create do
           expect(StatusPolicy.new(stranger, status).show?).to be false
           expect(StatusPolicy.new(recipient, status).show?).to be true
         end
+
+        it 'does not let a later Update add view access through an out-of-audience mention tag' do
+          subject.perform
+          status = sender.statuses.first
+
+          update = {
+            '@context': 'https://www.w3.org/ns/activitystreams',
+            id: "#{status.uri}#update",
+            type: 'Update',
+            actor: ActivityPub::TagManager.instance.uri_for(sender),
+            object: {
+              id: status.uri,
+              type: 'Note',
+              content: 'Changed after delivery',
+              updated: '2026-12-13T00:00:00Z',
+              to: [],
+              cc: [],
+              tag: {
+                type: 'Mention',
+                href: ActivityPub::TagManager.instance.uri_for(stranger),
+              },
+            },
+          }.with_indifferent_access
+
+          ActivityPub::Activity::Update.new(update, sender, delivery: true).perform
+
+          status.reload
+          expect(status.visibility).to eq 'limited'
+          expect(status.text).to include('Changed after delivery')
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+          expect(StatusPolicy.new(recipient, status).show?).to be true
+        end
+
+        it 'still grants view access when an Update mention is in the audience' do
+          subject.perform
+          status = sender.statuses.first
+          stranger_uri = ActivityPub::TagManager.instance.uri_for(stranger)
+
+          update = {
+            '@context': 'https://www.w3.org/ns/activitystreams',
+            id: "#{status.uri}#update-audience",
+            type: 'Update',
+            actor: ActivityPub::TagManager.instance.uri_for(sender),
+            object: {
+              id: status.uri,
+              type: 'Note',
+              content: 'Changed for a named recipient',
+              updated: '2026-12-13T00:00:00Z',
+              to: [stranger_uri],
+              tag: {
+                type: 'Mention',
+                href: stranger_uri,
+              },
+            },
+          }.with_indifferent_access
+
+          ActivityPub::Activity::Update.new(update, sender, delivery: true).perform
+
+          status.reload
+          expect(StatusPolicy.new(stranger, status).show?).to be true
+          expect(StatusPolicy.new(recipient, status).show?).to be true
+        end
       end
 
       context 'when an empty audience is not a personal inbox delivery' do

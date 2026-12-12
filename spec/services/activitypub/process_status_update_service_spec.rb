@@ -383,6 +383,26 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do # rubo
       expect(LocalNotificationWorker).to_not have_received(:perform_async)
     end
 
+    it 'does not add a limited mention that is outside the update audience' do
+      status.update!(visibility: :limited)
+      carol = local_user('carol')
+      mention_payload(carol, content: 'Hello universe')
+
+      subject.call(status, json, json)
+
+      expect(status.mentions.find_by(account: carol)).to be_nil
+    end
+
+    it 'still adds a direct mention that is outside the update audience' do
+      status.update!(visibility: :direct)
+      carol = local_user('carol')
+      mention_payload(carol, content: 'Hello universe')
+
+      subject.call(status, json, json)
+
+      expect(status.mentions.find_by(account: carol)).to be_present
+    end
+
     it 'creates a mention notification and direct conversation when the worker runs' do
       carol = local_user('carol')
       status.update!(visibility: :direct)
