@@ -440,10 +440,9 @@ RSpec.describe ActivityPub::Activity::Create do
           expect(status).to_not be_nil
           expect(status.account).to eq sender
           expect(status.uri).to eq 'http://example.com/object/123'
-          # Phase 1 records the visibility Create stores today. The bearcap
-          # token is not an audience; the personal expectation is applied
-          # with the empty-audience correction.
-          expect(status.visibility).to eq 'direct'
+          # A bearcap authorizes the GET. It is not a recipient list, so a
+          # fetched object with no to/cc stays personal rather than direct.
+          expect(status.visibility).to eq 'personal'
           expect(StatusPolicy.new(stranger, status).show?).to be false
           expect(StatusPolicy.new(nil, status).show?).to be false
         end
@@ -486,13 +485,17 @@ RSpec.describe ActivityPub::Activity::Create do
           expect(status.text).to eq 'Lorem ipsum'
         end
 
-        it 'missing to/cc defaults to direct privacy' do
+        it 'missing to/cc stays personal' do
           expect { subject.perform }.to change(sender.statuses, :count).by(1)
 
           status = sender.statuses.first
 
           expect(status).to_not be_nil
-          expect(status.visibility).to eq 'direct'
+          # Omitted to/cc used to be stored as direct because as_array(nil)
+          # produced [nil] and missed the empty-audience branch. A fetch with
+          # no destination is not a direct message, so it stays personal.
+          expect(status.visibility).to eq 'personal'
+          expect(StatusPolicy.new(Fabricate(:account), status).show?).to be false
         end
       end
 
@@ -662,9 +665,56 @@ RSpec.describe ActivityPub::Activity::Create do
 
       context 'limited' do
         let(:recipient) { Fabricate(:account) }
+        let(:follower) { Fabricate(:account) }
+        let(:stranger) { Fabricate(:account) }
+        let(:object_id) { [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join }
 
-        let(:delivered_to_account_id) { recipient.id }
+        subject { described_class.new(json, sender, delivery: true, delivered_to_account_id: recipient.id) }
 
+        let(:object_json) do
+          {
+            id: object_id,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            to: [],
+            cc: [],
+          }
+        end
+
+        before { follower.follow!(sender) }
+
+        it 'creates status with a silent mention' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+          status = sender.statuses.first
+
+          expect(status).to_not be_nil
+          expect(status.account).to eq sender
+          expect(status.uri).to eq object_id
+          expect(status.visibility).to eq 'limited'
+          expect(status.mentions.map(&:account)).to eq [recipient]
+          expect(status.mentions.first).to be_silent
+          expect(StatusPolicy.new(recipient, status).show?).to be true
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+          expect(StatusPolicy.new(follower, status).show?).to be false
+          expect(StatusPolicy.new(nil, status).show?).to be false
+        end
+
+        it 'does not turn an out-of-audience mention tag into view access' do
+          object_json[:tag] = { type: 'Mention', href: ActivityPub::TagManager.instance.uri_for(stranger) }
+
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'limited'
+          expect(status.mentions.map(&:account)).to eq [recipient]
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+          expect(StatusPolicy.new(recipient, status).show?).to be true
+        end
+      end
+
+      context 'when an empty audience is not a personal inbox delivery' do
+        let(:recipient) { Fabricate(:account) }
         let(:object_json) do
           {
             id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
@@ -675,14 +725,140 @@ RSpec.describe ActivityPub::Activity::Create do
           }
         end
 
-        it 'creates status with a silent mention' do
-          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+        it 'does not store an empty-audience shared inbox delivery with no local relevance' do
+          expect { described_class.new(json, sender, delivery: true).perform }.to_not change(sender.statuses, :count)
+        end
+
+        it 'stays personal for a shared inbox delivery when a local account follows the author' do
+          follower = Fabricate(:account)
+          follower.follow!(sender)
+
+          described_class.new(json, sender, delivery: true).perform
 
           status = sender.statuses.first
+          expect(status.visibility).to eq 'personal'
+          expect(status.mentions).to be_empty
+          expect(StatusPolicy.new(follower, status).show?).to be false
+        end
 
-          expect(status).to_not be_nil
+        it 'stays personal for a fetch even when a local account id is supplied' do
+          described_class.new(json, sender, delivery: false, delivered_to_account_id: recipient.id).perform
+
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'personal'
+          expect(StatusPolicy.new(recipient, status).show?).to be false
+        end
+
+        it 'stays personal when the inbox account is not local' do
+          remote = Fabricate(:account, domain: 'remote.test', uri: 'https://remote.test/users/a', protocol: :activitypub)
+
+          described_class.new(json, sender, delivery: true, delivered_to_account_id: remote.id).perform
+
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'personal'
+          expect(StatusPolicy.new(remote, status).show?).to be false
+        end
+      end
+
+      context 'when a fetched personal status is delivered to a personal inbox' do
+        let(:recipient) { Fabricate(:account) }
+        let(:stranger) { Fabricate(:account) }
+        let(:object_id) { 'https://example.com/object/personal-note' }
+        let(:object_json) do
+          {
+            id: object_id,
+            type: 'Note',
+            content: 'Lorem ipsum',
+          }
+        end
+
+        def deliver
+          described_class.new(json, sender, delivery: true, delivered_to_account_id: recipient.id).perform
+        end
+
+        it 'promotes personal to limited inside the create lock' do
+          described_class.new(json, sender).perform
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'personal'
+          expect(status.uri).to eq object_id
+          expect(status.account_id).to eq sender.id
+
+          described_class.new(json, sender).with_redis_lock("create:#{object_id}") do
+            expect { deliver }.to raise_error(Mastodon::RaceConditionError)
+            expect(status.reload.visibility).to eq 'personal'
+          end
+
+          deliver
+          status.reload
           expect(status.visibility).to eq 'limited'
-          expect(status.mentions.first).to be_silent
+          expect(status.uri).to eq object_id
+          expect(status.account_id).to eq sender.id
+          expect(status.mentions.find_by(account: recipient)).to be_silent
+          expect(StatusPolicy.new(recipient, status).show?).to be true
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+        end
+
+        it 'does not promote or delete mentions that another account cannot prove' do
+          described_class.new(json, sender).perform
+          status = sender.statuses.first
+          status.mentions.create!(account: stranger, silent: false)
+
+          deliver
+
+          status.reload
+          expect(status.visibility).to eq 'personal'
+          expect(status.mentions.pluck(:account_id)).to eq [stranger.id]
+          expect(StatusPolicy.new(recipient, status).show?).to be false
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+        end
+
+        it 'does not promote a personal row found only through atomUri' do
+          atom_uri = 'tag:example.com,2026:note:personal'
+          existing = Fabricate(:status, account: sender, uri: atom_uri, visibility: :personal, text: 'kept')
+          object_json[:atomUri] = atom_uri
+          object_json[:id] = 'https://example.com/object/different'
+
+          deliver
+
+          expect(existing.reload.visibility).to eq 'personal'
+          expect(existing.mentions).to be_empty
+          expect(sender.statuses.where(uri: 'https://example.com/object/different')).to be_empty
+        end
+      end
+
+      context 'when visibility corrections still apply' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            to: 'https://www.w3.org/ns/activitystreams#Public',
+            searchableBy: 'https://www.w3.org/ns/activitystreams#Public',
+          }
+        end
+
+        it 'keeps a public searchable post public' do
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'public'
+          expect(status.searchability).to eq 'public'
+        end
+
+        it 'downgrades a silenced public post to unlisted' do
+          sender.silence!
+          subject.perform
+
+          expect(sender.statuses.first.visibility).to eq 'unlisted'
+        end
+
+        it 'downgrades a public post when subscription is denied' do
+          sender.deny_subscribed = true
+          sender.save!
+
+          subject.perform
+
+          expect(sender.statuses.first.visibility).to eq 'unlisted'
         end
       end
 

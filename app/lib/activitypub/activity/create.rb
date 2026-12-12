@@ -144,11 +144,35 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
   end
 
   def audience_to
-    as_array(@object['to'] || @json['to']).map { |x| value_or_id(x) }
+    compact_audience(@object['to'] || @json['to'])
   end
 
   def audience_cc
-    as_array(@object['cc'] || @json['cc']).map { |x| value_or_id(x) }
+    compact_audience(@object['cc'] || @json['cc'])
+  end
+
+  # as_array(nil) is [nil]. That placeholder is not an audience, so a missing
+  # to/cc is empty and stays personal instead of becoming direct.
+  def compact_audience(value)
+    as_array(value).filter_map { |item| value_or_id(item).presence }
+  end
+
+  def empty_audience?
+    audience_to.empty? && audience_cc.empty?
+  end
+
+  def local_inbox_recipient
+    return @local_inbox_recipient if defined?(@local_inbox_recipient)
+
+    account_id = @options[:delivered_to_account_id]
+    @local_inbox_recipient = account_id.present? ? Account.local.find_by(id: account_id) : nil
+  end
+
+  # Shared inbox, fetch, and a bearcap token do not grant view access.
+  # Only an HTTP-authenticated personal inbox delivery does: delivery is set
+  # by the signed inbox pipeline, and delivered_to is the local inbox owner.
+  def legitimate_personal_inbox_delivery?
+    @options[:delivery] == true && local_inbox_recipient.present?
   end
 
   def process_status
@@ -233,6 +257,49 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
         fetch: !@options[:delivery],
       }
     end
+  end
+
+  def process_audience
+    super
+    grant_personal_inbox_limited_access!
+  end
+
+  def grant_personal_inbox_limited_access!
+    return unless @params[:visibility] == :personal && empty_audience? && legitimate_personal_inbox_delivery?
+
+    recipient = local_inbox_recipient
+    # Mention tags outside the empty audience are not view permission.
+    @mentions.select! { |mention| mention.account_id == recipient.id }
+    @mentions << Mention.new(account: recipient, silent: true) unless @mentions.any? { |mention| mention.account_id == recipient.id }
+    @params[:visibility] = :limited
+  end
+
+  def postprocess_audience_and_deliver
+    if @status.personal_visibility? && empty_audience?
+      promote_personal_inbox_delivery!
+    else
+      super
+    end
+  end
+
+  # Runs inside create:URI. A personal row is promoted only when this
+  # activity's exact URI is owned by the authenticated actor and every
+  # stored mention is that inbox recipient. Other mentions are left in place.
+  def promote_personal_inbox_delivery!
+    return unless @status.account_id == @account.id && @status.uri == object_uri
+    return unless legitimate_personal_inbox_delivery?
+
+    recipient = local_inbox_recipient
+    return if @status.mentions.where.not(account_id: recipient.id).exists?
+
+    @status.mentions.create!(account: recipient, silent: true) unless @status.mentions.exists?(account_id: recipient.id)
+    @status.update!(visibility: :limited)
+
+    return unless recipient.following?(@account)
+
+    @account.high_priority? ?
+      PriorityFeedInsertWorker.perform_async(@status.id, recipient.id, 'home') :
+      FeedInsertWorker.perform_async(@status.id, recipient.id, 'home')
   end
 
   def edited_at_for_first_fetch
