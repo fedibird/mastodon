@@ -212,7 +212,7 @@ RSpec.describe 'ActivityPub expiry Delete arrival order', type: :service do
 
     late_recipient = Fabricate(:account)
     expect_no_new_distribution
-    expect { deliver(payload, delivered_to: late_recipient) }.not_to change { original.mentions.count }
+    expect { deliver(payload, delivered_to: late_recipient) }.not_to change(original.mentions, :count)
     expect(stored.id).to eq original.id
     expect(stored.visibility).to eq 'limited'
     expect(stored.expired_at).to eq original.expired_at

@@ -297,9 +297,11 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
 
     return unless recipient.following?(@account)
 
-    @account.high_priority? ?
-      PriorityFeedInsertWorker.perform_async(@status.id, recipient.id, 'home') :
+    if @account.high_priority?
+      PriorityFeedInsertWorker.perform_async(@status.id, recipient.id, 'home')
+    else
       FeedInsertWorker.perform_async(@status.id, recipient.id, 'home')
+    end
   end
 
   def edited_at_for_first_fetch
