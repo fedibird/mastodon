@@ -46,3 +46,17 @@ jobs:
           corepack yarn --version
           corepack yarn install --frozen-lockfile --non-interactive
           git diff --exit-code HEAD -- package.json yarn.lock
+      - name: Run WebUI smoke tests
+        shell: bash
+        run: |
+          tests=(
+            app/javascript/mastodon/__tests__/theme_preview-test.js
+            app/javascript/mastodon/utils/__tests__/appearance_preferences-test.js
+            app/javascript/mastodon/utils/__tests__/media_gallery_layout-test.js
+            app/javascript/mastodon/utils/__tests__/timeline_layout-test.js
+            app/javascript/mastodon/utils/__tests__/searchability-test.js
+          )
+          for file in "${tests[@]}"; do
+            test -f "$file" || { echo "Missing smoke test: $file" >&2; exit 1; }
+          done
+          corepack yarn jest --runInBand --runTestsByPath "${tests[@]}"
