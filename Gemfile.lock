@@ -8,16 +8,6 @@ GIT
       jwt (~> 2.0)
 
 GIT
-  remote: https://github.com/GeorgeKaraszi/ActiveRecordExtended.git
-  revision: 8c9d1a3e72aabf1a4f1fbeeb93a6e0f170fd0c3e
-  ref: 8c9d1a3e72aabf1a4f1fbeeb93a6e0f170fd0c3e
-  specs:
-    active_record_extended (2.0.0)
-      activerecord (>= 5.1, < 6.2)
-      ar_outer_joins (~> 0.2)
-      pg (< 3.0)
-
-GIT
   remote: https://github.com/fedibird/kt-paperclip.git
   revision: 0442dbfbd3877a581e17621537831d88433dfe27
   ref: 0442dbfbd3877a581e17621537831d88433dfe27
@@ -90,6 +80,9 @@ GEM
       activemodel (>= 4.1)
       case_transform (>= 0.2)
       jsonapi-renderer (>= 0.1.1.beta1, < 0.3)
+    active_record_extended (3.5.0)
+      activerecord (>= 5.2)
+      pg (< 3.0)
     active_record_query_trace (1.8.3)
       activerecord (>= 6.0.0)
     activejob (6.1.7.10)
@@ -122,8 +115,6 @@ GEM
     annotate (3.2.0)
       activerecord (>= 3.2, < 8.0)
       rake (>= 10.4, < 14.0)
-    ar_outer_joins (0.2.0)
-      activerecord (>= 3.2)
     ast (2.4.3)
     attr_encrypted (4.2.0)
       encryptor (~> 3.0.0)
@@ -823,7 +814,7 @@ PLATFORMS
 
 DEPENDENCIES
   active_model_serializers (~> 0.10)
-  active_record_extended!
+  active_record_extended (~> 3.5.0)
   active_record_query_trace (~> 1.8)
   addressable (~> 2.8)
   annotate (~> 3.1)

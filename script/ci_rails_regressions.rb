@@ -17,6 +17,7 @@ files = %w(
   spec/controllers/statuses_controller_spec.rb
   spec/helpers/admin/action_review_helper_spec.rb
   spec/initializers/webauthn_spec.rb
+  spec/integration/union_queries_spec.rb
   spec/lib/activitypub/activity/delete_spec.rb
   spec/lib/activitypub/linked_data_signature_spec.rb
   spec/lib/emoji_mutes/consistency_spec.rb
