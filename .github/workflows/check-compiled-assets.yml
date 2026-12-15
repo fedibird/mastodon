@@ -135,3 +135,5 @@ jobs:
           export CACHE_REDIS_URL="$REDIS_URL" SIDEKIQ_REDIS_URL="$REDIS_URL"
           bundle exec rails db:create db:schema:load db:seed
           bundle exec ruby script/ci_rails_regressions.rb
+          yarn build:vite
+          bundle exec rails runner script/check_vite_views.rb
