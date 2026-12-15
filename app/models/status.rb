@@ -702,6 +702,7 @@ class Status < ApplicationRecord
   after_create_commit :update_statistics, if: :local?
   after_create_commit :set_status_expire, if: -> { expires_at.present? }
   after_update :update_status_expire, if: -> { expires_at.present? }
+  after_update_commit :invalidate_unscheduled_expiry, if: -> { saved_change_to_expired_at? && expired? && !expires? }
 
   after_create_commit :trigger_create_webhooks
   after_update_commit :trigger_update_webhooks
@@ -954,6 +955,12 @@ class Status < ApplicationRecord
 
   def update_status_expire
     status_expire&.update(expires_at: expires_at, action: expires_action) || set_status_expire
+  end
+
+  # Scheduled expiry invalidates the cache when its StatusExpire is destroyed.
+  # A remote expiry may have no such row, so use the status commit itself.
+  def invalidate_unscheduled_expiry
+    StatusExpire.invalidate_parent_cache(id)
   end
 
   def update_status_stat!(attrs)

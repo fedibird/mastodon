@@ -12,7 +12,9 @@ Dir.chdir(File.expand_path('..', __dir__))
 files = %w(
   spec/controllers/activitypub/statuses_controller_spec.rb
   spec/controllers/admin/custom_emojis_controller_spec.rb
+  spec/controllers/auth/sessions_controller_spec.rb
   spec/controllers/settings/preferences/appearance_controller_spec.rb
+  spec/controllers/settings/two_factor_authentication/confirmations_controller_spec.rb
   spec/controllers/settings/two_factor_authentication/webauthn_credentials_controller_spec.rb
   spec/controllers/statuses_controller_spec.rb
   spec/helpers/admin/action_review_helper_spec.rb
@@ -26,6 +28,7 @@ files = %w(
   spec/lib/webauthn/legacy_credential_compatibility_spec.rb
   spec/mailers/notification_mailer_spec.rb
   spec/models/custom_emoji_size_spec.rb
+  spec/models/user_otp_spec.rb
   spec/models/webauthn_credentials_spec.rb
   spec/policies/status_policy_spec.rb
   spec/requests/activitypub/suspended_status_activity_spec.rb
