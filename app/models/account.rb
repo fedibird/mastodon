@@ -625,7 +625,7 @@ class Account < ApplicationRecord
       SQL
 
       records = find_by_sql([sql, { limit: limit, offset: offset }])
-      ActiveRecord::Associations::Preloader.new.preload(records, :account_stat)
+      ActiveRecord::Associations::Preloader.new(records: records, associations: :account_stat).call
       records
     end
 
@@ -673,7 +673,7 @@ class Account < ApplicationRecord
             end
 
       records = find_by_sql([sql, { account_id: account.id, limit: limit, offset: offset }])
-      ActiveRecord::Associations::Preloader.new.preload(records, :account_stat)
+      ActiveRecord::Associations::Preloader.new(records: records, associations: :account_stat).call
       records
     end
 
@@ -750,7 +750,7 @@ class Account < ApplicationRecord
   end
 
   def emojis_with_category
-    emojis.tap { |emojis| ActiveRecord::Associations::Preloader.new.preload(emojis, :category) }
+    emojis.tap { |emojis| ActiveRecord::Associations::Preloader.new(records: emojis, associations: :category).call }
   end
 
   before_create :generate_keys

@@ -26,6 +26,7 @@ files = %w(
   spec/lib/language_detector_spec.rb
   spec/lib/webauthn/legacy_credential_compatibility_spec.rb
   spec/mailers/notification_mailer_spec.rb
+  spec/models/custom_emoji_size_spec.rb
   spec/models/webauthn_credentials_spec.rb
   spec/policies/status_policy_spec.rb
   spec/requests/activitypub/suspended_status_activity_spec.rb
