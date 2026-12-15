@@ -26,6 +26,23 @@ jobs:
             without: development:production
           - rails: production
             without: development:test
+    services:
+      postgres:
+        image: ${{ matrix.rails == 'test' && 'postgres:18' || '' }}
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: ${{ matrix.rails == 'test' && 'redis:8' || '' }}
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       RAILS_ENV: ${{ matrix.rails }}
       BUNDLE_WITHOUT: ${{ matrix.without }}
@@ -78,3 +95,18 @@ jobs:
           if [[ "$RAILS_ENV" == production ]]; then
             node --check public/sw.js
           fi
+      - name: Run Rails regressions against the test assets
+        if: matrix.rails == 'test'
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ job.services.postgres.ports['5432'] }}
+          DB_USER: postgres
+          DB_PASS: ci-only
+          DB_NAME: fedibird_ci
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+        run: |
+          export REDIS_URL="redis://127.0.0.1:$REDIS_PORT/0"
+          export CACHE_REDIS_URL="$REDIS_URL" SIDEKIQ_REDIS_URL="$REDIS_URL"
+          bundle exec rails db:create db:schema:load db:seed
+          bundle exec ruby script/ci_rails_regressions.rb
