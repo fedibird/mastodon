@@ -25,6 +25,7 @@ files = %w(
   spec/lib/emoji_mutes/consistency_spec.rb
   spec/lib/emoji_mutes/preference_spec.rb
   spec/lib/emoji_mutes/reaction_projection_spec.rb
+  spec/lib/language_detector_spec.rb
   spec/lib/webauthn/legacy_credential_compatibility_spec.rb
   spec/mailers/notification_mailer_spec.rb
   spec/models/custom_emoji_size_spec.rb
