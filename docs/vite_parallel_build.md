@@ -1,9 +1,8 @@
 # Comparing Vite with Webpacker
 
-Webpacker still serves the application. The Vite build is an offline check.
-Only the test controller loads the Vite helpers. There is no Vite development
-server, service worker or deployment step.
-Do not publish its output.
+Webpacker remains the default in every environment. Rails development
+can opt into a separate Vite build for local browser checks. Neither Vite
+build is intended for deployment. Keep both outputs outside `public`.
 
 ## Running the comparison
 
@@ -53,15 +52,15 @@ Use the test database and Redis setup from the test asset job. With the
 Vite output present, run:
 
 ```sh
-RAILS_ENV=test bundle exec rspec spec/lib/vite/manifest_spec.rb
+RAILS_ENV=test bundle exec rspec spec/lib/vite/
 RAILS_ENV=test bundle exec rails runner script/check_vite_views.rb
 ```
 
 The runner includes `Vite::PackHelper` only on an unrouted controller.
 It renders the home page and six additional layouts using test data for
 navigation, user state and settings. It checks the HTML over simulated
-HTTPS with a local origin and a CDN path prefix. `/vite/` is only the
-candidate URL prefix. No route or static file server is installed.
+HTTPS with a local origin and a CDN path prefix. The test environment
+does not install a route or static file server for `/vite/`.
 
 The layouts link shared styles before the selected theme. The helper
 walks the application's static imports in dependency order to find the
@@ -72,6 +71,36 @@ Only the four features explicitly requested by the home template receive
 modulepreload tags. SRI is checked against the files for these links and
 direct script and stylesheet tags. This does not check browser enforcement
 or integrity of transitive imports.
+
+## Trying Vite in Rails development
+
+Use a local development database, Redis and a same-origin asset host.
+With the dependencies above installed, run the following from the repository
+root. Finish the offline build first because both builds generate locale
+inputs under `tmp/vite-packs`.
+
+```sh
+corepack yarn build:vite:development
+RAILS_ENV=development FEDIBIRD_VITE=true bundle exec rails runner script/check_vite_development.rb
+RAILS_ENV=development FEDIBIRD_VITE=true bundle exec rails server
+```
+
+Open the sign-in page and the WebUI. Check the network panel for module,
+theme and image requests under `/vite/assets/`. Rails serves only files
+listed in `tmp/vite-development/.vite/manifest.json` via GET and HEAD.
+The runner checks the helpers and compares served bytes with the manifest.
+Running it without the flag checks the default Webpacker wiring.
+
+This uses a local build with development React and unminified modules.
+There is no HMR or separate Vite server. After changes, rerun
+`corepack yarn build:vite:development` and reload the page. Rails reads
+the new manifest without restarting. Requests during the build can fail
+and old tabs can lose access to earlier chunks. Reload after completion.
+If the manifest is missing, rebuild it before loading pages.
+
+To switch back, restart Rails without `FEDIBIRD_VITE` and reload.
+The flag has no effect in test or production. This experiment leaves
+service worker generation and production precompilation with Webpacker.
 
 ## Before switching
 

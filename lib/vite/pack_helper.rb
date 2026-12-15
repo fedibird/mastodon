@@ -3,8 +3,8 @@
 require_relative 'manifest'
 
 module Vite
-  # Only included by the isolated view check. The application continues to
-  # use Webpacker::Helper. The host view supplies its own vite_manifest.
+  # The isolated view check and opt-in development server each supply
+  # their own vite_manifest. Production still uses Webpacker.
   module PackHelper
     def javascript_pack_tag(name, **options)
       return if name == 'common'

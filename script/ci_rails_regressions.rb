@@ -26,6 +26,7 @@ files = %w(
   spec/lib/emoji_mutes/preference_spec.rb
   spec/lib/emoji_mutes/reaction_projection_spec.rb
   spec/lib/language_detector_spec.rb
+  spec/lib/vite/development_spec.rb
   spec/lib/vite/manifest_spec.rb
   spec/lib/webauthn/legacy_credential_compatibility_spec.rb
   spec/mailers/admin_mailer_spec.rb
