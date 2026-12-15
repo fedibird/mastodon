@@ -57,6 +57,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libicu-dev libidn-dev libpq-dev libprotobuf-dev protobuf-compiler
+      - name: Install image tools for Paperclip fixtures
+        if: matrix.rails == 'test'
+        run: |
+          sudo apt-get install -y imagemagick
+          identify -version
+          convert -version
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           bundler-cache: true
