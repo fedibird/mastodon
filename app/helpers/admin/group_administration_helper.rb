@@ -2,7 +2,7 @@
 
 module Admin::GroupAdministrationHelper
   def group_admin_yes_no(value)
-    t(value ? 'admin.group_administration.yes' : 'admin.group_administration.no')
+    value ? t('admin.group_administration.yes') : t('admin.group_administration.no')
   end
 
   def group_creation_state_label(state)
