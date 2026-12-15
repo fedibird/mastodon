@@ -46,6 +46,8 @@ jobs:
           corepack yarn --version
           corepack yarn install --frozen-lockfile --non-interactive
           git diff --exit-code HEAD -- package.json yarn.lock
+      - name: Run streaming unit tests without database services
+        run: corepack yarn test:streaming:unit
       - name: Run WebUI smoke tests
         shell: bash
         run: |
