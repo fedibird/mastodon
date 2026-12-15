@@ -120,6 +120,15 @@ jobs:
           yarn build:vite
           sha256sum --check --quiet "$RUNNER_TEMP/webpack.sha256"
           bundle exec ruby script/check_vite_build.rb
+      - name: Stage immutable Vite assets outside the checkout
+        if: matrix.rails == 'production' && !matrix.ruby
+        run: |
+          node --test script/stage_vite_assets.test.mjs
+          store=$(mktemp -d "$RUNNER_TEMP/vite-store.XXXXXXXX")
+          manifest=$(node script/stage_vite_assets.mjs "$store")
+          cmp tmp/vite-build/.vite/manifest.json "$manifest"
+          diff -qr tmp/vite-build/assets "$store/public/vite/assets"
+          sha256sum --check --quiet "$RUNNER_TEMP/webpack.sha256"
       - name: Check Vite upgrade and rollback with the compiled service worker
         if: matrix.rails == 'production' && !matrix.ruby
         run: |
