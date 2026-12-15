@@ -2,33 +2,53 @@ name: Check i18n
 
 on:
   push:
-    branches: [ main ]
+    branches: [fedibird, main]
   pull_request:
-    branches: [ main ]
+    branches: [fedibird, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   RAILS_ENV: test
+  BUNDLE_FROZEN: 'true'
+  BUNDLE_WITHOUT: development:production
 
 jobs:
   check-i18n:
-    runs-on: ubuntu-22.04
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-    - uses: actions/checkout@v2
-    - name: Install system dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y libicu-dev libidn11-dev libprotobuf-dev protobuf-compiler
-    - name: Set up Ruby
-      uses: ruby/setup-ruby@v1
-      with:
-        ruby-version: '2.7'
-        bundler-cache: true
-    - name: Check locale file normalization
-      run: bundle exec i18n-tasks check-normalized
-    - name: Check for unused strings
-      run: bundle exec i18n-tasks unused -l en
-    - name: Check for wrong string interpolations
-      run: bundle exec i18n-tasks check-consistent-interpolations
-    - name: Check that all required locale files exist
-      run: bundle exec rake repo:check_locales_files
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libicu-dev libidn-dev libpq-dev libprotobuf-dev protobuf-compiler
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          bundler-cache: true
+      - name: Verify the locked bundle
+        id: bundle
+        run: |
+          ruby --version
+          bundle --version
+          bundle check
+          git diff --exit-code HEAD -- Gemfile Gemfile.lock
+      - name: Check locale file normalization
+        run: bundle exec i18n-tasks check-normalized
+      - name: Check for unused strings
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: bundle exec i18n-tasks unused -l en
+      - name: Check for wrong string interpolations
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: bundle exec i18n-tasks check-consistent-interpolations
+      - name: Check that all required locale files exist
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: bundle exec rake repo:check_locales_files

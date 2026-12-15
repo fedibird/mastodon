@@ -344,7 +344,7 @@ is:
       enable: Virkja
       enabled: Virkt
       enabled_msg: Tókst að gera þetta tjáningartákn virkt
-      image_hint: PNG allt að 50KB
+      image_hint: "%{types} undir %{kbsize} KiB"
       list: Listi
       listed: Skráð
       new:

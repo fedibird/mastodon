@@ -344,7 +344,7 @@ co:
       enable: Attivà
       enabled: Attivate
       enabled_msg: L’emoji hè stata attivata
-      image_hint: PNG di 50Ko o menu
+      image_hint: "%{types} di menu di %{kbsize} KiB"
       list: Listà
       listed: Listata
       new:

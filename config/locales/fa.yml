@@ -319,7 +319,7 @@ fa:
       enable: به کار انداختن
       enabled: فعال
       enabled_msg: این شکلک با موفقیت فعال شد
-      image_hint: پروندهٔ PNG حداکثر 50KB
+      image_hint: پروندهٔ %{types} کمتر از %{kbsize} KiB
       list: فهرست
       listed: فهرست‌شده
       new:

@@ -279,7 +279,7 @@ cy:
       enable: Galluogi
       enabled: Wedi ei alluogi
       enabled_msg: Llwyddwyd i alluogi yr emoji hwnnw
-      image_hint: PNG hyd at 50KB
+      image_hint: "%{types} o dan %{kbsize} KiB"
       list: Rhestr
       listed: Rhestredig
       new:

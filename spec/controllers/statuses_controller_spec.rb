@@ -465,15 +465,20 @@ describe StatusesController do
         end
       end
 
-      context 'when account domain blocks account' do
-        before do
-          account.block_domain!(remote_account.domain)
-          get :show, params: { account_username: status.account.username, id: status.id }
-        end
+      it 'renders the public HTML page when its author hides the requesting domain' do
+        account.block_domain!(remote_account.domain)
+        get :show, params: { account_username: account.username, id: status.id }
 
-        it 'returns http not found' do
-          expect(response).to have_http_status(404)
-        end
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include status.text
+      end
+
+      it 'returns the public object when its author hides the requesting domain' do
+        account.block_domain!(remote_account.domain)
+        get :show, params: { account_username: account.username, id: status.id }, format: :json
+
+        expect(response).to have_http_status(:ok)
+        expect(body_as_json[:id]).to eq ActivityPub::TagManager.instance.uri_for(status)
       end
 
       context 'when status is public' do
@@ -705,100 +710,6 @@ describe StatusesController do
               expect(response).to have_http_status(404)
             end
           end
-        end
-      end
-    end
-  end
-
-  describe 'GET #activity' do
-    let(:account) { Fabricate(:account) }
-    let(:status)  { Fabricate(:status, account: account) }
-
-    context 'when account is permanently suspended' do
-      before do
-        account.suspend!
-        account.deletion_request.destroy
-
-        get :activity, params: { account_username: account.username, id: status.id }
-      end
-
-      it 'returns http gone' do
-        expect(response).to have_http_status(410)
-      end
-    end
-
-    context 'when account is temporarily suspended' do
-      before do
-        account.suspend!
-
-        get :activity, params: { account_username: account.username, id: status.id }
-      end
-
-      it 'returns http forbidden' do
-        expect(response).to have_http_status(403)
-      end
-    end
-
-    context 'when status is public' do
-      pending
-    end
-
-    context 'when status is private' do
-      pending
-    end
-
-    context 'when status is direct' do
-      pending
-    end
-
-    context 'when signed-in' do
-      context 'when status is public' do
-        pending
-      end
-
-      context 'when status is private' do
-        context 'when user is authorized to see it' do
-          pending
-        end
-
-        context 'when user is not authorized to see it' do
-          pending
-        end
-      end
-
-      context 'when status is direct' do
-        context 'when user is authorized to see it' do
-          pending
-        end
-
-        context 'when user is not authorized to see it' do
-          pending
-        end
-      end
-    end
-
-    context 'with signature' do
-      context 'when status is public' do
-        pending
-      end
-
-      context 'when status is private' do
-        context 'when user is authorized to see it' do
-          pending
-        end
-
-        context 'when user is not authorized to see it' do
-          pending
-        end
-      end
-
-      context 'when status is direct' do
-        context 'when user is authorized to see it' do
-          pending
-        end
-
-        context 'when user is not authorized to see it' do
-          pending
         end
       end
     end

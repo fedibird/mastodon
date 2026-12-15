@@ -125,7 +125,10 @@ describe('statuses reducer: share state of a projection', () => {
     let state = importOne(undefined, plain);
 
     state = importOne(state, { id: '8', content: 'b', reblogged: false, reblogs_count: 1 });
-    expect(state.get('8').toJS()).toEqual({ id: '8', content: 'b', reblogged: false, reblogs_count: 1 });
+    expect(state.get('8').toJS()).toEqual({
+      id: '8', content: 'b', reblogged: false, reblogs_count: 1, emoji_reactions_withheld: true,
+    });
+    expect(pair(state, '8')).toEqual([false, undefined]);
 
     const held = importOne(undefined, { id: '9', reblogged: true });
     const withRevision = importOne(held, projection('1', false, { id: '9' }));

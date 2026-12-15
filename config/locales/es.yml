@@ -344,7 +344,7 @@ es:
       enable: Habilitar
       enabled: Activado
       enabled_msg: Se habilitó con éxito ese emoji
-      image_hint: PNG de hasta 50KB
+      image_hint: "%{types} de menos de %{kbsize} KiB"
       list: Lista
       listed: Listados
       new:

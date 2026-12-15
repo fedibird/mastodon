@@ -15,7 +15,7 @@ module UserPostingContextsHelper
   end
 
   def user_posting_context_sensitive_label(value)
-    t(value ? 'user_posting_contexts.sensitive_on' : 'user_posting_contexts.sensitive_off')
+    value ? t('user_posting_contexts.sensitive_on') : t('user_posting_contexts.sensitive_off')
   end
 
   def user_posting_context_spoiler_label(value)

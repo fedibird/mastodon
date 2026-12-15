@@ -259,7 +259,7 @@
       enable: Aktivere
       enabled: Skrudd på
       enabled_msg: Aktiverte emojien uten problem
-      image_hint: PNG opp til 50KB
+      image_hint: "%{types} under %{kbsize} KiB"
       list: Før opp
       listed: Oppførte
       new:

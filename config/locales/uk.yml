@@ -350,7 +350,7 @@ uk:
       enable: Увімкнути
       enabled: Увімкнено
       enabled_msg: Емодзі успішно увімкнене
-      image_hint: PNG розміром до 50 КБ
+      image_hint: "%{types} розміром менше ніж %{kbsize} КіБ"
       list: Список
       listed: У списку
       new:

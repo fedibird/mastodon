@@ -224,7 +224,7 @@ fi:
       enable: Ota käyttöön
       enabled: Käytössä
       enabled_msg: Emojin käyttöönotto onnistui
-      image_hint: PNG enintään 50 kt
+      image_hint: "%{types} alle %{kbsize} KiB"
       list: Listaa
       listed: Listassa
       new:

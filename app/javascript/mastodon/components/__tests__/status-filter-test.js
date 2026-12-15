@@ -4,7 +4,8 @@ import { render, fireEvent, screen } from '@testing-library/react';
 import React from 'react';
 import { fromJS } from 'immutable';
 import { Provider } from 'react-redux';
-import { createStore } from 'redux';
+import { applyMiddleware, createStore } from 'redux';
+import thunk from 'redux-thunk';
 
 jest.mock('../../initial_state', () => ({
   displayMedia: 'default',
@@ -86,7 +87,8 @@ const createEmojiStore = (emojis = []) => createStore((state, action) => {
 }, fromJS({
   relationships: {},
   custom_emojis: emojis,
-}));
+  custom_emoji_catalog: { status: 'ready' },
+}), applyMiddleware(thunk));
 
 const pictureInPicture = fromJS({ inUse: false, available: false });
 

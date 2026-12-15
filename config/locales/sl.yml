@@ -198,7 +198,7 @@ sl:
       emoji: Emotikon
       enable: Omogoči
       enabled_msg: Ta emotikon je uspešno omogočen
-      image_hint: PNG do 50KB
+      image_hint: "%{types}, manj kot %{kbsize} KiB"
       listed: Navedeno
       new:
         title: Dodaj nove emotikone

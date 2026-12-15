@@ -342,7 +342,7 @@ eu:
       enable: Gaitu
       enabled: Gaituta
       enabled_msg: Emoji hori ongi gaitu da
-      image_hint: PNG gehienez 50KB
+      image_hint: "%{types}, %{kbsize} KiB baino gutxiago"
       list: Zerrendatu
       listed: Zerrendatua
       new:
