@@ -147,7 +147,7 @@ jobs:
           env -u CDN_HOST FEDIBIRD_VITE_MANIFEST="$manifest" bundle exec rails runner script/check_vite_release.rb
           FEDIBIRD_VITE_MANIFEST="$manifest" CDN_HOST=https://cdn.example.test/prefix bundle exec rails runner script/check_vite_release.rb
           sha256sum --check --quiet "$RUNNER_TEMP/webpack.sha256"
-      - name: Check Vite upgrade and rollback with the compiled service worker
+      - name: Check Vite rollout, offline navigation and synthetic Push with the compiled worker
         if: matrix.rails == 'production' && !matrix.ruby
         run: |
           CHROME_BIN=$(command -v google-chrome)

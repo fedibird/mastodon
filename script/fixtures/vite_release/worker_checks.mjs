@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+
+// Only the loopback fixture server calls this. The API and token are synthetic.
+export function notificationApi(req, res, path) {
+  if (req.method !== 'GET' || req.headers.authorization !== 'Bearer fixture') return res.writeHead(401).end();
+  const id = path.split('/').pop();
+  if (id === '53') return res.writeHead(503, { 'Cache-Control': 'no-store' }).end();
+  if (id !== '51' && id !== '52') return res.writeHead(404).end();
+
+  return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({
+    id,
+    type: 'mention',
+    account: { id: '8', display_name: 'Alice', avatar_static: '/badge.png' },
+    status: {
+      id: '900',
+      content: '<p>hello &amp; hi</p>',
+      spoiler_text: id === '52' ? 'Content warning' : '',
+      sensitive: id === '52',
+      media_attachments: id === '52' ? [{ preview_url: '/private.png' }] : [],
+    },
+  }));
+}
+
+async function pushRegistration(session, origin) {
+  const registered = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('No root registration')), 10000);
+    session.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
+      const root = registrations.find(r => !r.isDeleted && r.scopeURL === origin + '/');
+      if (root) {
+        clearTimeout(timeout);
+        resolve(root.registrationId);
+      }
+    });
+  });
+  const [id] = await Promise.all([registered, session.send('ServiceWorker.enable')]);
+  return id;
+}
+
+async function checkPush(page, session, origin) {
+  const apiResponses = [];
+  page.context().on('response', response => {
+    if (response.url().startsWith(origin + '/api/')) {
+      apiResponses.push([new URL(response.url()).pathname, response.status()]);
+    }
+  });
+  const registrationId = await pushRegistration(session, origin);
+  const workers = page.context().serviceWorkers();
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].url(), origin + '/sw.js');
+
+  // Headless Chrome cannot display system notifications. Intercept only the
+  // notification UI and expose a small projection, never the payload or token.
+  await workers[0].evaluate(() => {
+    self.registration.getNotifications = async () => [];
+    self.registration.showNotification = async (title, options) => {
+      const { body, tag, data, image, actions } = options;
+      for (const client of await self.clients.matchAll({ type: 'window' })) {
+        client.postMessage({ title, body, tag, url: data.url, image: Boolean(image), actions: (actions || []).map(item => item.action) });
+      }
+    };
+  });
+
+  async function push(id) {
+    await page.evaluate(() => {
+      window.shown = null;
+      navigator.serviceWorker.onmessage = event => {
+        if (event.source === navigator.serviceWorker.controller) window.shown = event.data;
+      };
+    });
+    const data = JSON.stringify({ notification_id: id, access_token: 'fixture', preferred_locale: 'ja', title: 'Fallback', body: 'Open notifications' });
+    await session.send('ServiceWorker.deliverPushMessage', { origin, registrationId, data });
+    await page.waitForFunction(tag => window.shown?.tag === tag, id, { timeout: 10000 });
+    return page.evaluate(() => window.shown);
+  }
+
+  const mention = {
+    tag: '51', title: 'Aliceさんがあなたに返信しました', body: 'hello & hi', url: '/web/statuses/900',
+    image: false, actions: ['reblog', 'favourite'],
+  };
+  assert.deepEqual(await push('51'), mention);
+  assert.deepEqual(await push('52'), { ...mention, tag: '52', body: 'Content warning', actions: ['expand'] });
+  assert.deepEqual(await push('53'), {
+    tag: '53', title: 'Fallback', body: 'Open notifications', url: '/web/notifications', image: false, actions: [],
+  });
+  assert.deepEqual(apiResponses, [
+    ['/api/v1/notifications/51', 200],
+    ['/api/v1/notifications/52', 200],
+    ['/api/v1/notifications/53', 503],
+  ]);
+  for (const [path] of apiResponses) {
+    assert.equal(await page.evaluate(async url => Boolean(await caches.match(url)), path), false);
+  }
+}
+
+async function offlineTab(context, origin, release, cold) {
+  const page = await context.newPage();
+  const failed = [];
+  page.on('requestfailed', request => failed.push(new URL(request.url()).pathname));
+  const response = await page.goto(origin + '/web/home');
+  assert.equal(response.status(), 200);
+  assert(response.fromServiceWorker());
+  assert.equal(await response.text(), release.html);
+  if (cold && failed.includes(release.entry)) {
+    // Only the known cold-cache entry miss is diagnostic during comparison.
+    assert.deepEqual(failed, [release.entry]);
+    const gap = 'Offline HTML recovered, Vite entry unavailable without the HTTP cache';
+    if (process.argv.includes('--require-cold-start')) throw new Error(gap);
+    console.warn(gap);
+    return;
+  }
+  assert.deepEqual(failed, []);
+  assert.equal(await page.evaluate(() => window.loadFeature()), release.version);
+  if (cold) process.stdout.write('Verified offline startup without the HTTP cache\n');
+}
+
+export async function checkWorker(browser, origin, release, disconnect) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(origin);
+    await page.waitForFunction(() => window.loadFeature && navigator.serviceWorker.controller);
+    assert.equal(await page.evaluate(() => window.loadFeature()), release.version);
+    const session = await context.newCDPSession(page);
+    await checkPush(page, session, origin);
+
+    // Block both page and worker network access. Use a different document so
+    // the original tab's JS module map cannot satisfy the dynamic import.
+    disconnect(true);
+    await context.setOffline(true);
+    await offlineTab(context, origin, release, false);
+    await session.send('Network.clearBrowserCache');
+    await offlineTab(context, origin, release, true);
+
+    await context.setOffline(false);
+    disconnect(false);
+    const signedOut = await page.evaluate(async () => {
+      const cache = await caches.open('mastodon-web');
+      const before = Boolean(await cache.match('/'));
+      const response = await fetch('/auth/sign_out', { method: 'POST' });
+      return [before, response.status, Boolean(await cache.match('/'))];
+    });
+    assert.deepEqual(signedOut, [true, 204, false]);
+    process.stdout.write('Verified offline navigation with warm HTTP cache, sign-out cleanup and three synthetic Push events\n');
+  } finally {
+    disconnect(false);
+    await context.close();
+  }
+}
