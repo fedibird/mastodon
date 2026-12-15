@@ -7,10 +7,15 @@ const require = createRequire(import.meta.url);
 const source = normalizePath(resolve('app/javascript'));
 
 // Use Vite's URL loader for the two scripts passed to the OCR worker.
-export const aliases = Object.fromEntries([
+const workerScripts = Object.fromEntries([
   'tesseract.js-core/tesseract-core.wasm.js',
   'tesseract.js/dist/worker.min.js',
 ].map(name => [name, require.resolve(name) + '?url']));
+
+export const aliases = {
+  ...workerScripts,
+  'offline-plugin/runtime': resolve('config/vite/offline_runtime.mjs'),
+};
 
 export default function legacy() {
   return {

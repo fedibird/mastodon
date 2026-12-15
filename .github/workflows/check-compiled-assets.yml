@@ -120,6 +120,11 @@ jobs:
           yarn build:vite
           sha256sum --check --quiet "$RUNNER_TEMP/webpack.sha256"
           bundle exec ruby script/check_vite_build.rb
+      - name: Check Vite upgrade and rollback with the compiled service worker
+        if: matrix.rails == 'production' && !matrix.ruby
+        run: |
+          CHROME_BIN=$(command -v google-chrome)
+          CHROME_BIN="$CHROME_BIN" node script/check_vite_releases.mjs
       - name: Run Rails regressions against the test assets
         if: matrix.rails == 'test'
         env:
