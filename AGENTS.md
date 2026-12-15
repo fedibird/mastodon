@@ -30,7 +30,7 @@ These rules apply to the repository. Follow the current issue, PR, and explicitl
 
 ## Toolchain and focused verification
 
-- Ruby version: `.ruby-version` (currently 3.2.8). For JavaScript use Node.js 20 or newer as required by `package.json`; the legacy `.nvmrc` value does not satisfy that requirement. Use Yarn with the checked-in lockfile.
+- Ruby version: `.ruby-version` (currently 3.2.8). Use Node.js 24 (`.nvmrc`) and Corepack with the Yarn version in `package.json`. Run `yarn install --immutable` with the checked-in lockfile. See `docs/webui_typescript.md` for setup.
 - Cursor Cloud Agent setup is in `.cursor/environment.json` and `.cursor/install.sh`; those files describe a development environment, not permission to touch production.
 - Run relevant checks for changed files. Examples (replace the sample paths):
 

@@ -53,7 +53,6 @@ jobs:
       RAILS_ENV: ${{ matrix.rails }}
       BUNDLE_WITHOUT: ${{ matrix.without }}
       BUNDLE_FROZEN: 'true'
-      YARN_PRODUCTION: 'false'
       LOCAL_DOMAIN: ci.example.test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,7 +92,7 @@ jobs:
           ruby -e 'puts RUBY_DESCRIPTION; abort "Unexpected Ruby version" unless RUBY_VERSION == ARGV.fetch(0)' "${EXPECTED_RUBY:-$(cat .ruby-version)}"
           bundle check
           yarn --version
-          yarn install --frozen-lockfile --non-interactive
+          yarn install --immutable
       - name: Compile with temporary keys
         env:
           NODE_OPTIONS: --max-old-space-size=4500

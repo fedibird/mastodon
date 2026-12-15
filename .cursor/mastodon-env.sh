@@ -30,6 +30,10 @@ if [ -d "$NODE_BIN" ]; then
   export PATH="$NODE_BIN:$PATH"
 fi
 
+# Rails invokes yarn directly. Keep its Corepack shims separate from global Yarn installs.
+export MASTODON_COREPACK_BIN="$HOME/.local/share/fedibird/corepack-bin"
+export PATH="$MASTODON_COREPACK_BIN:$PATH"
+
 # Restore the caller's shell options.
 eval "$__mastodon_saved_opts"
 unset __mastodon_saved_opts

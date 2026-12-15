@@ -37,7 +37,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/yarn-cache
-          key: yarn-${{ runner.os }}-${{ runner.arch }}-${{ matrix.node }}-${{ hashFiles('package.json', 'yarn.lock') }}
+          key: yarn-${{ runner.os }}-${{ runner.arch }}-${{ matrix.node }}-${{ hashFiles('package.json', 'yarn.lock', '.yarnrc.yml') }}
       - name: Install with the pinned Yarn and check the lockfile
         id: install
         env:
@@ -45,7 +45,7 @@ jobs:
         run: |
           node --version
           corepack yarn --version
-          corepack yarn install --frozen-lockfile --non-interactive
+          corepack yarn install --immutable
           git diff --exit-code HEAD -- package.json yarn.lock
       - name: Run streaming unit tests without database services
         run: corepack yarn test:streaming:unit
@@ -67,6 +67,6 @@ jobs:
             test -f "$file" || { echo "Missing smoke test: $file" >&2; exit 1; }
           done
           reports=$(mktemp -d "$RUNNER_TEMP/jest.XXXXXXXX")
-          corepack yarn --silent jest --ci --listTests --json --maxWorkers=2 > "$reports/list.json"
-          corepack yarn --silent jest --ci --maxWorkers=2 --json --outputFile="$reports/result.json"
+          corepack yarn jest --ci --listTests --json --maxWorkers=2 > "$reports/list.json"
+          corepack yarn jest --ci --maxWorkers=2 --json --outputFile="$reports/result.json"
           node script/check_webui_jest.mjs "$reports/list.json" "$reports/result.json"
