@@ -60,8 +60,8 @@ jobs:
       - name: Install image tools for Paperclip fixtures
         if: matrix.rails == 'test'
         run: |
-          sudo apt-get install -y imagemagick
-          identify -version
+          sudo apt-get install -y imagemagick ffmpeg
+          identify -format "%m\n" apng:spec/fixtures/files/emojo.png
           convert -version
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
