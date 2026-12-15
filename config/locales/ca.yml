@@ -344,7 +344,7 @@ ca:
       enable: Habilita
       enabled: Activat
       enabled_msg: S'ha habilitat amb èxit emoji
-      image_hint: PNG de fins a 50 KB
+      image_hint: "%{types} de fins a %{kbsize} KB"
       list: Llista
       listed: Enumerat
       new:

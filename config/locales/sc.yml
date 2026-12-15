@@ -340,7 +340,7 @@ sc:
       enable: Ativa
       enabled: Ativadu
       enabled_msg: As ativadu s'emoji
-      image_hint: PNG de finas a 50 KB
+      image_hint: "%{types} de finas a %{kbsize} KB"
       list: Lista
       listed: Listadu
       new:

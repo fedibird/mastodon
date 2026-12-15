@@ -297,7 +297,7 @@ el:
       enable: Ενεργοποίηση
       enabled: Ενεργοποιημένα
       enabled_msg: Επιτυχής ενεργοποίηση αυτού του emoji
-      image_hint: PNG έως 50KB
+      image_hint: "%{types} έως %{kbsize}KB"
       list: Εμφάνιση
       listed: Αναφερθέντα
       new:

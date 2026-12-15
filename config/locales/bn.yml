@@ -240,7 +240,7 @@ bn:
       enable: সক্রিয়
       enabled: সক্রিয়
       enabled_msg: সফলভাবে সেই ইমোজি সক্ষম করা হয়েছে
-      image_hint: ৫০কেবি অবধি পিএনজি
+      image_hint: "%{kbsize}কেবি অবধি %{types}"
       list: তালিকা
       listed: তালিকাভুক্ত
       new:
@@ -332,9 +332,9 @@ bn:
     '404': The page you are looking for isn't here.
     '406': This page is not available in the requested format.
     '410': The page you were looking for doesn't exist here anymore.
-    '422': 
+    '422':
     '429': Too many requests
-    '500': 
+    '500':
     '503': The page could not be served due to a temporary server failure.
   verification:
     verification: সত্যতা নির্ধারণ

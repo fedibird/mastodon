@@ -307,7 +307,7 @@ eo:
       enable: Ebligi
       enabled: Ebligita
       enabled_msg: Tiu emoĝio estis sukcese ebligita
-      image_hint: PNG ĝis 50KB
+      image_hint: "%{types} ĝis %{kbsize}KB"
       list: Listo
       listed: Listigita
       new:

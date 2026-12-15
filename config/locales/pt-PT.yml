@@ -344,7 +344,7 @@ pt-PT:
       enable: Ativar
       enabled: Ativado
       enabled_msg: Ativado com sucesso este emoji
-      image_hint: PNG de até 50KB
+      image_hint: "%{types} de até %{kbsize}KB"
       list: Lista
       listed: Listado
       new:
