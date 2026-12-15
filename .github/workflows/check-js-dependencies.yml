@@ -37,7 +37,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/yarn-cache
-          key: yarn-${{ runner.os }}-${{ runner.arch }}-${{ matrix.node }}-${{ hashFiles('package.json', 'yarn.lock', '.yarnrc.yml') }}
+          key: yarn-${{ runner.os }}-${{ runner.arch }}-${{ matrix.node }}-${{ hashFiles('package.json', 'streaming/package.json', 'yarn.lock', '.yarnrc.yml') }}
       - name: Install with the pinned Yarn and check the lockfile
         id: install
         env:
@@ -46,7 +46,7 @@ jobs:
           node --version
           corepack yarn --version
           corepack yarn install --immutable
-          git diff --exit-code HEAD -- package.json yarn.lock
+          git diff --exit-code HEAD -- package.json streaming/package.json yarn.lock
       - name: Run streaming unit tests without database services
         run: corepack yarn test:streaming:unit
       - name: Type-check the WebUI
@@ -70,3 +70,41 @@ jobs:
           corepack yarn jest --ci --listTests --json --maxWorkers=2 > "$reports/list.json"
           corepack yarn jest --ci --maxWorkers=2 --json --outputFile="$reports/result.json"
           node script/check_webui_jest.mjs "$reports/list.json" "$reports/result.json"
+
+  streaming:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Install Corepack for both Node versions
+        run: |
+          npm install --prefix "$RUNNER_TEMP/corepack" --ignore-scripts --no-audit --no-fund corepack@0.36.0
+          echo "$RUNNER_TEMP/corepack/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Install only Streaming and its production dependencies
+        run: |
+          corepack yarn workspaces focus @fedibird/streaming --production
+          git diff --exit-code HEAD -- package.json streaming/package.json yarn.lock
+      - name: Test Streaming without WebUI dependencies
+        env:
+          STREAMING_TEST_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+        run: |
+          corepack yarn test:streaming:unit
+          timeout --kill-after=5s 45s node streaming/check_workspace.mjs

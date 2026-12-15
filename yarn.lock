@@ -1929,6 +1929,29 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@fedibird/streaming@workspace:streaming":
+  version: 0.0.0-use.local
+  resolution: "@fedibird/streaming@workspace:streaming"
+  dependencies:
+    bufferutil: "npm:^4.0.3"
+    dotenv: "npm:^16.0.3"
+    express: "npm:^4.18.2"
+    jsdom: "npm:^25.0.0"
+    npmlog: "npm:^5.0.0"
+    pg: "npm:^8.5.0"
+    redis: "npm:^3.1.2"
+    throng: "npm:^4.0.0"
+    utf-8-validate: "npm:^5.0.5"
+    uuid: "npm:^8.3.1"
+    ws: "npm:^8.12.1"
+  dependenciesMeta:
+    bufferutil:
+      optional: true
+    utf-8-validate:
+      optional: true
+  languageName: unknown
+  linkType: soft
+
 "@formatjs/intl-unified-numberformat@npm:^3.3.3":
   version: 3.3.7
   resolution: "@formatjs/intl-unified-numberformat@npm:3.3.7"
@@ -2353,7 +2376,6 @@ __metadata:
     babel-plugin-transform-react-remove-prop-types: "npm:^0.4.24"
     babel-runtime: "npm:^6.26.0"
     blurhash: "npm:^1.1.3"
-    bufferutil: "npm:^4.0.3"
     classnames: "npm:^2.3.1"
     cocoon-js-vanilla: "npm:^1.3.0"
     color-blend: "npm:^3.0.1"
@@ -2363,7 +2385,6 @@ __metadata:
     cssnano: "npm:^4.1.11"
     date-fns: "npm:^2.29.3"
     detect-passive-events: "npm:^2.0.3"
-    dotenv: "npm:^16.0.3"
     emoji-mart: "npm:emoji-mart-lazyload@3.0.1-j"
     es6-symbol: "npm:^3.1.3"
     escape-html: "npm:^1.0.3"
@@ -2372,7 +2393,6 @@ __metadata:
     eslint-plugin-jsx-a11y: "npm:~6.4.1"
     eslint-plugin-promise: "npm:~5.1.0"
     eslint-plugin-react: "npm:~7.24.0"
-    express: "npm:^4.18.2"
     file-loader: "npm:^6.2.0"
     font-awesome: "npm:^4.7.0"
     glob: "npm:^7.1.7"
@@ -2388,19 +2408,16 @@ __metadata:
     is-nan: "npm:^1.3.2"
     jest: "npm:^26.6.3"
     js-yaml: "npm:^4.1.0"
-    jsdom: "npm:^25.0.0"
     lodash: "npm:^4.17.21"
     mark-loader: "npm:^0.1.6"
     marky: "npm:^1.2.5"
     mini-css-extract-plugin: "npm:^1.6.2"
     mkdirp: "npm:^1.0.4"
-    npmlog: "npm:^5.0.0"
     object-assign: "npm:^4.1.1"
     object-fit-images: "npm:^3.2.3"
     object.values: "npm:^1.1.3"
     offline-plugin: "npm:^5.0.7"
     path-complete-extname: "npm:^1.0.0"
-    pg: "npm:^8.5.0"
     postcss: "npm:^8.4.29"
     postcss-loader: "npm:^3.0.0"
     postcss-object-fit-images: "npm:^1.1.2"
@@ -2430,7 +2447,6 @@ __metadata:
     react-test-renderer: "npm:^16.14.0"
     react-textarea-autosize: "npm:^8.3.3"
     react-toggle: "npm:^4.1.2"
-    redis: "npm:^3.1.2"
     redux: "npm:^4.1.0"
     redux-immutable: "npm:^4.0.0"
     redux-thunk: "npm:^2.2.0"
@@ -2448,12 +2464,10 @@ __metadata:
     substring-trie: "npm:^1.0.2"
     terser-webpack-plugin: "npm:^4.2.3"
     tesseract.js: "npm:^2.1.1"
-    throng: "npm:^4.0.0"
     thumbhash: "npm:^0.1.1"
     tiny-queue: "npm:^0.2.1"
     twitter-text: "npm:3.1.0"
     typescript: "npm:6.0.3"
-    utf-8-validate: "npm:^5.0.5"
     uuid: "npm:^8.3.1"
     webpack: "npm:^4.46.0"
     webpack-assets-manifest: "npm:^4.0.6"
@@ -2464,11 +2478,6 @@ __metadata:
     wicg-inert: "npm:^3.1.1"
     ws: "npm:^8.12.1"
     yargs: "npm:^17.0.1"
-  dependenciesMeta:
-    bufferutil:
-      optional: true
-    utf-8-validate:
-      optional: true
   languageName: unknown
   linkType: soft
 
