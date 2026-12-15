@@ -251,6 +251,7 @@ GEM
     dotenv-rails (2.8.1)
       dotenv (= 2.8.1)
       railties (>= 3.2)
+    drb (2.2.1)
     ed25519 (1.4.0)
     elasticsearch (7.17.11)
       elasticsearch-api (= 7.17.11)
@@ -855,6 +856,7 @@ DEPENDENCIES
   discard (~> 1.2)
   doorkeeper (~> 5.6)
   dotenv-rails (~> 2.8)
+  drb (~> 2.2)
   ed25519 (~> 1.2)
   fabrication (~> 2.22)
   faker (~> 2.18)
@@ -961,7 +963,7 @@ DEPENDENCIES
   xorcist (~> 1.1)
 
 RUBY VERSION
-   ruby 3.2.6p234
+   ruby 3.2.8p263
 
 BUNDLED WITH
    2.6.9
