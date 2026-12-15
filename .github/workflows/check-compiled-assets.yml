@@ -26,6 +26,12 @@ jobs:
             without: development:production
           - rails: production
             without: development:test
+          - rails: test
+            without: development:production
+            ruby: '3.4.13'
+          - rails: production
+            without: development:test
+            ruby: '3.4.13'
     services:
       postgres:
         image: ${{ matrix.rails == 'test' && 'postgres:18' || '' }}
@@ -65,6 +71,8 @@ jobs:
           convert -version
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
+          # Unset matrix entries use the repository's .ruby-version.
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
           cache-version: assets-${{ matrix.rails }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -79,7 +87,10 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
           echo "YARN_CACHE_FOLDER=$RUNNER_TEMP/yarn-cache" >> "$GITHUB_ENV"
       - name: Restore locked dependencies
+        env:
+          EXPECTED_RUBY: ${{ matrix.ruby }}
         run: |
+          ruby -e 'puts RUBY_DESCRIPTION; abort "Unexpected Ruby version" unless RUBY_VERSION == ARGV.fetch(0)' "${EXPECTED_RUBY:-$(cat .ruby-version)}"
           bundle check
           yarn --version
           yarn install --frozen-lockfile --non-interactive
