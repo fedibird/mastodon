@@ -45,7 +45,7 @@ end
 abort 'Incorrect logo' unless html.at_css('img')['src'] == host + manifest.image('logo.svg').path
 
 # Exercise the real Haml layout and Premailer interceptor without opening SMTP.
-class ViteReleaseCheckMailer < ApplicationMailer
+class ViteReleaseCheckMailer < NotificationMailer
   self.delivery_method = :test
 
   def probe
@@ -62,7 +62,7 @@ abort 'Expected in-memory delivery' unless delivery.message.delivery_method.is_a
 
 delivery.deliver_now
 message = ActionMailer::Base.deliveries.fetch(0)
-email = Nokogiri::HTML((message.html_part || message).decoded)
+email = Nokogiri::HTML((message.html_part || message).body.decoded)
 abort 'Mailer stylesheet was not inlined' unless email.at_css('table.email-table')&.[]('style')&.match?(/width:\s*100%/)
 abort 'Unexpected linked stylesheet' if email.at_css('link[rel="stylesheet"]')
 
