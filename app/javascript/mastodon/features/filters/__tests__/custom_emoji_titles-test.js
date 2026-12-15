@@ -4,7 +4,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { fromJS } from 'immutable';
 import { Provider } from 'react-redux';
-import { createStore } from 'redux';
+import { MemoryRouter } from 'react-router-dom';
+import { applyMiddleware, createStore } from 'redux';
+import thunk from 'redux-thunk';
 
 jest.mock('mastodon/initial_state', () => ({
   autoPlayEmoji: false,
@@ -42,6 +44,7 @@ const state = fromJS({
       expires_at: null,
     },
   },
+  custom_emoji_catalog: { status: 'ready' },
   custom_emojis: [{
     shortcode: 'fedibird',
     url: 'https://example.test/fedibird.gif',
@@ -49,7 +52,7 @@ const state = fromJS({
   }],
 });
 
-const store = createStore(() => state);
+const store = createStore(() => state, applyMiddleware(thunk));
 
 describe('custom emoji filter titles', () => {
   it('renders custom emoji while searching by the raw title', () => {
@@ -70,7 +73,9 @@ describe('custom emoji filter titles', () => {
   it('renders custom emoji in the added-to-filter message', () => {
     const { container } = render(
       <Provider store={store}>
-        <AddedToFilter filterId='f1' onClose={jest.fn()} />
+        <MemoryRouter>
+          <AddedToFilter filterId='f1' onClose={jest.fn()} />
+        </MemoryRouter>
       </Provider>,
     );
 
