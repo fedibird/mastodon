@@ -2447,6 +2447,7 @@ __metadata:
     object.values: "npm:^1.1.3"
     offline-plugin: "npm:^5.0.7"
     path-complete-extname: "npm:^1.0.0"
+    playwright-core: "npm:1.62.1"
     postcss: "npm:^8.4.29"
     postcss-loader: "npm:^3.0.0"
     postcss-object-fit-images: "npm:^1.1.2"
@@ -12605,6 +12606,15 @@ __metadata:
   dependencies:
     find-up: "npm:^2.1.0"
   checksum: 10c0/9ce9eefba264430b7bd3e21eb90d3d215d588688a510e5f29c66e72df3067de9c6249664120dcc86141b68f9b1448039034e1abf401d98ba077d31a9ed87db83
+  languageName: node
+  linkType: hard
+
+"playwright-core@npm:1.62.1":
+  version: 1.62.1
+  resolution: "playwright-core@npm:1.62.1"
+  bin:
+    playwright-core: cli.js
+  checksum: 10c0/a37d0f03bb73364cfd0eba704c4b3359b609c4779ae2649a88d8e2b3a29c7357dfcc58bdcf0cb68ddffdef7687abf78902c8356e89f189682c7e19be38e108f0
   languageName: node
   linkType: hard
 

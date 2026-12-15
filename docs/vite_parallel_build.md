@@ -102,6 +102,37 @@ To switch back, restart Rails without `FEDIBIRD_VITE` and reload.
 The flag has no effect in test or production. This experiment leaves
 service worker generation and production precompilation with Webpacker.
 
+## Checking old tabs and the existing service worker
+
+Use the production Webpacker build and the offline Vite build from the
+comparison above. With Chrome installed, run:
+
+```sh
+CHROME_BIN="$(command -v google-chrome)" node script/check_vite_releases.mjs
+```
+
+The check uses a temporary loopback server and a fresh browser context.
+It checks the Vite application bundle for the root worker URL. Vite maps
+`offline-plugin/runtime` to a small registration module because only
+Webpack replaces that package's placeholder at build time. The module
+registers the existing same-origin `/sw.js` at scope `/`. The development
+entry still skips registration.
+
+The browser loads two small fixture builds using the same Vite alias. Only
+the lazy module's contents change. The server adds each release's hashed
+files before switching the HTML and keeps both sets through rollback.
+The test requires a first network fetch from the A tab after switching to B,
+then one from the B tab after switching back to A. It also checks a fresh A
+tab. A comment appended to the served worker simulates an update. The
+original worker stays active until the tabs close. The file on disk is
+unchanged.
+
+This tests the browser lifecycle with the actual Webpacker worker and a
+simulated asset store. It does not implement retention in a deployment.
+Keep the Webpacker packs available while the worker still precaches them.
+It does not yet precache Vite files. Web Push delivery, offline WebUI
+startup and real CDN retention need separate checks.
+
 ## Before switching
 
 Exercise real pages with and without a CDN, including the error page,
