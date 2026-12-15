@@ -1,5 +1,10 @@
+import type { ThunkAction } from 'redux-thunk';
+
 import api from '../api';
+import type { PreferenceRootState } from '../reducers/user_preferences';
 import { connectStream } from '../stream';
+import { isPreferenceObject, preferenceDocument } from '../utils/preference_document';
+import type { PreferenceDocument } from '../utils/preference_document';
 
 export const USER_PREFERENCES_CONNECTED = 'USER_PREFERENCES_CONNECTED';
 export const USER_PREFERENCES_DISCONNECTED = 'USER_PREFERENCES_DISCONNECTED';
@@ -25,13 +30,31 @@ export const WEB_UI_SESSION_SCOPES = ['read', 'write', 'follow'];
 // comparison cannot treat "09" as greater than "9". "0" stays "0".
 const DECIMAL_REVISION = /^(0|[1-9][0-9]*)$/;
 
-const quiet = action => Object.assign({ skipLoading: true, skipAlert: true }, action);
+export type PreferenceError =
+  | { kind: 'invalid_document' | 'network'; status: number | null }
+  | { kind: 'authorization'; status: 401 | 403 | null };
 
-export const isCanonicalDecimalRevision = value => (
+export type PreferenceAction =
+  | { type: typeof USER_PREFERENCES_CONNECTED }
+  | { type: typeof USER_PREFERENCES_DISCONNECTED }
+  | { type: typeof USER_PREFERENCES_UNSUBSCRIBED }
+  | { type: typeof USER_PREFERENCES_REFETCH_NEEDED }
+  | { type: typeof USER_PREFERENCES_EVENT; revision: string }
+  | { type: typeof USER_PREFERENCES_FETCH_REQUEST; serial: number }
+  | { type: typeof USER_PREFERENCES_FETCH_SUCCESS; serial: number; document: PreferenceDocument }
+  | { type: typeof USER_PREFERENCES_DOCUMENT_ACCEPTED; serial: number; document: PreferenceDocument }
+  | { type: typeof USER_PREFERENCES_FETCH_FAIL; serial: number; error: PreferenceError }
+  | { type: typeof USER_PREFERENCES_AUTHORIZATION_BLOCKED; status: 401 | 403 | null };
+
+type PreferenceThunk<Result> = ThunkAction<Result, PreferenceRootState, undefined, PreferenceAction>;
+
+const quiet = (action: PreferenceAction) => Object.assign({ skipLoading: true, skipAlert: true }, action);
+
+export const isCanonicalDecimalRevision = (value: unknown): value is string => (
   typeof value === 'string' && DECIMAL_REVISION.test(value)
 );
 
-export const preferencesReadScopeGranted = (scopes) => {
+export const preferencesReadScopeGranted = (scopes: unknown) => {
   if (!Array.isArray(scopes)) {
     return false;
   }
@@ -42,21 +65,20 @@ export const preferencesReadScopeGranted = (scopes) => {
 // SSE and WebSocket both hand the payload through as a JSON string. A numeric
 // revision has already lost integer precision inside JSON.parse, so only a
 // decimal string is accepted and it is never passed through Number.
-export const parsePreferencesChangedPayload = (payload) => {
+export const parsePreferencesChangedPayload = (payload: unknown) => {
   if (typeof payload !== 'string') {
     return null;
   }
 
-  let parsed;
+  let parsed: unknown;
 
   try {
     parsed = JSON.parse(payload);
-  } catch (error) {
-    void error;
+  } catch {
     return null;
   }
 
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  if (!isPreferenceObject(parsed)) {
     return null;
   }
 
@@ -75,35 +97,20 @@ export const parsePreferencesChangedPayload = (payload) => {
   return { revision: parsed.revision };
 };
 
-const preferenceDocument = (data) => {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+const httpStatus = (error: unknown) => {
+  if (typeof error !== 'object' || error === null || !('response' in error)) {
     return null;
   }
 
-  if (!Object.prototype.hasOwnProperty.call(data, 'version') || !Object.prototype.hasOwnProperty.call(data, 'preferences')) {
-    return null;
-  }
-
-  const preferences = data.preferences;
-
-  if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) {
-    return null;
-  }
-
-  return {
-    version: data.version,
-    preferences,
-  };
+  const { response } = error;
+  const status = typeof response === 'object' && response !== null && 'status' in response ? response.status : null;
+  return typeof status === 'number' && Number.isInteger(status) ? status : null;
 };
-
-const httpStatus = (error) => (
-  error && error.response && Number.isInteger(error.response.status) ? error.response.status : null
-);
 
 // Other slices must not handle FETCH_SUCCESS themselves. The user_preferences
 // reducer accepts or rejects that action first. This publishes the same
 // document only when that reducer kept it for this serial.
-export function publishAcceptedPreferenceDocument(requestSerial, document) {
+export function publishAcceptedPreferenceDocument(requestSerial: number, document: PreferenceDocument): PreferenceThunk<boolean> {
   return (dispatch, getState) => {
     const prefs = getState().get('user_preferences');
 
@@ -130,7 +137,7 @@ export function publishAcceptedPreferenceDocument(requestSerial, document) {
 // follow-up. Request serials come from the store's issuedSerial, which
 // survives unmount, so a remounted subscription cannot reuse a serial still
 // belonging to a previous in-flight response.
-export function connectUserPreferences(scopes = WEB_UI_SESSION_SCOPES) {
+export function connectUserPreferences(scopes: readonly string[] = WEB_UI_SESSION_SCOPES): PreferenceThunk<() => void> {
   return (dispatch, getState) => {
     if (getState().getIn(['user_preferences', 'authorizationBlocked'])) {
       return () => {};
@@ -152,7 +159,7 @@ export function connectUserPreferences(scopes = WEB_UI_SESSION_SCOPES) {
     let inFlight = false;
     let followUp = false;
 
-    const fail = (requestSerial, error) => {
+    const fail = (requestSerial: number, error: PreferenceError) => {
       dispatch(quiet({
         type: USER_PREFERENCES_FETCH_FAIL,
         serial: requestSerial,
@@ -160,7 +167,7 @@ export function connectUserPreferences(scopes = WEB_UI_SESSION_SCOPES) {
       }));
     };
 
-    const currentRequest = (requestSerial) => (
+    const currentRequest = (requestSerial: number) => (
       !disposed && getState().getIn(['user_preferences', 'issuedSerial']) === requestSerial
     );
 
@@ -189,7 +196,7 @@ export function connectUserPreferences(scopes = WEB_UI_SESSION_SCOPES) {
         serial: requestSerial,
       }));
 
-      return api(getState).get(PREFERENCES_PATH).then((response) => {
+      return api(getState).get<unknown>(PREFERENCES_PATH).then((response) => {
         inFlight = false;
 
         if (!currentRequest(requestSerial)) {
@@ -217,7 +224,7 @@ export function connectUserPreferences(scopes = WEB_UI_SESSION_SCOPES) {
         }
 
         return null;
-      }).catch((error) => {
+      }).catch((error: unknown) => {
         inFlight = false;
 
         if (!currentRequest(requestSerial)) {
