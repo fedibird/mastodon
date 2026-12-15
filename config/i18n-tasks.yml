@@ -19,6 +19,7 @@ search:
   paths:
    - app/
    - config/navigation.rb
+   - config/initializers/simple_form.rb
 
   relative_roots:
     - app/controllers

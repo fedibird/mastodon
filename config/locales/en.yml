@@ -56,7 +56,6 @@ en:
     user_count_before: Home to
     what_is_mastodon: What is Mastodon?
   account_subscribes:
-    add_new: Add
     edit:
       title: Edit
     hint_html: "<strong>What are account subscription?</strong> Insert public posts from the specified account into the home or list timeline. Posts received by the server (federated timeline) are targets."
@@ -90,10 +89,8 @@ en:
     posts_tab_heading: Posts
     posts_with_replies: Posts and replies
     roles:
-      admin: Admin
       bot: Bot
       group: Group
-      moderator: Mod
     secret: Secret
     self_follow_error: Following your own account is not allowed
     unavailable: Profile unavailable
@@ -272,7 +269,6 @@ en:
         all: All
         hard_silenced: Hard limited
         pending: Pending
-        silenced: Limited
         suspended: Suspended
         title: Moderation
       moderation_notes: Moderation notes
@@ -1365,7 +1361,6 @@ en:
       edit: Edit '%{name}' role
       everyone: Default permissions
       everyone_full_description_html: This is the <strong>base role</strong> affecting <strong>all users</strong>, even those without an assigned role. All other roles inherit permissions from it.
-      managed_by_server_settings: This value is currently managed in server settings.
       permissions_count:
         one: "%{count} permission"
         other: "%{count} permissions"
@@ -1481,9 +1476,6 @@ en:
         deletion:
           desc_html: Allow anyone to delete their account
           title: Open account deletion
-        min_invite_role:
-          disabled: No one
-          title: Allow invitations by
         require_invite_text:
           desc_html: When registrations require manual approval, make the “Why do you want to join?” text input mandatory rather than optional
           title: Require new users to enter a reason to join
@@ -1593,7 +1585,6 @@ en:
     title: Administration
     trends:
       allow: Allow
-      approved: Approved
       disallow: Disallow
       links:
         allow: Allow link
@@ -1610,19 +1601,13 @@ en:
         title: Trending links
         usage_comparison: Shared %{today} times today, compared to %{yesterday} yesterday
       listed_only: Listed only
-      not_allowed_to_trend: Not allowed to trend
-      only_allowed: Only allowed
-      pending_review: Pending review
       preview_card_providers:
-        allowed: Links from this publisher can trend
         description_html: These are domains from which links are often shared on your server. Links will not trend publicly unless the domain of the link is approved. Your approval (or rejection) extends to subdomains.
-        rejected: Links from this publisher won't trend
         title: Publishers
         trend_candidates:
           one: 1 current trend candidate
           other: "%{count} current trend candidates"
       publication: Current listing
-      rejected: Rejected
       review:
         all: All
         approved: Approved
@@ -1662,13 +1647,11 @@ en:
         no_tag_selected: No tags were changed as none were selected
         peaked_on_and_decaying: Peaked on %{date}, now decaying
         title: Trending hashtags
-        trending_rank: 'Trending #%{rank}'
         usage_comparison: Used %{today} times today, compared to %{yesterday} yesterday
         used_by_over_week:
           one: Used by one person over the last week
           other: Used by %{count} people over the last week
       title: Trends
-      trending: Trending
     warning_presets:
       add_new: Add new
       delete: Delete
@@ -1694,7 +1677,6 @@ en:
       secret: Signing secret
       status: Status
       title: Webhooks
-      webhook: Webhook
   admin_mailer:
     new_pending_account:
       body: The details of the new account are below. You can approve or reject this application.
@@ -1728,7 +1710,6 @@ en:
     card_display: Cards
     confirmation_dialogs: Confirmation dialogs
     discovery: Discovery
-    emoji_size: Emoji size
     font_size: Font size
     joke: Joke features
     localization:
@@ -1740,7 +1721,6 @@ en:
     sensitive_content: Sensitive content
     standard_status_display: Standard posts
     themes: Themes
-    toot_layout: Post layout
     translation: Translation
   application_mailer:
     notification_preferences: Change e-mail preferences
@@ -1885,30 +1865,10 @@ en:
     directory: Profile directory
     explanation: Discover users based on their interests
     explore_mastodon: Explore %{title}
-  domain_blocks:
-    blocked_domains: List of limited and blocked domains
-    description: This is the list of servers that %{instance} limits or reject federation with.
-    domain: Domain
-    media_block: Media block
-    no_domain_blocks: "(No domain blocks)"
-    severity: Severity
-    severity_legend:
-      media_block: Media files coming from the server are neither fetched, stored, or displayed to the user.
-      silence: Accounts from silenced servers can be found, followed and interacted with, but their posts will not appear in the public timelines, and notifications from them will not reach local users who are not following them.
-      suspension: No content from suspended servers is stored or displayed, nor is any content sent to them. Interactions from suspended servers are ignored.
-      suspension_disclaimer: Suspended servers may occasionally retrieve public content from this server.
-      title: Severities
-    show_rationale: Show rationale
-    silence: Silence
-    suspension: Suspension
-    title: "%{instance} List of blocked instances"
   domain_subscribes:
-    add_new: Add
     edit:
       title: Edit
-    exclude_reblog: Exclude
     hint_html: "<strong>What are domain subscription?</strong> Insert public posts from the specified domain into the home or list timeline. Posts received by the server (federated timeline) are targets."
-    include_reblog: Include
     new:
       title: Add new domain subscription
   domain_validator:
@@ -2173,9 +2133,7 @@ en:
     appearance_link_html: Your personal DeepL API key can be set in <a href="%{path}">External services</a>.
     billing: DeepL charges and usage limits follow your own DeepL plan.
     cannot_reveal: A saved API key cannot be shown again. To replace it, enter a new API key.
-    configured: Configured
     created_at: 'Created:'
-    deepl_title: DeepL
     delete: Delete
     delete_fallback: Deleting your personal API key returns translation to the server's translation service when one is available.
     deleted: DeepL API key deleted.
@@ -2187,7 +2145,6 @@ en:
     no_connection_test: Saving does not contact DeepL to verify the key.
     not_e2ee: The server decrypts the API key when it performs a translation. This is not end-to-end encryption.
     operator_decrypt: A server administrator who can read both the database and the vault encryption keys can decrypt this API key.
-    personal_key: Your personal DeepL API key
     precedence: Your personal DeepL API key is used ahead of this server's translation service. If personal DeepL fails, translation does not silently switch to the server's translation service.
     replace: Replace API key
     revoked: Revoked
@@ -2195,7 +2152,6 @@ en:
     save_failed: The API key could not be saved. Enter it again.
     saved: DeepL API key saved.
     storage_unavailable: Credential storage is not available on this server.
-    title: External services
     updated_at: 'Updated:'
     visibility: Personal DeepL currently translates public and unlisted posts, and your own personal-only posts.
   external_services:
@@ -2301,7 +2257,6 @@ en:
       delete: Delete
       empty: You have no filters.
       expired_at: Expired %{date}
-      expires_in: Expires in %{distance}
       expires_in_at: Expires in %{distance} (%{date})
       expires_on: Expires on %{date}
       hashtags:
@@ -2337,7 +2292,6 @@ en:
     reset_web_settings: Reset web settings to default
     title: First Aid
   follow_tags:
-    add_new: Add
     edit:
       title: Edit
     hint_html: "<strong>What are follow hashtags?</strong> They are a collection of hashtags you follow. From the posts with hashtags received by the server, the one with the hashtag specified here is inserted into the home or list timeline."
@@ -2572,7 +2526,6 @@ en:
   keyword_subscribe:
     home: Home
   keyword_subscribes:
-    add_new: Add
     disabled: Disabled
     edit:
       title: Edit
@@ -2582,7 +2535,6 @@ en:
       limit: You have reached the maximum number of "Keyword subscribes" that can be registered
       regexp: 'Regular expression error: %{message}'
     hint_html: "<strong>What is a keyword subscribes?</strong> Inserts a public post that matches one of the specified words or a regular expression into the home or list timeline. Posts received by the server (federated timeline) are targets."
-    ignore_block: Ignore
     ignorecase:
       disabled: Sensitive
       enabled: Ignore
@@ -2875,7 +2827,6 @@ en:
     unlink_for: Remove the link with %{acct}
     unlinked: The link was removed.
   preferences:
-    beta_features: Beta features
     disable_actions: Disable actions
     disable_actions_hint: This setting is used to prevent accidents due to mishandling or to disable certain actions in accounts with limited use. It also applies to client applications.
     emoji_reaction_fallback_policies:
@@ -3070,7 +3021,6 @@ en:
         other: "%{count} videos"
     boosted_from_html: Boosted from %{acct_link}
     content_warning: 'Content warning: %{warning}'
-    custom_references: Custom
     disallowed_hashtags:
       one: 'contained a disallowed hashtag: %{tags}'
       other: 'contained the disallowed hashtags: %{tags}'
@@ -3388,7 +3338,6 @@ en:
       subject: Welcome to Mastodon
       tip_federated_timeline: The federated timeline is a firehose view of the Mastodon network. But it only includes people your neighbors are subscribed to or posts sent via relay, so it's not complete.
       tip_following: 'Initially, the administrator of the server is following the specified account. To find more interesting people, check the #fedibird tag and federated timelines.'
-      tip_local_timeline: The local timeline is a firehose view of people on %{instance}. These are your immediate neighbours!
       tip_mobile_webapp: If your mobile browser offers you to add Mastodon to your homescreen, you can receive push notifications. It acts like a native app in many ways!
       tips: Tips
       title: Welcome aboard, %{name}!
@@ -3444,7 +3393,6 @@ en:
       explicit: Set in this posting style
       inherit: Use the usual setting
     conflict_item: "%{field} is outside the destination conditions (%{value}). Options: %{options}."
-    conflicts_empty: No unresolved conflicts.
     copy_suffix: " (copy)"
     delete: Delete %{name}
     delete_confirm: Delete the posting style "%{name}"? This cannot be undone.
@@ -3567,11 +3515,6 @@ en:
     spoiler_hint: Turning the warning off is different from leaving this on the usual setting.
     spoiler_off: Content warning off
     spoiler_on: Content warning on
-    summary:
-      hashtags: 'Tags: %{value}'
-      language: 'Language: %{value}'
-      sensitive: 'Sensitive media: %{value}'
-      visibility: 'Visibility: %{value}'
     target_group: Group
     target_group_hint: Choose a group this server already knows. Preview does not fetch a new account.
     target_group_prompt: Select a group
