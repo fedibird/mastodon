@@ -31,7 +31,7 @@
         %td= evidence['followers_count_at_request']
       %tr
         %th= t('admin.action_reviews.account_migration.target_local')
-        %td= t(evidence['target_account_local'] ? 'admin.action_reviews.account_migration.yes' : 'admin.action_reviews.account_migration.no')
+        %td= evidence['target_account_local'] ? t('admin.action_reviews.account_migration.yes') : t('admin.action_reviews.account_migration.no')
       %tr
         %th= t('admin.action_reviews.account_migration.source_moved')
         %td

@@ -122,6 +122,9 @@
 
           %tr
             %th= t('admin.accounts.type')
+            -# i18n-tasks-use t('admin.accounts.types.group')
+            -# i18n-tasks-use t('admin.accounts.types.person')
+            -# i18n-tasks-use t('admin.accounts.types.service')
             %td= t("admin.accounts.types.#{@account.actor_type&.downcase || 'person'}")
             %td
               = table_link_to 'user', t('admin.accounts.change_types.person'), person_admin_account_type_path(@account.id), method: :post, data: { confirm: t('admin.accounts.are_you_sure') } if can?(:change_person_type, @account)
