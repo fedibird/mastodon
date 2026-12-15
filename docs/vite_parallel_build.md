@@ -142,6 +142,39 @@ global current pointer and no automatic deletion. Monitor disk usage.
 A deletion policy must account for old tabs, offline clients, cached
 HTML and the rollback window before removing any files.
 
+## Checking Nginx delivery
+
+`dist/nginx-vite.conf` is an optional include for the HTTPS server in
+`dist/nginx.conf`. The default configuration does not enable it. Set the
+include's `root` to the shared store's **public** subdirectory. Keep
+`mime.types` loaded in the HTTP context. Give the Nginx worker directory
+traversal and read access to the public assets only. A private rehearsal
+directory made by `mktemp -d` is not accessible to other users by default.
+
+Reserve `/vite/` for these files. Nginx serves flat, hashed asset names
+with one year of immutable caching and anonymous cross-origin access.
+Keep the store trusted and put no other files there. Naming checks are
+not a manifest allowlist. Missing or disallowed paths return a non-cacheable
+404 without consulting Rails. Leave `/packs/` and `/sw.js` on their existing
+routes. If the CDN URL includes a path prefix, strip that prefix before
+forwarding the request to this origin. Preserve the cache and CORS headers.
+
+After the production Vite build, run this as a regular user with Node 24,
+Chrome, an Nginx binary supporting `-e stderr` and its MIME table:
+
+```sh
+NGINX_BIN=/usr/sbin/nginx NGINX_MIME_TYPES=/etc/nginx/mime.types \
+  CHROME_BIN="$(command -v google-chrome)" node script/check_vite_delivery.mjs
+```
+
+This stages a fresh copy and runs Nginx on loopback with temporary files.
+The symlink rejection test can produce an expected `openat()` error in
+the Nginx log. The script checks every manifest record over HTTP, then
+loads the Japanese locale, default theme and a lazy feature from a second
+origin in Chrome. Deliberately incorrect integrity values must fail even
+with HTTP 200. This does not cover TLS, real CDN behavior, cache lifetime
+or automatic deletion. Verify the deployed URLs before switching Rails.
+
 ## Pinning a Rails process to a release
 
 The production-only `FEDIBIRD_VITE_MANIFEST` setting selects the absolute

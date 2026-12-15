@@ -152,6 +152,19 @@ jobs:
         run: |
           CHROME_BIN=$(command -v google-chrome)
           CHROME_BIN="$CHROME_BIN" node script/check_vite_releases.mjs
+      - name: Check staged Vite delivery through isolated Nginx
+        if: matrix.rails == 'production' && !matrix.ruby
+        run: |
+          # Extract the runner distribution's packages without starting a system service.
+          prefix=$(mktemp -d "$RUNNER_TEMP/nginx.XXXXXXXX")
+          (
+            cd "$prefix"
+            apt-get download nginx nginx-common
+            for package in ./*.deb; do dpkg-deb -x "$package" .; done
+          )
+          export NGINX_BIN="$prefix/usr/sbin/nginx" NGINX_MIME_TYPES="$prefix/etc/nginx/mime.types"
+          CHROME_BIN=$(command -v google-chrome)
+          CHROME_BIN="$CHROME_BIN" node script/check_vite_delivery.mjs
       - name: Run Rails regressions against the test assets
         if: matrix.rails == 'test'
         env:
