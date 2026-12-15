@@ -94,6 +94,21 @@ class Settings::ManagedGroupsController < Settings::BaseController
   def finish(status, path)
     return forbidden if status == :not_authorized
 
+    # i18n-tasks-use t('group_role_management.results.accepted')
+    # i18n-tasks-use t('group_role_management.results.already_assigned')
+    # i18n-tasks-use t('group_role_management.results.already_pending')
+    # i18n-tasks-use t('group_role_management.results.appointed')
+    # i18n-tasks-use t('group_role_management.results.audit_failed')
+    # i18n-tasks-use t('group_role_management.results.cancelled')
+    # i18n-tasks-use t('group_role_management.results.expired')
+    # i18n-tasks-use t('group_role_management.results.invalid_target')
+    # i18n-tasks-use t('group_role_management.results.not_found')
+    # i18n-tasks-use t('group_role_management.results.not_pending')
+    # i18n-tasks-use t('group_role_management.results.offered')
+    # i18n-tasks-use t('group_role_management.results.resigned')
+    # i18n-tasks-use t('group_role_management.results.revoked')
+    # i18n-tasks-use t('group_role_management.results.stale_owner')
+    # i18n-tasks-use t('group_role_management.results.unmanaged')
     key = "group_role_management.results.#{status}"
     if %i(appointed revoked resigned offered cancelled accepted).include?(status)
       redirect_to path, notice: t(key)
