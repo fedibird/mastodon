@@ -34,6 +34,7 @@ const reducer = (state, action) => {
         rules: [],
         availability: 'enabled',
         display: 'apply',
+        established: false,
       },
       title: `Hi ${OK}`,
     });
@@ -41,6 +42,16 @@ const reducer = (state, action) => {
 
   if (action.type === 'SET_TITLE') {
     return state.set('title', action.title);
+  }
+
+  if (action.type === 'TEST_SUPPRESS') {
+    const current = state.get('emojiMutes');
+
+    return state.set('emojiMutes', current
+      .set('display', 'suppress')
+      .set('phase', 'stale')
+      .set('established', false)
+      .set('revision', String(action.revision || current.get('revision'))));
   }
 
   return state.set('emojiMutes', emojiMutes(state.get('emojiMutes'), action));
@@ -137,7 +148,7 @@ describe('emoji mute source restore', () => {
     expect(view.container.textContent).not.toContain('[sparkles]');
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '3' });
+      store.dispatch({ type: 'TEST_SUPPRESS', revision: '3' });
       store.dispatch({
         type: EMOJI_MUTES_APPLY,
         revision: '4',
@@ -214,7 +225,7 @@ describe('emoji mute source restore', () => {
     expect(shown.querySelector('img')).toBeNull();
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '3' });
+      store.dispatch({ type: 'TEST_SUPPRESS', revision: '3' });
       store.dispatch({
         type: EMOJI_MUTES_APPLY,
         revision: '4',
@@ -365,7 +376,7 @@ describe('emoji mute source restore', () => {
     expect(shown.querySelectorAll('img')).toHaveLength(1);
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '3' });
+      store.dispatch({ type: 'TEST_SUPPRESS', revision: '3' });
       store.dispatch({
         type: EMOJI_MUTES_APPLY,
         revision: '4',
@@ -727,6 +738,7 @@ describe('emoji mute source restore', () => {
         rules,
         availability: 'enabled',
         display: 'apply',
+        established: false,
       },
       title: '',
     }));
@@ -836,6 +848,7 @@ describe('emoji mute source restore', () => {
         rules,
         availability: 'enabled',
         display: 'apply',
+        established: false,
       },
       title: '',
     }));
@@ -915,6 +928,7 @@ describe('emoji mute source restore', () => {
         rules,
         availability: 'enabled',
         display: 'apply',
+        established: false,
       },
       title: '',
     }));
@@ -1001,6 +1015,7 @@ describe('emoji mute source restore', () => {
         rules,
         availability: 'enabled',
         display: 'apply',
+        established: false,
       },
       title: `Hi ${OK}`,
     }));
@@ -1070,6 +1085,7 @@ describe('emoji mute source restore', () => {
     const store = createStore(reducer, fromJS({
       emojiMutes: {
         revision: '1', appliedRevision: '1', phase: 'ready', failure: null, rules, availability: 'enabled', display: 'apply',
+        established: false,
       },
       title: '',
     }));
@@ -1117,6 +1133,7 @@ describe('emoji mute source restore', () => {
     const store = createStore(reducer, fromJS({
       emojiMutes: {
         revision: '1', appliedRevision: '1', phase: 'ready', failure: null, rules: [], availability: 'enabled', display: 'apply',
+        established: false,
       },
       title: '',
     }));

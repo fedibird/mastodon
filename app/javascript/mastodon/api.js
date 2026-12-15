@@ -1,6 +1,7 @@
 import axios from 'axios';
 import LinkHeader from 'http-link-header';
 import ready from './ready';
+import { currentEmojiMuteFetchGeneration, stampEmojiMuteFetchPayload } from './features/emoji/emoji_mute_fetch_stamp';
 
 export const getLinks = response => {
   const value = response.headers.link;
@@ -23,16 +24,36 @@ function setCSRFHeader() {
 
 ready(setCSRFHeader);
 
-export default getState => axios.create({
-  headers: Object.assign(csrfHeader, getState ? {
-    'Authorization': `Bearer ${getState().getIn(['meta', 'access_token'], '')}`,
-  } : {}),
+export default getState => {
+  const client = axios.create({
+    headers: Object.assign(csrfHeader, getState ? {
+      'Authorization': `Bearer ${getState().getIn(['meta', 'access_token'], '')}`,
+    } : {}),
 
-  transformResponse: [function (data) {
-    try {
-      return JSON.parse(data);
-    } catch(Exception) {
-      return data;
+    transformResponse: [function (data) {
+      try {
+        return JSON.parse(data);
+      } catch(Exception) {
+        return data;
+      }
+    }],
+  });
+
+  // Status bodies are projected with the effect mode that was current when
+  // the request started, including timeline and context reads.
+  client.interceptors.request.use(config => {
+    config.emojiMuteFetchGeneration = currentEmojiMuteFetchGeneration();
+    return config;
+  });
+  client.interceptors.response.use(response => {
+    const generation = response && response.config && response.config.emojiMuteFetchGeneration;
+
+    if (generation !== undefined && response.data) {
+      stampEmojiMuteFetchPayload(response.data, generation);
     }
-  }],
-});
+
+    return response;
+  });
+
+  return client;
+};

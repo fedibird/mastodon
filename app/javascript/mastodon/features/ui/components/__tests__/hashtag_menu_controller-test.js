@@ -113,6 +113,16 @@ const translation = {
 };
 
 function reducer(state, action) {
+  if (action.type === 'TEST_SUPPRESS' && state && state.get && state.get('emojiMutes')) {
+    const current = state.get('emojiMutes');
+
+    return state.set('emojiMutes', current
+      .set('display', 'suppress')
+      .set('phase', 'stale')
+      .set('established', false)
+      .set('revision', String(action.revision || current.get('revision'))));
+  }
+
   const emojiType = action && typeof action.type === 'string' && action.type.indexOf('EMOJI_MUTES_') === 0;
   let next = state;
 
@@ -1159,7 +1169,7 @@ describe('HashtagMenuController', () => {
     });
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '3' });
+      store.dispatch({ type: 'TEST_SUPPRESS', revision: '3' });
     });
     stopGuard();
     stopWatch();
@@ -1198,7 +1208,7 @@ describe('HashtagMenuController', () => {
     expect(store.getState().getIn(['modal', 'hashtag'])).toBe(tag);
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_FAIL, failure: 'unavailable' });
+      store.dispatch({ type: 'TEST_SUPPRESS', revision: '3' });
     });
 
     const failed = container.querySelector(`.status-translation-pair__source a[href="${inlineHref}"]`);
@@ -1219,7 +1229,7 @@ describe('HashtagMenuController', () => {
     expect(ignored.textContent).toContain(native);
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_ENABLE });
+      store.dispatch({ type: 'TEST_SUPPRESS', revision: '3' });
     });
 
     expectConcealed(container.querySelector(`.status-translation-pair__source a[href="${inlineHref}"]`));
@@ -1415,6 +1425,7 @@ describe('HashtagMenuController', () => {
         rules: [],
         availability: 'enabled',
         display: 'apply',
+        established: false,
       },
       status: buildStatus({
         contentHtml: sourceHtml,
@@ -1493,7 +1504,7 @@ describe('HashtagMenuController', () => {
     });
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '2' });
+      store.dispatch({ type: 'TEST_SUPPRESS', revision: '2' });
     });
     stopGuard();
     stopWatch();
@@ -1547,7 +1558,7 @@ describe('HashtagMenuController', () => {
 
     const concealAgain = () => {
       act(() => {
-        store.dispatch({ type: EMOJI_MUTES_ENABLE });
+        store.dispatch({ type: 'TEST_SUPPRESS' });
       });
       expect(badge.hasAttribute('data-menu-hashtag-token')).toBe(true);
       expect(badge.outerHTML).not.toContain(native);
@@ -1567,8 +1578,7 @@ describe('HashtagMenuController', () => {
     restored();
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_ENABLE });
-      store.dispatch({ type: EMOJI_MUTES_FAIL, failure: 'unavailable' });
+      store.dispatch({ type: 'TEST_SUPPRESS' });
     });
 
     expect(badge.hasAttribute('data-menu-hashtag-token')).toBe(true);
@@ -1798,6 +1808,7 @@ describe('HashtagMenuController', () => {
       rules: [],
       availability: 'enabled',
       display: 'apply',
+        established: false,
     };
     const { container, store } = renderMenu({
       signedIn: true,
@@ -1858,6 +1869,7 @@ describe('HashtagMenuController', () => {
         }],
         availability: 'enabled',
         display: 'apply',
+        established: false,
       },
     });
     const link = container.querySelector(`a[href="${href}"]`);
@@ -1895,6 +1907,7 @@ describe('HashtagMenuController', () => {
       rules: [],
       availability: 'enabled',
       display: 'apply',
+        established: false,
     };
     const { container, store } = renderMenu({
       signedIn: true,
@@ -2011,7 +2024,7 @@ describe('HashtagMenuController', () => {
     restored();
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '3' });
+      store.dispatch({ type: 'TEST_SUPPRESS', revision: '3' });
     });
     concealed();
 
@@ -2068,6 +2081,7 @@ describe('HashtagMenuController', () => {
       rules: [],
       availability: 'enabled',
       display: 'apply',
+        established: false,
     };
     const literalStatus = buildStatus({ contentHtml: literal, tags: [] });
     const imageStatus = buildStatus({ contentHtml: image, tags: [] });
@@ -2135,7 +2149,7 @@ describe('HashtagMenuController', () => {
     expect(hashtagMenuStoredIdentity(first).imageRanges).toEqual([]);
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '3' });
+      store.dispatch({ type: 'TEST_SUPPRESS', revision: '3' });
     });
     act(() => {
       store.dispatch({ type: EMOJI_MUTES_FAIL, failure: 'unavailable' });
@@ -2181,6 +2195,7 @@ describe('HashtagMenuController', () => {
         rules: [],
         availability: 'enabled',
         display: 'apply',
+        established: false,
       },
       status: buildStatus({
         contentHtml: sourceHtml,
@@ -2300,6 +2315,7 @@ describe('open hashtag menu beside another dropdown', () => {
     rules: [],
     availability: 'enabled',
     display: 'apply',
+        established: false,
   };
 
   const mountOpen = () => {
@@ -2465,6 +2481,7 @@ describe('open hashtag menu beside another dropdown', () => {
         rules: [{ id: 'up', revision: '1', emoji: { kind: 'unicode', native }, replacement: '[up]', effects }],
         availability: 'enabled',
         display: 'apply',
+        established: false,
       },
       status: buildStatus({ contentHtml: html, tags: [] }),
     });
@@ -2523,6 +2540,7 @@ describe('open hashtag menu beside another dropdown', () => {
         rules,
         availability: 'enabled',
         display: 'apply',
+        established: false,
       },
       status: buildStatus({ contentHtml: html, tags: [] }),
     });

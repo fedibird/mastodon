@@ -13,6 +13,8 @@ import { deleteFromTimelines, expireFromTimelines } from './timelines';
 import { fetchRelationshipsFromStatus, fetchRelationshipsFromStatuses } from './accounts';
 import { importFetchedStatus, importFetchedStatuses, importFetchedAccount } from './importer';
 import { noteStatusVisibility, restoreVisibleEmojiMuteStatus } from './emoji_mutes';
+import { stampEmojiMuteFetchPayload } from '../features/emoji/emoji_mute_fetch_stamp';
+import { emojiMuteProjectionGeneration } from '../features/emoji/emoji_mute_store';
 import { statusSourceSignature, translationSourceSignature } from './importer/normalizer';
 import { ensureComposeIsVisible, getContextReference, setComposeToStatus } from './compose';
 import { openModal } from './modal';
@@ -103,8 +105,10 @@ export function fetchStatus(id, force = false) {
 
     dispatch(fetchStatusRequest(id, skipLoading));
 
+    const fetchGeneration = emojiMuteProjectionGeneration();
+
     api(getState).get(`/api/v1/statuses/${id}`).then(response => {
-      const status = response.data;
+      const status = stampEmojiMuteFetchPayload(response.data, fetchGeneration);
       dispatch(importFetchedStatus(status));
       dispatch(fetchRelationshipsFromStatus(status));
       dispatch(fetchStatusSuccess(skipLoading));
@@ -149,8 +153,10 @@ export function fetchStatuses(ids) {
 
     dispatch(fetchStatusesRequest(newStatusIds));
 
+    const fetchGeneration = emojiMuteProjectionGeneration();
+
     api(getState).get(`/api/v1/statuses?${newStatusIds.map(id => `ids[]=${id}`).join('&')}`).then(response => {
-      const statuses = response.data;
+      const statuses = stampEmojiMuteFetchPayload(response.data, fetchGeneration);
       dispatch(importFetchedStatuses(statuses));
       dispatch(fetchRelationshipsFromStatuses(statuses));
       dispatch(fetchStatusesSuccess());
@@ -192,8 +198,10 @@ export function updateProcessingStatuses(processingStatuses) {
 
       dispatch(updateProcessingStatusesRequest());
 
+      const fetchGeneration = emojiMuteProjectionGeneration();
+
       api(getState).get(`/api/v1/statuses/updated?${params}`).then(response => {
-        const statuses = response.data;
+        const statuses = stampEmojiMuteFetchPayload(response.data, fetchGeneration);
         dispatch(importFetchedStatuses(statuses));
         dispatch(fetchRelationshipsFromStatuses(statuses));
         dispatch(updateProcessingStatusesSuccess());
@@ -563,7 +571,10 @@ export function fetchContext(id) {
   return (dispatch, getState) => {
     dispatch(fetchContextRequest(id));
 
+    const fetchGeneration = emojiMuteProjectionGeneration();
+
     api(getState).get(`/api/v1/statuses/${id}/context`, { params: { with_reference: true } }).then(response => {
+      stampEmojiMuteFetchPayload(response.data, fetchGeneration);
       const statuses = response.data.ancestors.concat(response.data.descendants).concat(response.data.references);
       dispatch(importFetchedStatuses(statuses));
       dispatch(fetchRelationshipsFromStatuses(statuses));

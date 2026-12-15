@@ -100,6 +100,7 @@ describe('open ALT popover while emoji mutes are unverified', () => {
           rules: [],
           availability: 'enabled',
           display: 'apply',
+        established: false,
         },
       });
     }

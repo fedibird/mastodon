@@ -35,6 +35,7 @@ const reducer = (state, action) => {
         rules: [],
         availability: 'enabled',
         display: 'apply',
+        established: false,
       },
     });
   }

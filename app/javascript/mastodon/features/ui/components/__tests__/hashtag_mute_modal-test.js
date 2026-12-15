@@ -49,6 +49,16 @@ import emojiMutesReducer from 'mastodon/reducers/emoji_mutes';
 import HashtagMuteModal from '../hashtag_mute_modal';
 
 function reducer(state = fromJS({ filters: {}, filterClock: 0 }), action) {
+  if (action.type === 'TEST_SUPPRESS' && state.get && state.get('emojiMutes')) {
+    const current = state.get('emojiMutes');
+
+    return state.set('emojiMutes', current
+      .set('display', 'suppress')
+      .set('phase', 'stale')
+      .set('established', false)
+      .set('revision', String(action.revision || current.get('revision'))));
+  }
+
   if (action.type === 'MODAL_CLOSE') {
     return state.set('closed', true);
   }
@@ -128,6 +138,7 @@ describe('HashtagMuteModal', () => {
       rules: [],
       availability: 'enabled',
       display: 'apply',
+        established: false,
     }, [[5, 11]]);
 
     const title = () => document.getElementById('hashtag-mute-title');
@@ -156,7 +167,7 @@ describe('HashtagMuteModal', () => {
     expect(title().textContent).toBe('Mute #party:blob:?');
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '3' });
+      store.dispatch({ type: 'TEST_SUPPRESS', revision: '3' });
     });
     expect(title().textContent).toBe(`Mute #party${'\u25FB'}?`);
 
@@ -190,6 +201,7 @@ describe('HashtagMuteModal', () => {
       rules: [],
       availability: 'enabled',
       display: 'apply',
+        established: false,
     };
     const store = renderModal('party:blob:', ready, [[5, 11]]);
     const guard = createUnverifiedEmojiGuard();
@@ -254,6 +266,7 @@ describe('HashtagMuteModal', () => {
       rules,
       availability: 'enabled',
       display: 'apply',
+        established: false,
     }, [[5, 11]]);
     const guard = createUnverifiedEmojiGuard();
     const stopGuard = store.subscribe(() => guard(store.getState()));
@@ -312,6 +325,7 @@ describe('HashtagMuteModal', () => {
       }],
       availability: 'enabled',
       display: 'apply',
+        established: false,
     });
     const dialog = await screen.findByRole('dialog', { name: `Mute #${'\u25FB'}?` });
 

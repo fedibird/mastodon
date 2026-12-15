@@ -194,8 +194,8 @@ describe('explore story emoji mute', () => {
 
     act(() => {
       store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '3' });
-      expect(during.title).toBe(`Launch ${PLACEHOLDER}`);
-      expect(during.alt).toBe(`Photo ${PLACEHOLDER}`);
+      expect(during.title).toBe('Launch 😺');
+      expect(during.alt).toBe('Photo 😺');
       expect(during.title).not.toContain(THUMB);
       store.dispatch({
         type: EMOJI_MUTES_APPLY,

@@ -210,17 +210,52 @@ P3-A (settings screen + shared actions menu) is documented in
 The signed-in WebUI loads `GET /api/v1/fedibird/emoji_mutes` when the user
 stream connects and keeps the document in memory. `observedRevision` is the
 newest `emoji_mutes_changed` value. `appliedRevision` is the document that
-was stored. Reaction events and anonymous `status.update` payloads wait
-until the applied revision has caught up with the observed one. A REST
-status whose `emoji_mutes_revision` is older than that applied revision is
-not shown as-is, even when the status was not cached yet. The same is true
-while `observedRevision` is ahead of `appliedRevision`: a payload stamped
-with the older applied revision is not shown until the new document
-arrives. Its text is imported. Its reactions are projected with the applied
-rules, or omitted when that is not possible, and the stored revision is
-not moved backwards. Applying an older mute document does not lower a
-status revision that is already newer.
-A failed or older mute fetch does not mark the document current. The event
+was stored. Before the first complete snapshot, and after a real account or
+credential change, reaction events and anonymous `status.update` payloads
+wait. A REST status is not shown with reactions until that snapshot exists.
+Its text is imported. Its reactions stay withheld.
+
+After the same viewer has an established snapshot — confirmed OFF, or ON
+with a complete document, including an empty confirmed list — a reconnect,
+a revision notice, or a failed refresh does not discard that snapshot.
+`syncPhase` and `syncFailure` record the attempt. Display, rules, and
+`appliedRevision` stay put until a complete document for this viewer is
+actually adopted. A newer observed revision is not itself applied. New
+statuses and notifications keep using the applied rules. A payload whose
+server revision is newer than the applied rules is projected with those
+rules and keeps that server revision. The client remembers the revision it
+still needs and refetches only after a document at that revision is
+adopted. It does not put the removed reactions back itself. Turning effects
+off does not advance the rule-collection revision. Statuses are stamped 0
+while effects are off, and that stamp is current for OFF. A later ON with
+the same collection revision still refreshes the visible reactions. A
+status fetched under an older effect mode does not replace reactions
+accepted under a later mode, including a normal status read that started
+before the mode changed. Timeline arrays, compact search, and conversation
+`last_status` values carry that same request generation. Nested boosts and
+quotes do too. Announcement HTML is left untouched. The text in that payload
+is still imported. Turning effects off does not forget a newer collection
+revision that has already been observed.
+Revision 0 is also a current empty rule list, so a same-mode update is kept.
+A rules list carries the same preference revision as the preference read.
+An older preference stamp does not change the snapshot. A list from before
+that field existed is still ordered by the collection revision.
+A restore reservation stays until a payload at that revision is accepted. A payload whose `emoji_mutes_revision` is older than the revision
+already stored is not allowed to rewind reactions. Reactions the server
+already removed are not invented. While the snapshot is behind an observed
+revision, a newly muted emoji can remain visible and a removed mute can
+remain hidden. That is the best-effort sync. It is not an authorization
+boundary.
+
+A known OFF reconnect reads the preference and does not request rules while
+the saved value is still OFF. Learning ON does not hide emoji until the
+rules document itself is adopted. A failed rules GET after that ON leaves
+the previous display in place. The boot-failure card (retry, ignore, turn
+off) is for the first unverified load, not for a later background failure.
+An API 401 or 403 on that background read is not a viewer change. Logout
+and a changed account still drop the previous snapshot.
+
+A failed or older mute fetch does not mark the newer revision applied. The event
 is registered for both WebSocket and EventSource (`KNOWN_EVENT_TYPES`).
 After a successful fetch the client does not request every loaded status.
 A document with no new hidden identity, including the first empty fetch and
@@ -238,9 +273,12 @@ into the loaded pages. A local custom reaction notification carries
 when the rule is removed. Clearing notifications, blocking an account or
 domain, deleting the status, or changing the notification filter also drops
 the withheld copy and ignores a notification refresh that was already in
-flight. A reaction notification that arrives while a newer mute document is
-still loading, or after the rule already hides it, is not shown, does not
-play a sound, and does not change the unread count or the read marker.
+flight. Before the first snapshot, a reaction notification that arrives
+while the document is still loading is not shown, does not play a sound,
+and does not change the unread count or the read marker. After a snapshot
+exists, the same notification is filtered with the applied rules instead of
+being dropped only because a newer revision was announced. A notification
+the applied rule already hides stays hidden.
 After the rule is removed, the unread count comes from the server. A status
 stays visible for restore while any column or media row still shows it.
 The media row keeps its own observer and the status id from the row, so
@@ -257,8 +295,9 @@ taken from the remaining parts. Do not use `localStorage`.
 A status payload whose `emoji_mutes_revision` is older than the copy already
 stored keeps that copy's reactions. The rest of the payload, including
 edited text, is imported. An anonymous payload has no revision: it is
-projected with the applied rules when those rules are current, and otherwise
-keeps the previous reactions. Optimistic Unicode and remote adds skip when
+projected with the applied rules once a snapshot exists, including while a
+newer revision is still being fetched. Before that snapshot it keeps the
+previous reactions. Optimistic Unicode and remote adds skip when
 those rules are loaded. A local custom optimistic add cannot be matched by
 shortcode, because the identity is the database id. The authenticated status
 response is authoritative.

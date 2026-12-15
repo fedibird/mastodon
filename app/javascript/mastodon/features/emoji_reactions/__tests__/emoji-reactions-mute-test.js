@@ -69,10 +69,21 @@ const initial = fromJS({
     rules: [],
     availability: 'enabled',
     display: 'apply',
+        established: false,
   },
 });
 
 const reducer = (state = initial, action) => {
+  if (action.type === 'TEST_SUPPRESS') {
+    const current = state.get('emojiMutes');
+
+    return state.set('emojiMutes', current
+      .set('display', 'suppress')
+      .set('phase', 'stale')
+      .set('established', false)
+      .set('revision', String(action.revision || current.get('revision'))));
+  }
+
   if (action.type === 'SHOW_KEEP_RULES') {
     return state
       .setIn(['emojiMutes', 'display'], 'show')
@@ -200,7 +211,7 @@ describe('emoji reaction overview mute state', () => {
     });
 
     act(() => {
-      store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '4' });
+      store.dispatch({ type: 'TEST_SUPPRESS', revision: '4' });
       store.dispatch({
         type: EMOJI_MUTES_APPLY,
         revision: '5',

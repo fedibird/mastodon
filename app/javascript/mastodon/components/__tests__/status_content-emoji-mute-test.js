@@ -675,7 +675,7 @@ describe('StatusContent unverified emoji suppression', () => {
     expect(container.innerHTML).toContain('👌');
   });
 
-  it('suppresses again when a stream revision is newer than the applied document', () => {
+  it('keeps the applied rules when a stream revision is newer than the document', () => {
     const { container, store } = renderMixed({
       revision: '3',
       appliedRevision: '3',
@@ -683,16 +683,24 @@ describe('StatusContent unverified emoji suppression', () => {
       failure: null,
       availability: 'enabled',
       display: 'apply',
+      established: true,
       rules: [muteRule()],
     });
 
     expect(container.innerHTML).not.toContain('cdn.example/blob');
+    expect(container.innerHTML).toContain('👌');
 
     act(() => {
       store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '9' });
     });
 
-    assertNoEmojiLeak(container);
+    expect(store.getState().getIn(['emojiMutes', 'display'])).toBe('apply');
+    expect(store.getState().getIn(['emojiMutes', 'phase'])).toBe('ready');
+    expect(store.getState().getIn(['emojiMutes', 'appliedRevision'])).toBe('3');
+    expect(store.getState().getIn(['emojiMutes', 'revision'])).toBe('9');
+    expect(container.innerHTML).not.toContain('cdn.example/blob');
+    expect(container.innerHTML).toContain('👌');
+    expect(container.querySelector('img.custom-emoji').getAttribute('src')).toContain('cdn.example/remote');
   });
 
   it('keeps image ranges when a tag route or status.tags supplies the same name', () => {
