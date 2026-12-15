@@ -111,6 +111,15 @@ jobs:
           if [[ "$RAILS_ENV" == production ]]; then
             node --check public/sw.js
           fi
+      - name: Compare the isolated Vite build with production packs
+        if: matrix.rails == 'production'
+        env:
+          NODE_OPTIONS: --max-old-space-size=4500
+        run: |
+          sha256sum public/packs/manifest.json public/sw.js public/500.html tmp/packs/locale_*.js > "$RUNNER_TEMP/webpack.sha256"
+          yarn build:vite
+          sha256sum --check --quiet "$RUNNER_TEMP/webpack.sha256"
+          bundle exec ruby script/check_vite_build.rb
       - name: Run Rails regressions against the test assets
         if: matrix.rails == 'test'
         env:
