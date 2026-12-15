@@ -32,7 +32,7 @@ import {
   STATUS_TRANSLATION_TARGET,
 } from '../actions/statuses';
 import { TIMELINE_DELETE } from '../actions/timelines';
-import { STATUS_IMPORT, STATUSES_IMPORT } from '../actions/importer';
+import { STATUS_IMPORT, STATUSES_IMPORT, STATUSES_ANNOTATE } from '../actions/importer';
 import { EXTERNAL_LINK_BOOST_CHANGED } from '../actions/external_boosts';
 import compareId from '../compare_id';
 import { protectBoostState, revisionOfImmutable } from '../external_boosts/revision';
@@ -61,6 +61,24 @@ const importStatus = (state, status) => {
 
 const importStatuses = (state, statuses) =>
   state.withMutations(mutable => statuses.forEach(status => importStatus(mutable, status)));
+
+const annotateStatuses = (state, updates) => state.withMutations(map => {
+  (updates || []).forEach(update => {
+    const id = update && update.id !== undefined && update.id !== null ? String(update.id) : null;
+
+    if (!id || !map.has(id)) {
+      return;
+    }
+
+    if (update.filtered !== undefined) {
+      map.setIn([id, 'filtered'], fromJS(update.filtered));
+    }
+
+    if (update.quote_muted !== undefined) {
+      map.setIn([id, 'quote_muted'], update.quote_muted);
+    }
+  });
+});
 
 // The share state of a projection (E4). `reblogged` of such a status is ordered
 // by a server revision, so the optimistic click and its rollback only act while
@@ -322,6 +340,8 @@ export default function statuses(state = initialState, action) {
     return importStatus(state, action.status);
   case STATUSES_IMPORT:
     return importStatuses(state, action.statuses);
+  case STATUSES_ANNOTATE:
+    return annotateStatuses(state, action.updates);
   case FAVOURITE_REQUEST:
     return state.setIn([action.status.get('id'), 'favourited'], true);
   case FAVOURITE_FAIL:
