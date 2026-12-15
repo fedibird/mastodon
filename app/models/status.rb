@@ -508,7 +508,7 @@ class Status < ApplicationRecord
   end
 
   def emojis_with_category
-    emojis.tap { |emojis| ActiveRecord::Associations::Preloader.new.preload(emojis, :category) }
+    emojis.tap { |emojis| ActiveRecord::Associations::Preloader.new(records: emojis, associations: :category).call }
   end
 
   def urls
@@ -630,7 +630,7 @@ class Status < ApplicationRecord
   # after its cache row disappears. The caller holds the status_stats lock.
   def generate_grouped_emoji_reactions(previous_cache: nil)
     records = emoji_reactions.group(:name).order(Arel.sql('MIN(created_at) ASC')).select('name, min(custom_emoji_id) as custom_emoji_id, count(*) as count, array_agg(account_id::text order by created_at) as account_ids').limit(EmojiReactionValidator::LIMIT)
-    ActiveRecord::Associations::Preloader.new.preload(records, :custom_emoji)
+    ActiveRecord::Associations::Preloader.new(records: records, associations: :custom_emoji).call
     rendered = Oj.dump(ActiveModelSerializers::SerializableResource.new(records, each_serializer: REST::GroupedEmojiReactionSerializer, scope: nil, scope_name: :current_user))
     groups = Oj.load(rendered, mode: :strict) || []
     EmojiMutes::CacheParts.attach!(self, groups, previous_cache: previous_cache || status_stat&.emoji_reactions_cache)
