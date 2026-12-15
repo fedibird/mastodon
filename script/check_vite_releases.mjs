@@ -16,6 +16,7 @@ import integrity from 'vite-plugin-manifest-sri';
 import { aliases } from '../config/vite/legacy.mjs';
 import { install } from '../config/vite/offline_runtime.mjs';
 import { buildViteWorker } from './build_vite_worker.mjs';
+import { checkWebUi, webUiApi, webUiRelease } from './fixtures/vite_release/webui.mjs';
 import { checkWorker, notificationApi, waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
 import { stageViteAssets } from './stage_vite_assets.mjs';
 
@@ -90,14 +91,14 @@ let updating = false;
 let disconnected = false;
 let immutable = false;
 
-// Serve just the generated packs and the two external worker assets.
+// Serve the generated packs, worker externals and WebUI notification sounds.
 for (const file of readdirSync('public/packs', { recursive: true, withFileTypes: true })) {
   if (!file.isFile()) continue;
   const path = `${file.parentPath}/${file.name}`;
   if (/\.(?:map|gz|html)$/.test(path)) continue;
   files.set(path.slice('public'.length), readFileSync(path));
 }
-for (const path of ['/emoji/1f602.svg', '/emoji/sheet_15.png']) {
+for (const path of ['/emoji/1f602.svg', '/emoji/sheet_15.png', '/sounds/boop.ogg', '/sounds/boop.mp3']) {
   files.set(path, readFileSync('public' + path));
 }
 
@@ -106,13 +107,14 @@ const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
   if (disconnected) return req.socket.destroy();
   requests.add(path);
+  if (current.webui && path.startsWith('/api/')) return webUiApi(req, res, path);
   if (path.startsWith('/api/v1/notifications/')) return notificationApi(req, res, path);
   if (path === '/auth/sign_out' && req.method === 'POST') return res.writeHead(204).end();
   // Force network reads during rollback checks. The offline phase switches
   // successful Vite responses to the Nginx cache policy.
   res.setHeader('Cache-Control', path.startsWith('/packs/') ? 'public, max-age=3600' : 'no-store');
   if (path === '/setup') return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html>');
-  if (path === '/') {
+  if (path === '/' || (current.webui && path.startsWith('/web/'))) {
     res.setHeader('Content-Type', 'text/html');
     return res.end(current.html);
   }
@@ -202,6 +204,11 @@ async function check(browser, origin) {
     disconnected = value;
   });
   assert(!requests.has('/unlisted-12345678.js'), 'Worker fetched an unlisted URL');
+
+  current = webUiRelease(manifest, origin);
+  await checkWebUi(browser, origin, value => {
+    disconnected = value;
+  });
 }
 
 let browser;

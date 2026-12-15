@@ -317,6 +317,29 @@ real accounts, tokens or push subscriptions. Subscription, encrypted
 delivery, OS display, notification clicks and real devices still require
 separate checks.
 
+## WebUI startup with a synthetic account
+
+A third, disposable context runs the production Vite application and
+Japanese locale with a synthetic signed-in viewer on a desktop, in the
+single-column layout. The check uses the application's own registration
+code. It verifies a successful request for the home timeline, the account
+name, Japanese home heading, composer, Font Awesome and navigation to
+keyboard shortcuts. After the observed scripts, styles and fonts are
+cached, it blocks the network, clears the HTTP cache and repeats the UI
+checks in a new tab. It uses the keyboard to activate the shortcut link
+offline because network errors can cover the footer with notifications.
+
+The Vite build drops the redundant version query from Font Awesome's
+WOFF2, WOFF and TTF references. Vite already includes the content hash in
+each filename. Other query strings still bypass the worker.
+
+Only synthetic data enters this context. The loopback server returns empty
+API results for the fixture token, and the test isolates WebSockets and
+disables Push subscriptions. The browser must keep API requests out of
+Cache Storage and remove the cached root document on fixture sign-out.
+Rails login, live streaming, timeline contents and sending posts require
+separate verification.
+
 ## Before switching
 
 Exercise real pages with and without a CDN, including the error page,
