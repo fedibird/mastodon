@@ -170,7 +170,7 @@ GEM
     brakeman (5.4.1)
     browser (6.2.0)
     builder (3.3.0)
-    bullet (6.1.5)
+    bullet (8.3.1)
       activesupport (>= 3.0.0)
       uniform_notifier (~> 1.11)
     bundler-audit (0.9.3)
@@ -866,7 +866,7 @@ DEPENDENCIES
   bootsnap (~> 1.27.0)
   brakeman (~> 5.1)
   browser
-  bullet (~> 6.1)
+  bullet (~> 8.3)
   bundler-audit (~> 0.8)
   capistrano (~> 3.16)
   capistrano-rails (~> 1.6)
