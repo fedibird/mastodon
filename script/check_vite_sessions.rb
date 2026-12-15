@@ -1,0 +1,47 @@
+# frozen_string_literal: true
+
+# Run only against the disposable database and Redis service in the asset job.
+abort 'Expected isolated Rails test database' unless Rails.env.test? && ActiveRecord::Base.connection_db_config.database == 'fedibird_ci_test' && ENV['DB_HOST'] == '127.0.0.1'
+abort 'Expected isolated Redis' unless URI(ENV.fetch('REDIS_URL')).host == '127.0.0.1'
+
+require 'capybara'
+require 'English'
+require_relative '../lib/vite/release'
+
+manifest = Pathname.new(ENV.fetch('FEDIBIRD_VITE_MANIFEST'))
+Rails.configuration.x.vite_build = Vite::Release.new(
+  manifest.to_s,
+  asset_host: 'http://127.0.0.1',
+  locales: I18n.available_locales,
+  themes: YAML.safe_load_file(Rails.root.join('config', 'themes.yml')).keys
+)
+Webpacker::Helper.prepend(Vite::PackHelper)
+# Exercise the form tokens even though Rails normally disables CSRF in tests.
+ActionController::Base.allow_forgery_protection = true
+
+viewers = %w(alpha beta).map do |name|
+  username = "vite_#{name}_#{SecureRandom.hex(4)}"
+  password = SecureRandom.hex(24)
+  user = User.create!(account: Account.new(username: username), email: "#{username}@example.org",
+                      password: password, agreement: true, approved: true, confirmed_at: Time.current, locale: 'ja')
+  Web::Setting.find_or_initialize_by(user: user).update!(data: { 'introductionVersion' => 20_181_216_044_202 })
+  { username: username, id: user.account_id.to_s, email: user.email, password: password }
+end
+
+# Serve the staged assets and optional worker on the same loopback origin.
+# Rails serves the real sign-in form, home, API and sign-out endpoints.
+app = Rack::Static.new(
+  Rails.application,
+  root: manifest.dirname.parent.join('public').to_s,
+  urls: ['/vite/assets/', '/sw.js'],
+  header_rules: [[%r{^/vite/assets/}, { 'Cache-Control' => 'public, max-age=31536000, immutable' }]]
+)
+Capybara.server = :puma, { Silent: true }
+server = Capybara::Server.new(app, host: '127.0.0.1').boot
+
+# Keep generated passwords out of arguments, artifacts and logs.
+IO.popen(['node', 'script/check_vite_sessions.mjs', server.port.to_s], 'w') { |pipe| pipe.write(viewers.to_json) }
+abort 'Vite browser session check failed' unless $CHILD_STATUS.success?
+abort 'Unexpected active WebUI session after logout' if SessionActivation.where(user_id: User.where(account_id: viewers.pluck(:id)).select(:id)).exists?
+
+puts 'Verified Rails password login and session expiry for both Vite viewers'

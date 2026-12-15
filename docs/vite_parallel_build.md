@@ -340,6 +340,23 @@ Cache Storage and remove the cached root document on fixture sign-out.
 Rails login, live streaming, timeline contents and sending posts require
 separate verification.
 
+## Two Rails sessions in one browser
+
+The default Ruby test job also uses a disposable PostgreSQL database and
+Redis instance to run `script/check_vite_sessions.rb`. It builds production
+Webpacker packs for the worker and selects a staged Vite release only in
+the test runner. The Rails server binds to loopback. The check enables
+CSRF protection, creates two confirmed users and passes their generated
+credentials to a child process over stdin.
+
+Chrome uses the actual sign-in form and WebUI logout confirmation in one
+browser context. For each account the initial state, rendered username,
+credential API and cached home document must agree. The signed-out token
+must return 401 and the worker must remove the cached home document before
+the next login. The test does not clear cookies or caches between viewers.
+Streaming and Push subscriptions stay isolated. Run this check only in
+disposable CI services, since it creates users and queues test jobs.
+
 ## Before switching
 
 Exercise real pages with and without a CDN, including the error page,

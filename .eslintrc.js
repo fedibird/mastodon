@@ -196,6 +196,7 @@ module.exports = {
           'config/webpack/**',
           'script/check_vite_delivery.mjs',
           'script/check_vite_releases.mjs',
+          'script/check_vite_sessions.mjs',
           'app/javascript/mastodon/test_setup.js',
           'app/javascript/**/__tests__/**',
         ],
