@@ -54,6 +54,20 @@ RSpec.describe 'ActivityPub expiry Delete regression', type: :service do
     end
   end
 
+  it 'does not invalidate the cache if an unscheduled expiry rolls back' do
+    status = Fabricate(:status)
+    key = "statuses/#{status.id}"
+    allow(Rails.cache).to receive(:delete).and_call_original
+
+    Status.transaction do
+      status.update!(expired_at: expires_at)
+      raise ActiveRecord::Rollback
+    end
+
+    expect(status.reload.expired_at).to be_nil
+    expect(Rails.cache).not_to have_received(:delete).with(key)
+  end
+
   context 'when receiving a directly authenticated Delete' do
     let(:sender) { Fabricate(:account, domain: 'expiry.example', protocol: :activitypub, uri: 'https://expiry.example/users/author') }
     let(:status) { Fabricate(:status, account: sender, uri: 'https://expiry.example/users/author/statuses/1') }
@@ -97,12 +111,14 @@ RSpec.describe 'ActivityPub expiry Delete regression', type: :service do
     it 'finishes a scheduled expiry even when its stats row is missing' do
       StatusExpire.create!(status: status, expires_at: expires_at, action: :mark)
       StatusStat.where(status_id: status.id).delete_all
+      allow(Rails.cache).to receive(:delete).and_call_original
 
       ExpiredStatusWorker.new.perform(status.id)
 
       expect(Status.unscoped.find(status.id).expired_at).to eq expires_at
       expect(StatusExpire.exists?(status_id: status.id)).to be false
       expect(StatusStat.exists?(status_id: status.id)).to be false
+      expect(Rails.cache).to have_received(:delete).with("statuses/#{status.id}").once
     end
 
     it 'still processes a normal Delete as deletion' do

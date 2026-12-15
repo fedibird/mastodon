@@ -99,8 +99,8 @@ RSpec.describe Auth::SessionsController, type: :controller do
       end
     end
 
-    context 'using password authentication' do
-      let(:user) { Fabricate(:user, email: 'foo@bar.com', password: 'abcdefgh') }
+    context 'using password authentication from a known IP' do
+      let(:user) { Fabricate(:user, email: 'foo@bar.com', password: 'abcdefgh', current_sign_in_ip: request.remote_ip) }
 
       context 'using a valid password' do
         before do
