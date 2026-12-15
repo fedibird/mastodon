@@ -194,6 +194,7 @@ module.exports = {
       {
         devDependencies: [
           'config/webpack/**',
+          'script/check_vite_delivery.mjs',
           'app/javascript/mastodon/test_setup.js',
           'app/javascript/**/__tests__/**',
         ],
