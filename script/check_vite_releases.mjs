@@ -1,39 +1,46 @@
 // Run against the production Webpacker worker in a fresh browser profile.
 // The two tiny Vite builds let us switch the HTML independently of its chunks.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { chromium } from 'playwright-core';
 import { build } from 'vite';
+import integrity from 'vite-plugin-manifest-sri';
 
 import { aliases } from '../config/vite/legacy.mjs';
+import { stageViteAssets } from './stage_vite_assets.mjs';
 
-async function release(version) {
-  const bundle = await build({
+async function release(version, root) {
+  const outDir = join(root, version);
+  await build({
     configFile: false,
     envDir: false,
     publicDir: false,
     base: './',
     logLevel: 'warn',
     resolve: { alias: aliases },
+    plugins: [integrity({ algorithms: ['sha256'], manifestPaths: ['.vite/manifest.json'] })],
     define: { 'import.meta.env.VITE_TEST_RELEASE': JSON.stringify(version) },
     build: {
-      write: false,
+      outDir,
+      emptyOutDir: false,
+      manifest: true,
       rolldownOptions: { input: 'script/fixtures/vite_release/entry.js' },
     },
   });
 
-  const entry = bundle.output.find(chunk => chunk.isEntry);
-  const lazy = bundle.output.find(chunk => chunk.isDynamicEntry);
-  const digest = createHash('sha256').update(entry.code).digest('base64');
+  const path = stageViteAssets(outDir, join(root, 'store'));
+  const chunks = Object.values(JSON.parse(readFileSync(path)));
+  const entry = chunks.find(chunk => chunk.isEntry);
+  const lazy = chunks.find(chunk => chunk.isDynamicEntry);
   return {
     version,
-    html: `<!doctype html><link rel="icon" href="data:,"><script type="module" integrity="sha256-${digest}" src="/vite/${entry.fileName}"></script>`,
-    lazy: '/vite/' + lazy.fileName,
-    files: bundle.output,
+    html: `<!doctype html><link rel="icon" href="data:,"><script type="module" integrity="${entry.integrity}" src="/vite/${entry.file}"></script>`,
+    lazy: '/vite/' + lazy.file,
   };
 }
 
@@ -45,25 +52,11 @@ const application = readFileSync(output + '/' + manifest['app/javascript/packs/a
 assert(application.includes('/sw.js'), 'Missing worker registration in the Vite application');
 assert(!application.includes('offline-plugin: runtime was installed without OfflinePlugin'));
 
-const first = await release('A');
-const second = await release('B');
-assert.notEqual(first.lazy, second.lazy);
-
 const worker = readFileSync('public/sw.js', 'utf8');
 const files = new Map();
 const requests = new Set();
 let current;
 let updating = false;
-
-// Publish new chunks before the HTML. Retain both generations on rollback.
-function publish(next) {
-  for (const chunk of next.files) {
-    const path = '/vite/' + chunk.fileName;
-    if (files.has(path)) assert.equal(files.get(path), chunk.code, `Overwritten asset: ${path}`);
-    files.set(path, chunk.code);
-  }
-  current = next;
-}
 
 // Serve just the generated packs and the two external worker assets.
 for (const file of readdirSync('public/packs', { recursive: true, withFileTypes: true })) {
@@ -76,6 +69,7 @@ for (const path of ['/emoji/1f602.svg', '/emoji/sheet_15.png']) {
   files.set(path, readFileSync('public' + path));
 }
 
+const root = mkdtempSync(join(tmpdir(), 'vite-releases-'));
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
   requests.add(path);
@@ -89,6 +83,13 @@ const server = createServer((req, res) => {
   if (path.endsWith('.js')) res.setHeader('Content-Type', 'text/javascript');
   // A byte-only update exercises the waiting lifecycle without changing worker logic.
   if (path === '/sw.js') return res.end(updating ? worker + '\n// update\n' : worker);
+  if (/^\/vite\/assets\/[\w.-]+\.js$/.test(path)) {
+    try {
+      return res.end(readFileSync(join(root, 'store/public', path)));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
   if (files.has(path)) return res.end(files.get(path));
   if (path !== '/favicon.ico') console.warn('Missing test asset:', path);
   res.writeHead(404).end();
@@ -120,12 +121,15 @@ async function check(browser, origin) {
     assert(requests.has(expected.lazy), 'Expected a network request for the feature');
   }
 
-  publish(first);
+  const first = await release('A', root);
+  current = first;
   const oldTab = await openTab();
-  publish(second);
+  const second = await release('B', root);
+  assert.notEqual(first.lazy, second.lazy);
+  current = second;
   const newTab = await openTab();
   await load(oldTab, first);
-  publish(first);
+  current = first;
   await load(newTab, second);
   const restored = await openTab();
   assert.equal(await restored.evaluate(() => window.loadFeature()), first.version);
@@ -148,13 +152,15 @@ async function check(browser, origin) {
   await context.close();
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+let browser;
 try {
+  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   await check(browser, `http://127.0.0.1:${server.address().port}`);
   console.log('Verified Vite lazy imports across upgrade and rollback, root worker installation and update');
 } finally {
-  await browser.close();
   server.close();
+  rmSync(root, { recursive: true, force: true });
+  await browser?.close();
 }

@@ -1,8 +1,9 @@
 # Comparing Vite with Webpacker
 
 Webpacker remains the default in every environment. Rails development
-can opt into a separate Vite build for local browser checks. Neither Vite
-build is intended for deployment. Keep both outputs outside `public`.
+can opt into a separate Vite build for local browser checks. Keep both
+build directories outside `public`. Staging assets does not enable Vite
+in Rails production or change the deployment tasks.
 
 ## Running the comparison
 
@@ -102,6 +103,45 @@ To switch back, restart Rails without `FEDIBIRD_VITE` and reload.
 The flag has no effect in test or production. This experiment leaves
 service worker generation and production precompilation with Webpacker.
 
+## Staging assets for a release
+
+Use a completed production-mode Vite build from the comparison above.
+Run this from the repository root. For a local rehearsal, create an empty
+store once and reuse that directory across builds.
+
+```sh
+store=$(mktemp -d)
+manifest=$(node script/stage_vite_assets.mjs "$store")
+cmp tmp/vite-build/.vite/manifest.json "$manifest"
+```
+
+The command verifies each manifest path, import, asset reference and
+SHA-256 digest. It copies only listed files. It prints the absolute path
+of the release manifest on success. The store has two separate areas.
+
+- `public/vite/assets/` contains the immutable files for all staged builds.
+  Serve only this subtree at `/vite/assets/`. Missing paths should return
+  404. Keep the store outside the checkout and any existing web root.
+- `manifests/<sha256>.json` contains the original manifest bytes. Save
+  the printed path with the application release. Never serve this directory.
+
+Use a trusted directory on one filesystem with hard-link support. The
+command writes verified copies to a private temporary directory, then
+links each file into place without replacing existing paths. An identical
+file is reused. Different bytes at the same URL stop staging. A failed
+attempt can leave additional complete assets. It cannot publish a new
+manifest before all its files are in place. Fix the conflict or rebuild
+with a new hash before retrying. Do not overwrite a live asset.
+
+For a future cutover, stage every serving node first. Verify the public
+URLs and digests before selecting the corresponding manifest with the
+new Rails release. Keep each process pinned to its release during a
+rolling restart. Roll back the application and its manifest together,
+leaving both sets of assets available for existing tabs. There is no
+global current pointer and no automatic deletion. Monitor disk usage.
+A deletion policy must account for old tabs, offline clients, cached
+HTML and the rollback window before removing any files.
+
 ## Checking old tabs and the existing service worker
 
 Use the production Webpacker build and the offline Vite build from the
@@ -119,16 +159,17 @@ registers the existing same-origin `/sw.js` at scope `/`. The development
 entry still skips registration.
 
 The browser loads two small fixture builds using the same Vite alias. Only
-the lazy module's contents change. The server adds each release's hashed
-files before switching the HTML and keeps both sets through rollback.
+the lazy module's contents change. The check stages each build in the same
+on-disk store before switching the HTML. It reads the module path and
+integrity from each staged manifest and serves both generations from disk.
 The test requires a first network fetch from the A tab after switching to B,
 then one from the B tab after switching back to A. It also checks a fresh A
 tab. A comment appended to the served worker simulates an update. The
 original worker stays active until the tabs close. The file on disk is
 unchanged.
 
-This tests the browser lifecycle with the actual Webpacker worker and a
-simulated asset store. It does not implement retention in a deployment.
+This exercises the staging command's file handling and the actual Webpacker
+worker. The browser check uses fixture pages on a loopback server.
 Keep the Webpacker packs available while the worker still precaches them.
 It does not yet precache Vite files. Web Push delivery, offline WebUI
 startup and real CDN retention need separate checks.
