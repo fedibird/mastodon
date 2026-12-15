@@ -250,32 +250,62 @@ unchanged.
 This exercises the staging command's file handling and the actual Webpacker
 worker. The browser check uses fixture pages on a loopback server.
 Keep the Webpacker packs available while the worker still precaches them.
-It does not yet precache Vite files. The following checks distinguish
-the cached page from the modules needed to run it.
+
+## Optional same-origin worker for Vite
+
+To test offline support with a staged release, build a separate worker
+after producing the Webpacker worker and staging the Vite assets above.
+
+```sh
+release=$(mktemp -d)
+node script/build_vite_worker.mjs "$manifest" "$release/sw.js"
+node --check "$release/sw.js"
+```
+
+The command requires an absolute path to the hash-named manifest and a
+new output file. It embeds only the asset paths and SHA-256 digests in a
+copy of the compiled worker. The usual build and `public/sw.js` stay
+unchanged. Selecting a Rails manifest alone does not select this worker.
+
+On an isolated host, serve that completed file as JavaScript at the
+original `/sw.js` URL with revalidation. Switch the worker together with
+the matching Rails release and manifest, including on rollback. Keep
+both generations of assets and the Webpacker packs available. Existing
+tabs can delay activation. Reopen the app online after activation to
+populate the cache for the new release. Restore the original worker when
+returning to Webpacker.
+
+The worker handles only exact, same-origin Vite static asset URLs. On each
+visit the registration module reports resources observed during startup.
+Another tab can cause a worker to take control after an asset loads and
+before the application registers the worker.
+The worker checks this list against its own manifest. It also handles
+subsequent requests for scripts, styles, fonts, images and workers. It
+fetches without credentials or redirects, checks integrity, and stores
+only successful public, immutable responses. Activation removes obsolete
+URL and digest pairs from `fedibird-vite-v1`. The existing HTML, sign-out
+and Push handlers retain their own storage rules.
+
+Only resources successfully stored while online are available offline.
+Unvisited features, entries missing from the browser's resource timing
+buffer, quota eviction, cross-origin CDN assets and release transitions
+before the new cache is populated can still require connectivity.
 
 ## Offline navigation and Push
 
-The same command opens a second, isolated Chrome context with the
-unmodified production worker. It serves fixture modules with the Nginx
-immutable cache policy, loads the lazy feature online and then cuts off
-both the browser network and loopback server responses. A fresh tab at
-`/web/home` must get the cached HTML from the service worker, run the Vite
-entry and import the feature from the warm HTTP cache. After reconnecting,
-a successful fixture sign-out must remove the root HTML from `mastodon-web`.
+The browser check opens a second, isolated Chrome context and serves the
+optional worker with the staged production Vite build. A fixture loads
+the Japanese locale, default theme and keyboard shortcuts. It checks
+that modified module bytes fail integrity verification, private responses
+stay out of the static cache, and query strings and authenticated fetches
+bypass it.
 
-The check also clears Chrome's HTTP cache while keeping Cache Storage.
-The current worker can recover the HTML but the Vite entry is then
-unavailable. The normal comparison reports this known gap. Before switching
-the default to Vite, require the entry and lazy feature to work in that
-case too. Run the stricter check with:
-
-```sh
-CHROME_BIN="$(command -v google-chrome)" node script/check_vite_releases.mjs --require-cold-start
-```
-
-This command currently exits unsuccessfully. A passing warm-cache check
-alone is insufficient for a rollout. These are small fixture builds,
-not the authenticated WebUI or a test of a production CDN.
+The check cuts off both browser networking and loopback responses. A new
+tab at `/web/home` must recover the cached HTML, run the locale, load the
+theme and import the feature. It repeats this after clearing Chrome's HTTP
+cache while keeping Cache Storage. Both passes are required. After
+reconnecting, sign-out must remove the root HTML from `mastodon-web`.
+The fixture does not mount a signed-in WebUI.
 
 While online, Chrome's DevTools protocol delivers three synthetic Push
 events to the actual root registration. The fixture serves fake notification

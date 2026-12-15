@@ -1,4 +1,17 @@
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+
+import { install } from '../../../config/vite/offline_runtime.mjs';
+
+// Playwright's waitForFunction treats a Promise as truthy before it resolves.
+// Poll the resolved value for asynchronous Cache Storage and registration checks.
+export async function waitForWorkerCondition(page, predicate, arg) {
+  const deadline = Date.now() + 15000;
+  while (!await page.evaluate(predicate, arg)) {
+    assert(Date.now() < deadline, 'Timed out waiting for ' + predicate);
+    await delay(50);
+  }
+}
 
 // Only the loopback fixture server calls this. The API and token are synthetic.
 export function notificationApi(req, res, path) {
@@ -100,28 +113,61 @@ async function offlineTab(context, origin, release, cold) {
   assert.equal(response.status(), 200);
   assert(response.fromServiceWorker());
   assert.equal(await response.text(), release.html);
-  if (cold && failed.includes(release.entry)) {
-    // Only the known cold-cache entry miss is diagnostic during comparison.
-    assert.deepEqual(failed, [release.entry]);
-    const gap = 'Offline HTML recovered, Vite entry unavailable without the HTTP cache';
-    if (process.argv.includes('--require-cold-start')) throw new Error(gap);
-    console.warn(gap);
-    return;
-  }
   assert.deepEqual(failed, []);
-  assert.equal(await page.evaluate(() => window.loadFeature()), release.version);
+  assert(await page.evaluate(() => window.loadFeature()));
   if (cold) process.stdout.write('Verified offline startup without the HTTP cache\n');
+  return page;
+}
+
+async function checkAssetPolicy(page, { corrupt, privateAsset, entry }) {
+  const result = await page.evaluate(async ({ bad, restricted, script }) => {
+    navigator.serviceWorker.controller.postMessage({
+      type: 'fedibird:vite-assets', urls: [location.origin + '/unlisted-12345678.js'],
+    });
+    const rejected = await import(bad).then(() => false, () => true);
+    await import(restricted);
+    const query = await fetch(script + '?query');
+    const authorized = await fetch(script, { headers: { Authorization: 'Bearer fixture' }, cache: 'no-store' });
+    const cache = await caches.open('fedibird-vite-v1');
+    const urls = (await cache.keys()).map(request => new URL(request.url));
+    return [rejected, Boolean(window.corrupt), await query.text(), await authorized.text(),
+      urls.some(url => [bad, restricted].includes(url.pathname) || url.search.includes('query'))];
+  }, { bad: corrupt, restricted: privateAsset, script: entry });
+  assert.deepEqual(result, [true, false, 'bypass', 'bypass', false]);
 }
 
 export async function checkWorker(browser, origin, release, disconnect) {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
+    await page.goto(origin + '/setup');
+    await page.evaluate(async () => {
+      for (const name of ['fedibird-vite-v1', 'unrelated']) {
+        const cache = await caches.open(name);
+        await cache.put('/stale', new Response('previous release'));
+      }
+    });
+    // A second tab loads its own stylesheet before the first tab's worker
+    // claims it, but calls install() only after it has a controller.
+    const second = await context.newPage();
+    await second.goto(origin + '/setup');
+    assert(await second.evaluate(() => navigator.serviceWorker.controller === null));
+    await second.addStyleTag({ url: origin + release.contrast });
+
     await page.goto(origin);
     await page.waitForFunction(() => window.loadFeature && navigator.serviceWorker.controller);
-    assert.equal(await page.evaluate(() => window.loadFeature()), release.version);
+    await second.waitForFunction(() => navigator.serviceWorker.controller);
+    await second.evaluate(install);
+    assert(await page.evaluate(() => window.loadFeature()));
+    await waitForWorkerCondition(page, async paths => {
+      const cache = await caches.open('fedibird-vite-v1');
+      const cached = (await cache.keys()).map(request => new URL(request.url).pathname);
+      return !cached.includes('/stale') && paths.every(path => cached.includes(path));
+    }, [release.entry, release.lazy, release.theme, release.contrast]);
+    assert(await page.evaluate(async () => Boolean(await caches.match('/stale', { cacheName: 'unrelated' }))));
     const session = await context.newCDPSession(page);
     await checkPush(page, session, origin);
+    await checkAssetPolicy(page, release);
 
     // Block both page and worker network access. Use a different document so
     // the original tab's JS module map cannot satisfy the dynamic import.
@@ -129,7 +175,9 @@ export async function checkWorker(browser, origin, release, disconnect) {
     await context.setOffline(true);
     await offlineTab(context, origin, release, false);
     await session.send('Network.clearBrowserCache');
-    await offlineTab(context, origin, release, true);
+    const fresh = await offlineTab(context, origin, release, true);
+    await fresh.addStyleTag({ url: origin + release.contrast });
+    process.stdout.write('Verified offline theme from a tab claimed before registration\n');
 
     await context.setOffline(false);
     disconnect(false);
