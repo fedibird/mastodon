@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'digest'
 require 'json'
 require 'set'
 
@@ -9,8 +10,11 @@ module Vite
 
     attr_reader :common_styles
 
-    def initialize(path)
-      @chunks = JSON.parse(File.read(path))
+    def initialize(path, expected_sha256: nil)
+      bytes = File.binread(path)
+      raise ArgumentError, 'Vite manifest SHA-256 mismatch' if expected_sha256 && Digest::SHA256.hexdigest(bytes) != expected_sha256
+
+      @chunks = JSON.parse(bytes, freeze: true)
       @files = {}
       @entries = {}
 
@@ -20,7 +24,7 @@ module Vite
         raise ArgumentError, "Invalid Vite file: #{file}" unless %r{\Aassets/[\w.-]+\z}.match?(file)
         raise ArgumentError, "Missing SHA-256 for #{file}" unless /\Asha256-[A-Za-z0-9+\/]{43}=\z/.match?(digest)
 
-        @files[file] = Asset.new("/vite/#{file}", digest)
+        @files[file] = Asset.new(File.join('/vite', file).freeze, digest)
         next unless chunk['isEntry']
 
         name = chunk.fetch('name')

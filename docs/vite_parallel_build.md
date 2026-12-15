@@ -142,6 +142,39 @@ global current pointer and no automatic deletion. Monitor disk usage.
 A deletion policy must account for old tabs, offline clients, cached
 HTML and the rollback window before removing any files.
 
+## Pinning a Rails process to a release
+
+The production-only `FEDIBIRD_VITE_MANIFEST` setting selects the absolute
+path printed by the staging command. Keep that value with the specific
+application release. A shared environment file that changes for every
+release could start an older application against the wrong manifest.
+The filename proves which bytes were loaded. It cannot identify the Git
+revision that produced them.
+
+For an isolated production boot check, use the same temporary keys and
+domain as the compiled-assets workflow. After staging, run:
+
+```sh
+RAILS_ENV=production FEDIBIRD_VITE_MANIFEST="$manifest" CDN_HOST=https://cdn.example.test/prefix \
+  bundle exec rails runner script/check_vite_release.rb
+```
+
+At boot Rails checks the SHA-256 filename against the exact bytes it parses
+and checks the expected scripts, configured locales and themes, shared
+styles, preloads and mail assets. A blank value, relative path, symlinked
+file, missing file, digest mismatch or missing required entry fails startup.
+The process keeps the parsed manifest in memory. It never follows a new
+build or switches back to Webpacker on a lookup error. Production does
+not install the development asset server. The boot check does not fetch
+files from a CDN.
+
+Keep `FEDIBIRD_VITE_MANIFEST` unset during Webpacker precompilation.
+For a rollout, supply the release-specific value to the corresponding
+web and background processes, including mail delivery. To roll back, start
+the previous release with its original value. To use Webpacker, remove
+the variable completely and restart. The development flag
+`FEDIBIRD_VITE=true` alone has no effect in production.
+
 ## Checking old tabs and the existing service worker
 
 Use the production Webpacker build and the offline Vite build from the

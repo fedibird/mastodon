@@ -3,8 +3,7 @@
 require_relative 'manifest'
 
 module Vite
-  # The isolated view check and opt-in development server each supply
-  # their own vite_manifest. Production still uses Webpacker.
+  # Development can reload its build. Production pins one verified release.
   module PackHelper
     def javascript_pack_tag(name, **options)
       return if name == 'common'
@@ -34,6 +33,10 @@ module Vite
     end
 
     private
+
+    def vite_manifest
+      Rails.configuration.x.vite_build.manifest
+    end
 
     def vite_options(asset)
       { skip_pipeline: true, preload_links_header: false, crossorigin: 'anonymous', integrity: asset.integrity }
