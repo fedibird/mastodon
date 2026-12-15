@@ -144,6 +144,7 @@ jobs:
           # Production eager loading builds the account search scope against the schema.
           bundle exec rails db:create db:schema:load
           FEDIBIRD_VITE=true bundle exec rails runner script/check_vite_release.rb
+          env -u CDN_HOST FEDIBIRD_VITE_MANIFEST="$manifest" bundle exec rails runner script/check_vite_release.rb
           FEDIBIRD_VITE_MANIFEST="$manifest" CDN_HOST=https://cdn.example.test/prefix bundle exec rails runner script/check_vite_release.rb
           sha256sum --check --quiet "$RUNNER_TEMP/webpack.sha256"
       - name: Check Vite upgrade and rollback with the compiled service worker

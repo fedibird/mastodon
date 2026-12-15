@@ -29,7 +29,7 @@ ERB
 
 renderer = ApplicationController.renderer.new(http_host: 'ci.example.test', https: true)
 html = Nokogiri::HTML.fragment(renderer.render(inline: template, layout: false))
-host = ENV.fetch('CDN_HOST')
+host = ENV.fetch('CDN_HOST', '')
 scripts = html.css('script[type="module"]')
 abort 'Expected locale and application modules' unless scripts.size == 2
 tags = [
@@ -44,4 +44,26 @@ tags.each do |tag, attribute, asset|
 end
 abort 'Incorrect logo' unless html.at_css('img')['src'] == host + manifest.image('logo.svg').path
 
-puts 'Verified pinned Vite production boot, CDN paths, module order, SRI and mailer helper'
+# Exercise the real Haml layout and Premailer interceptor without opening SMTP.
+class ViteReleaseCheckMailer < ApplicationMailer
+  self.delivery_method = :test
+
+  def probe
+    mail(to: 'nobody@example.test', subject: 'Vite release check') do |format|
+      format.html { render inline: 'Vite release check', layout: 'mailer' }
+    end
+  end
+end
+
+abort 'Unexpected local Vite public directory' if Rails.public_path.join('vite').exist?
+
+delivery = ViteReleaseCheckMailer.probe
+abort 'Expected in-memory delivery' unless delivery.message.delivery_method.is_a?(Mail::TestMailer)
+
+delivery.deliver_now
+message = ActionMailer::Base.deliveries.fetch(0)
+email = Nokogiri::HTML((message.html_part || message).decoded)
+abort 'Mailer stylesheet was not inlined' unless email.at_css('table.email-table')&.[]('style')&.match?(/width:\s*100%/)
+abort 'Unexpected linked stylesheet' if email.at_css('link[rel="stylesheet"]')
+
+puts "Verified pinned Vite production boot, module order, SRI and inlined mail CSS (#{host.empty? ? 'local' : 'CDN'})"

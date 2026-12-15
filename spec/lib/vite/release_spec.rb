@@ -21,16 +21,14 @@ module ViteReleaseFixtures
     end
     scripts
   end
-end
 
-describe Vite::Release do
-  include ViteReleaseFixtures
-
-  let(:chunks) { build_chunks }
-
-  around do |example|
+  def with_store(example)
     Dir.mktmpdir do |dir|
-      @root = Pathname.new(dir)
+      @root = Pathname.new(dir).join('manifests')
+      @root.mkdir
+      @css = @root.parent.join('public/vite/assets/mailer-abcdefgh.css')
+      @css.dirname.mkpath
+      @css.binwrite('mailer')
       example.run
     end
   end
@@ -43,8 +41,16 @@ describe Vite::Release do
   end
 
   def release(path)
-    described_class.new(path, locales: %i(en ja), themes: ['default'])
+    described_class.new(path, locales: %i(en ja), themes: ['default'], asset_host: 'https://cdn.example.test/prefix')
   end
+end
+
+describe Vite::Release do
+  include ViteReleaseFixtures
+
+  let(:chunks) { build_chunks }
+
+  around { |example| with_store(example) }
 
   it 'pins each process to its own manifest through upgrades and rollbacks' do
     first = stage
@@ -87,5 +93,38 @@ describe Vite::Release do
       expect { release(stage) }.to raise_error(KeyError, /#{Regexp.escape(key)}/)
       chunks[key] = saved
     end
+  end
+end
+
+describe Vite::Release, 'mail styles' do
+  include ViteReleaseFixtures
+
+  let(:chunks) { build_chunks }
+
+  around { |example| with_store(example) }
+
+  it 'keeps verified mail CSS in memory and resolves relative fonts against the release URL' do
+    css = 'body { src: url(./a.woff), url("./b.svg#font") }'
+    @css.binwrite(css)
+    chunks['mailer'][:integrity] = "sha256-#{Digest::SHA256.base64digest(css)}"
+    loader = release(stage).mailer_stylesheet
+    @css.unlink
+
+    path = '/vite/assets/mailer-abcdefgh.css'
+    host = 'https://cdn.example.test/prefix'
+    expect(loader.load(path)).to eq css.gsub('./', "#{host}/vite/assets/")
+    expect(loader.load(host + path)).to eq loader.load(path)
+    expect(loader.load('/vite/assets/other.css')).to be_nil
+    expect(loader.load("https://other.example.test#{path}")).to be_nil
+  end
+
+  it 'fails at boot for corrupt, missing or symlinked mail CSS' do
+    path = stage
+    @css.binwrite('changed')
+    expect { release(path) }.to raise_error(ArgumentError, /stylesheet SHA-256 mismatch/)
+    @css.unlink
+    expect { release(path) }.to raise_error(Errno::ENOENT)
+    @css.make_symlink(path)
+    expect { release(path) }.to raise_error(ArgumentError, /regular Vite mailer stylesheet/)
   end
 end

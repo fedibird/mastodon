@@ -20,6 +20,7 @@ Rails.application.configure do
 
     config.x.vite_build = Vite::Release.new(
       ENV.fetch('FEDIBIRD_VITE_MANIFEST'),
+      asset_host: ENV['CDN_HOST'].presence || "https://#{ENV['WEB_DOMAIN'].presence || ENV.fetch('LOCAL_DOMAIN')}",
       locales: config.i18n.available_locales,
       themes: YAML.safe_load_file(Rails.root.join('config', 'themes.yml')).keys
     )
