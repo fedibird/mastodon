@@ -66,3 +66,6 @@ yarn-debug.log
 
 # Ignore Docker option files
 docker-compose.override.yml
+
+# Yarn installation state and local cache
+/.yarn/

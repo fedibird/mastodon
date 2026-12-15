@@ -10,9 +10,9 @@
     "build:production": "cross-env RAILS_ENV=production NODE_ENV=production ./bin/webpack",
     "manage:translations": "node ./config/webpack/translationRunner.js",
     "start": "node ./streaming/index.js",
-    "test": "${npm_execpath} run typecheck && ${npm_execpath} run test:lint:js && ${npm_execpath} run test:streaming:unit && ${npm_execpath} run test:jest",
+    "test": "yarn run typecheck && yarn run test:lint:js && yarn run test:streaming:unit && yarn run test:jest",
     "typecheck": "tsc --noEmit",
-    "test:lint": "${npm_execpath} run test:lint:js && ${npm_execpath} run test:lint:sass",
+    "test:lint": "yarn run test:lint:js && yarn run test:lint:sass",
     "test:lint:js": "eslint --ext=js . --cache",
     "test:lint:sass": "sass-lint -v",
     "test:streaming:unit": "node --test streaming/external_boost.test.js streaming/external_feed.test.js streaming/filtering.test.js",
@@ -65,7 +65,7 @@
     ],
     "coverageDirectory": "<rootDir>/coverage",
     "moduleDirectories": [
-      "<rootDir>/node_modules",
+      "node_modules",
       "<rootDir>/app/javascript"
     ]
   },
@@ -105,7 +105,7 @@
     "date-fns": "^2.29.3",
     "detect-passive-events": "^2.0.3",
     "dotenv": "^16.0.3",
-    "emoji-mart": "npm:emoji-mart-lazyload@latest",
+    "emoji-mart": "npm:emoji-mart-lazyload@3.0.1-j",
     "es6-symbol": "^3.1.3",
     "escape-html": "^1.0.3",
     "express": "^4.18.2",
@@ -223,5 +223,5 @@
     "bufferutil": "^4.0.3",
     "utf-8-validate": "^5.0.5"
   },
-  "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
+  "packageManager": "yarn@4.19.0+sha512.2cb9e5a36f7f11f2bc6ff444830d87368d419e0d83b6a0fb6077d3e6fed0f476c9514dff4ba4d84b049bd34ef32954e550f264ad2fbbfebcba6c89e869530bba"
 }
