@@ -17,7 +17,7 @@ concurrency:
 jobs:
   install:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +39,7 @@ jobs:
           path: ${{ runner.temp }}/yarn-cache
           key: yarn-${{ runner.os }}-${{ runner.arch }}-${{ matrix.node }}-${{ hashFiles('package.json', 'yarn.lock') }}
       - name: Install with the pinned Yarn and check the lockfile
+        id: install
         env:
           YARN_CACHE_FOLDER: ${{ runner.temp }}/yarn-cache
         run: |
@@ -48,7 +49,8 @@ jobs:
           git diff --exit-code HEAD -- package.json yarn.lock
       - name: Run streaming unit tests without database services
         run: corepack yarn test:streaming:unit
-      - name: Run WebUI smoke tests
+      - name: Run all WebUI tests and verify the report
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: bash
         run: |
           tests=(
@@ -61,4 +63,7 @@ jobs:
           for file in "${tests[@]}"; do
             test -f "$file" || { echo "Missing smoke test: $file" >&2; exit 1; }
           done
-          corepack yarn jest --runInBand --runTestsByPath "${tests[@]}"
+          reports=$(mktemp -d "$RUNNER_TEMP/jest.XXXXXXXX")
+          corepack yarn --silent jest --ci --listTests --json --maxWorkers=2 > "$reports/list.json"
+          corepack yarn --silent jest --ci --maxWorkers=2 --json --outputFile="$reports/result.json"
+          node script/check_webui_jest.mjs "$reports/list.json" "$reports/result.json"
