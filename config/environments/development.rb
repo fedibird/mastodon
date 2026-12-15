@@ -11,7 +11,7 @@ Rails.application.configure do
 
     config.x.vite_build = Vite::Development::Build.new(Rails.root.join('tmp/vite-development'))
     config.middleware.insert_after Rack::Sendfile, Vite::Development::Assets, config.x.vite_build
-    Webpacker::Helper.prepend(Vite::Development::Helper)
+    Webpacker::Helper.prepend(Vite::PackHelper)
   end
 
   # Do not eager load code on boot.

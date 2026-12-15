@@ -28,6 +28,7 @@ files = %w(
   spec/lib/language_detector_spec.rb
   spec/lib/vite/development_spec.rb
   spec/lib/vite/manifest_spec.rb
+  spec/lib/vite/release_spec.rb
   spec/lib/webauthn/legacy_credential_compatibility_spec.rb
   spec/mailers/admin_mailer_spec.rb
   spec/mailers/notification_mailer_spec.rb

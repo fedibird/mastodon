@@ -15,6 +15,18 @@ Rails.application.configure do
   config.action_controller.perform_caching = true
   config.action_controller.asset_host      = ENV['CDN_HOST'] if ENV['CDN_HOST'].present?
 
+  if ENV.key?('FEDIBIRD_VITE_MANIFEST')
+    require_relative '../../lib/vite/release'
+
+    config.x.vite_build = Vite::Release.new(
+      ENV.fetch('FEDIBIRD_VITE_MANIFEST'),
+      asset_host: ENV['CDN_HOST'].presence || "https://#{ENV['WEB_DOMAIN'].presence || ENV.fetch('LOCAL_DOMAIN')}",
+      locales: config.i18n.available_locales,
+      themes: YAML.safe_load_file(Rails.root.join('config', 'themes.yml')).keys
+    )
+    Webpacker::Helper.prepend(Vite::PackHelper)
+  end
+
   # Ensures that a master key has been made available in either ENV["RAILS_MASTER_KEY"]
   # or in config/master.key. This key is used to decrypt credentials (and other encrypted files).
   # config.require_master_key = true

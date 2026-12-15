@@ -7,16 +7,6 @@ module Vite
   module Development
     class BuildUnavailable < StandardError; end
 
-    module Helper
-      include PackHelper
-
-      private
-
-      def vite_manifest
-        Rails.configuration.x.vite_build.manifest
-      end
-    end
-
     # Rails can stay running across rebuilds. Never silently serve Webpacker
     # tags or reuse a stale manifest if the next build is missing or invalid.
     class Build

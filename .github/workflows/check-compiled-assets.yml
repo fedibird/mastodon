@@ -34,7 +34,7 @@ jobs:
             ruby: '3.4.13'
     services:
       postgres:
-        image: ${{ matrix.rails == 'test' && 'postgres:18' || '' }}
+        image: postgres:18
         env:
           POSTGRES_PASSWORD: ci-only
         ports:
@@ -43,7 +43,7 @@ jobs:
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 12
       redis:
-        image: ${{ matrix.rails == 'test' && 'redis:8' || '' }}
+        image: redis:8
         ports:
           - 6379/tcp
         options: >-
@@ -120,14 +120,32 @@ jobs:
           yarn build:vite
           sha256sum --check --quiet "$RUNNER_TEMP/webpack.sha256"
           bundle exec ruby script/check_vite_build.rb
-      - name: Stage immutable Vite assets outside the checkout
-        if: matrix.rails == 'production' && !matrix.ruby
+      - name: Stage immutable Vite assets and check production release selection
+        if: matrix.rails == 'production'
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ job.services.postgres.ports['5432'] }}
+          DB_USER: postgres
+          DB_PASS: ci-only
+          DB_NAME: fedibird_release_ci
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
         run: |
           node --test script/stage_vite_assets.test.mjs
           store=$(mktemp -d "$RUNNER_TEMP/vite-store.XXXXXXXX")
           manifest=$(node script/stage_vite_assets.mjs "$store")
           cmp tmp/vite-build/.vite/manifest.json "$manifest"
           diff -qr tmp/vite-build/assets "$store/public/vite/assets"
+          SECRET_KEY_BASE=$(openssl rand -hex 64)
+          OTP_SECRET=$(openssl rand -hex 64)
+          export SECRET_KEY_BASE OTP_SECRET
+          export REDIS_URL="redis://127.0.0.1:$REDIS_PORT/0"
+          export CACHE_REDIS_URL="$REDIS_URL" SIDEKIQ_REDIS_URL="$REDIS_URL"
+          # Production eager loading builds the account search scope against the schema.
+          bundle exec rails db:create db:schema:load
+          FEDIBIRD_VITE=true bundle exec rails runner script/check_vite_release.rb
+          env -u CDN_HOST FEDIBIRD_VITE_MANIFEST="$manifest" bundle exec rails runner script/check_vite_release.rb
+          FEDIBIRD_VITE_MANIFEST="$manifest" CDN_HOST=https://cdn.example.test/prefix bundle exec rails runner script/check_vite_release.rb
           sha256sum --check --quiet "$RUNNER_TEMP/webpack.sha256"
       - name: Check Vite upgrade and rollback with the compiled service worker
         if: matrix.rails == 'production' && !matrix.ruby
