@@ -48,7 +48,10 @@ end
 
 themes = YAML.safe_load_file('config/themes.yml').keys
 themes.each { |name| check_entry!(manifest, entries, name, 'css') }
-packs = Dir.glob('app/javascript/packs/*.js').map { |path| File.basename(path, '.js') }
+packs = Dir.glob('**/*.{js,ts,tsx}', base: 'app/javascript/packs').filter_map do |path|
+  # Match Webpack's path-complete-extname and skip type declarations.
+  path.sub(%r{\.[^/]+\z}, '') unless path.end_with?('.d.ts')
+end
 locales = Dir.glob('app/javascript/mastodon/locales/*.json').reject { |path| path.match?(/defaultMessages|whitelist/) }
 packs.concat(locales.map { |path| "locale_#{File.basename(path, '.json')}" })
 (packs | %w(application public error locale_en locale_ja)).each { |name| check_entry!(manifest, entries, name, 'js') }

@@ -44,6 +44,7 @@ module.exports = {
     'import/resolver': {
       node: {
         paths: ['app/javascript'],
+        extensions: ['.js', '.json', '.node', '.ts', '.tsx'],
       },
     },
   },
@@ -183,6 +184,8 @@ module.exports = {
       'always',
       {
         js: 'never',
+        ts: 'never',
+        tsx: 'never',
       },
     ],
     'import/newline-after-import': 'error',
