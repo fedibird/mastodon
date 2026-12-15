@@ -344,7 +344,7 @@ it:
       enable: Abilita
       enabled: Abilitato
       enabled_msg: Questa emoji è stata abilitata con successo
-      image_hint: "%{types} fino a %{kbsize} KB"
+      image_hint: "%{types} di dimensioni inferiori a %{kbsize} KiB"
       list: Includi nell'elenco
       listed: Elencato
       new:

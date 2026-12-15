@@ -217,7 +217,7 @@ kk:
       enable: Қосу
       enabled: Қосылды
       enabled_msg: Эмодзи сәтті қосылды
-      image_hint: "%{types} %{kbsize}KB"
+      image_hint: "%{types}, %{kbsize} KiB-тан аз"
       list: Тізім
       listed: Тізілді
       new:

@@ -263,7 +263,7 @@ oc:
       enable: Activar
       enabled: Activat
       enabled_msg: Aqueste emoji es ben activat
-      image_hint: "%{types} cap a %{kbsize}Ko"
+      image_hint: "%{types} de mens de %{kbsize} Kio"
       list: Listar
       listed: Listat
       new:

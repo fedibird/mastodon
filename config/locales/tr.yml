@@ -344,7 +344,7 @@ tr:
       enable: Etkinleştir
       enabled: Etkin
       enabled_msg: Bu emojiyi başarıyla etkinleştirdi
-      image_hint: "%{kbsize} KB'a kadar %{types}"
+      image_hint: "%{kbsize} KiB'den küçük %{types}"
       list: Liste
       listed: Listelenen
       new:

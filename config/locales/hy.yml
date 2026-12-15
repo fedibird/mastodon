@@ -295,7 +295,7 @@ hy:
       enable: Միացնել
       enabled: Միացուած
       enabled_msg: Յաջողութեամբ միացուեց էմոջին
-      image_hint: "%{types} մինչեւ %{kbsize}KB"
+      image_hint: "%{types}՝ %{kbsize} KiB-ից փոքր"
       list: Ցանկ
       listed: Ցուցակագրուած
       new:

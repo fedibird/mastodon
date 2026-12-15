@@ -700,7 +700,7 @@ ja:
       fetch: 再取得
       go_to_index: 一覧へ（保存しない）
       image: 画像
-      image_hint: "%{kbsize}KBまでの%{types}画像を利用できます"
+      image_hint: "%{kbsize} KiB未満の%{types}画像を利用できます"
       image_meta: 画像情報
       is_based_on:
         category: コピー元のカテゴリー

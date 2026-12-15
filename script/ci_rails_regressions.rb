@@ -11,6 +11,7 @@ Dir.chdir(File.expand_path('..', __dir__))
 # that deleting or renaming a file cannot silently reduce regression coverage.
 files = %w(
   spec/controllers/activitypub/statuses_controller_spec.rb
+  spec/controllers/admin/custom_emojis_controller_spec.rb
   spec/controllers/settings/preferences/appearance_controller_spec.rb
   spec/controllers/settings/two_factor_authentication/webauthn_credentials_controller_spec.rb
   spec/controllers/statuses_controller_spec.rb

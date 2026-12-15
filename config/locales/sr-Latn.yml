@@ -111,7 +111,7 @@ sr-Latn:
       emoji: Emotikon
       enable: Omogući
       enabled_msg: Emotikon uspešno omogućen
-      image_hint: "%{types} do %{kbsize}KB"
+      image_hint: "%{types} manje od %{kbsize} KiB"
       listed: Izlistan
       new:
         title: Dodaj novi proizvoljni emotikon

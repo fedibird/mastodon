@@ -352,7 +352,7 @@ gd:
       enable: Cuir an comas
       enabled: Chaidh a chur an comas
       enabled_msg: Chaidh an t-Emoji sin a chur an comas
-      image_hint: "%{types} suas ri %{kbsize}KB"
+      image_hint: "%{types} nas lugha na %{kbsize} KiB"
       list: Liosta
       listed: Liostaichte
       new:

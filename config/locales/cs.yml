@@ -352,7 +352,7 @@ cs:
       enable: Povolit
       enabled: Povoleno
       enabled_msg: Emoji bylo úspěšně povoleno
-      image_hint: "%{types} až do %{kbsize} KB"
+      image_hint: "%{types} menší než %{kbsize} KiB"
       list: Uvést
       listed: Uvedeno
       new:

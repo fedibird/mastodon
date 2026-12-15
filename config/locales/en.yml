@@ -713,7 +713,7 @@ en:
       fetch: Refetch
       go_to_index: Go to index
       image: Image
-      image_hint: "%{types} up to %{kbsize}KB"
+      image_hint: "%{types} under %{kbsize} KiB"
       image_meta: Image information
       is_based_on:
         category: Category to copy from

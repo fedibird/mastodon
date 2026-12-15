@@ -342,7 +342,7 @@ sq:
       enable: Aktivizoje
       enabled: I aktivizuar
       enabled_msg: Ai emoxhi u aktivizua me sukses
-      image_hint: "%{types} deri %{kbsize}KB"
+      image_hint: "%{types} më pak se %{kbsize} KiB"
       list: Vëre në listë
       listed: Në listë
       new:

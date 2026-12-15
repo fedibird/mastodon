@@ -141,7 +141,7 @@ ka:
       emoji: ემოჯი
       enable: ჩართვა
       enabled_msg: წარმატებით ჩაირთო ეს ემოჯი
-      image_hint: "%{types} %{kbsize}კბმდე"
+      image_hint: "%{types}, %{kbsize} KiB-ზე ნაკლები"
       listed: ჩამოთვლილი
       new:
         title: ახალი პერსონალიზირებული ემოჯის დამატება

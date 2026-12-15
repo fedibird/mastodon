@@ -250,7 +250,7 @@ ms:
       disabled_msg: Emoji tersebut berjaya dilumpuhkan
       enable: Bolehkan
       enabled_msg: Emoji tersebut berjaya dibolehkan
-      image_hint: "%{types}, maksimum %{kbsize}KB"
+      image_hint: "%{types}, kurang daripada %{kbsize} KiB"
       listed: Disenaraikan
       new:
         title: Tambah emoji sendiri baru

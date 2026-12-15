@@ -344,7 +344,7 @@ fr:
       enable: Activer
       enabled: Activé
       enabled_msg: Émoji activé avec succès
-      image_hint: "%{types} de moins de %{kbsize} Ko"
+      image_hint: "%{types} de moins de %{kbsize} Kio"
       list: Lister
       listed: Listé
       new:

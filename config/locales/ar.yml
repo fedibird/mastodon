@@ -324,7 +324,7 @@ ar:
       enable: تفعيل
       enabled: مُشغَّل
       enabled_msg: تم تنشيط ذاك الإيموجي بنجاح
-      image_hint: ملف %{types} إلى غاية حجم %{kbsize} ك.ب
+      image_hint: ملف %{types} بحجم أقل من %{kbsize} KiB
       list: القائمة
       listed: مُدرَج
       new:

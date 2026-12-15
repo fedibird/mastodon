@@ -344,7 +344,7 @@ de:
       enable: Aktivieren
       enabled: Aktiviert
       enabled_msg: Das Emoji wurde aktiviert
-      image_hint: "%{types} bis zu %{kbsize} kB"
+      image_hint: "%{types} unter %{kbsize} KiB"
       list: Liste
       listed: Gelistet
       new:

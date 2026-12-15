@@ -301,7 +301,7 @@ pt-BR:
       enable: Ativar
       enabled: Ativado
       enabled_msg: Emoji ativado com sucesso
-      image_hint: "%{types} de até %{kbsize}KB"
+      image_hint: "%{types} com menos de %{kbsize} KiB"
       list: Listar
       listed: Listado
       new:

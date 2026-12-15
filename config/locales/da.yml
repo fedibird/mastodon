@@ -344,7 +344,7 @@ da:
       enable: Aktivér
       enabled: Aktiveret
       enabled_msg: Denne emoji blev aktiveret
-      image_hint: "%{types} op til %{kbsize}KB"
+      image_hint: "%{types} under %{kbsize} KiB"
       list: Oplist
       listed: Oplistet
       new:

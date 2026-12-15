@@ -220,7 +220,7 @@ en_GB:
       emoji: Emoji
       enable: Enable
       enabled_msg: Successfully enabled that emoji
-      image_hint: "%{types} up to %{kbsize}KB"
+      image_hint: "%{types} under %{kbsize} KiB"
       listed: Listed
       new:
         title: Add new custom emoji

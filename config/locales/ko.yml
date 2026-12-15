@@ -340,7 +340,7 @@ ko:
       enable: 활성화
       enabled: 활성됨
       enabled_msg: 성공적으로 활성화하였습니다
-      image_hint: "%{kbsize}KB 이하의 %{types}"
+      image_hint: "%{kbsize} KiB 미만의 %{types}"
       list: 목록
       listed: 목록에 실림
       new:

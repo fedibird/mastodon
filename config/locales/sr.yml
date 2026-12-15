@@ -170,7 +170,7 @@ sr:
       emoji: Емоџи
       enable: Омогући
       enabled_msg: Емоџи успешно омогућен
-      image_hint: "%{types} до %{kbsize}KB"
+      image_hint: "%{types} мање од %{kbsize} KiB"
       listed: Излистан
       new:
         title: Додај нови произвољни емоџи

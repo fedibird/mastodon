@@ -263,7 +263,7 @@ sv:
       enable: Aktivera
       enabled: Aktiverad
       enabled_msg: Aktiverade den emoji utan problem
-      image_hint: "%{types} upp till %{kbsize}KB"
+      image_hint: "%{types} under %{kbsize} KiB"
       list: Lista
       listed: Noterade
       new:

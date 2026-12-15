@@ -291,7 +291,7 @@ zh-TW:
       enable: 啟用
       enabled: 已啟用
       enabled_msg: 已啟用表情符號
-      image_hint: "%{types} 格式, 最大 %{kbsize}KB"
+      image_hint: "%{types} 格式，小於 %{kbsize} KiB"
       list: 列表
       listed: 已顯示
       new:
