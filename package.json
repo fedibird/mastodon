@@ -10,10 +10,11 @@
     "build:production": "cross-env RAILS_ENV=production NODE_ENV=production ./bin/webpack",
     "manage:translations": "node ./config/webpack/translationRunner.js",
     "start": "node ./streaming/index.js",
-    "test": "${npm_execpath} run test:lint:js && ${npm_execpath} run test:jest",
+    "test": "${npm_execpath} run test:lint:js && ${npm_execpath} run test:streaming:unit && ${npm_execpath} run test:jest",
     "test:lint": "${npm_execpath} run test:lint:js && ${npm_execpath} run test:lint:sass",
     "test:lint:js": "eslint --ext=js . --cache",
     "test:lint:sass": "sass-lint -v",
+    "test:streaming:unit": "node --test streaming/external_boost.test.js streaming/external_feed.test.js streaming/filtering.test.js",
     "test:jest": "cross-env NODE_ENV=test jest --coverage"
   },
   "repository": {
@@ -30,12 +31,18 @@
     "projects": [
       "<rootDir>/app/javascript/mastodon"
     ],
+    "transformIgnorePatterns": [
+      "[/\\\\]node_modules[/\\\\](?!thumbhash[/\\\\])",
+      "[.]pnp[.][^/\\\\]+$"
+    ],
     "testPathIgnorePatterns": [
+      "<rootDir>/app/javascript/mastodon/features/ui/components/__tests__/status_list_split_mock[.]js$",
       "<rootDir>/node_modules/",
       "<rootDir>/vendor/",
       "<rootDir>/config/",
       "<rootDir>/log/",
       "<rootDir>/public/",
+      "<rootDir>/streaming/(external_boost|external_boost_stream|external_feed|external_feed_stream|filtering|hashtag_local|preferences_stream)[.]test[.]js$",
       "<rootDir>/tmp/"
     ],
     "setupFiles": [

@@ -2,7 +2,7 @@
 
 module Admin::GroupAdministrationHelper
   def group_admin_yes_no(value)
-    t(value ? 'admin.group_administration.yes' : 'admin.group_administration.no')
+    value ? t('admin.group_administration.yes') : t('admin.group_administration.no')
   end
 
   def group_creation_state_label(state)
@@ -13,6 +13,13 @@ module Admin::GroupAdministrationHelper
     GroupManagement.local_functional_person?(request.requester_account)
   end
 
+  # i18n-tasks-use t('admin.group_creation_requests.handoff_states.absent')
+  # i18n-tasks-use t('admin.group_creation_requests.handoff_states.copied')
+  # i18n-tasks-use t('admin.group_creation_requests.handoff_states.exhausted')
+  # i18n-tasks-use t('admin.group_creation_requests.handoff_states.failed')
+  # i18n-tasks-use t('admin.group_creation_requests.handoff_states.pending')
+  # i18n-tasks-use t('admin.group_creation_requests.handoff_states.purged')
+  # i18n-tasks-use t('admin.group_creation_requests.handoff_states.staged')
   def group_creation_handoff_state(request)
     return :absent if request.nil? || request.icon_storage_key.blank?
     return :purged if request.icon_purged_at.present?

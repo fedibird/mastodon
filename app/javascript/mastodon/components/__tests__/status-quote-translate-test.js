@@ -237,6 +237,6 @@ describe.each([
 
 describe('Status Redux state mapping', () => {
   it('returns plain props while a status is temporarily null', () => {
-    expect(mapStateToProps(store.getState(), { status: null })).toEqual({ quote_muted: false });
+    expect(mapStateToProps(store.getState(), { status: null })).toEqual({ quote_muted: false, screenReaderPoll: null });
   });
 });

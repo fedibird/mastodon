@@ -17,7 +17,7 @@ en_GB:
         digest: Only sent after a long period of inactivity and only if you have received any personal messages in your absence
         discoverable_html: The <a href="%{path}" target="_blank">directory</a> lets people find accounts based on interests and activity. Requires at least %{min_followers} followers
         email: You will be sent a confirmation e-mail
-        fields: You can have up to 4 items displayed as a table on your profile
+        fields: You can have up to %{size} items displayed as a table on your profile
         header: PNG, GIF or JPG. At most %{size}. Will be downscaled to %{dimensions}px
         inbox_url: Copy the URL from the frontpage of the relay you want to use
         irreversible: Filtered toots will disappear irreversibly, even if filter is later removed
@@ -34,7 +34,7 @@ en_GB:
         setting_noindex: Affects your public profile and status pages
         setting_show_application: The application you use to toot will be displayed in the detailed view of your toots
         username: Your username will be unique on %{domain}
-        whole_word: "When on, a word boundary is required at each end of the keyword that starts or ends with a word character. Word characters include letters in any language, such as Japanese, not only English letters and digits. The keyword does not have to be entirely alphanumeric. An end that is a symbol does not get a boundary. For example, cat matches a separate cat, not category or bobcat. #tag starts with a symbol, so there is no boundary before it, but it does not match #tags. Japanese ねこ also requires a boundary at both ends, so it does not match あねこ or これはねこです."
+        whole_word: 'When on, a word boundary is required at each end of the keyword that starts or ends with a word character. Word characters include letters in any language, such as Japanese, not only English letters and digits. The keyword does not have to be entirely alphanumeric. An end that is a symbol does not get a boundary. For example, cat matches a separate cat, not category or bobcat. #tag starts with a symbol, so there is no boundary before it, but it does not match #tags. Japanese ねこ also requires a boundary at both ends, so it does not match あねこ or これはねこです.'
       featured_tag:
         name: 'You might want to use one of these:'
       imports:

@@ -1,0 +1,69 @@
+name: Check JS dependencies
+
+on:
+  push:
+    branches: [fedibird, main]
+  pull_request:
+    branches: [fedibird, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Install Corepack for both Node versions
+        run: |
+          npm install --prefix "$RUNNER_TEMP/corepack" --ignore-scripts --no-audit --no-fund corepack@0.36.0
+          echo "$RUNNER_TEMP/corepack/node_modules/.bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/yarn-cache
+          key: yarn-${{ runner.os }}-${{ runner.arch }}-${{ matrix.node }}-${{ hashFiles('package.json', 'yarn.lock') }}
+      - name: Install with the pinned Yarn and check the lockfile
+        id: install
+        env:
+          YARN_CACHE_FOLDER: ${{ runner.temp }}/yarn-cache
+        run: |
+          node --version
+          corepack yarn --version
+          corepack yarn install --frozen-lockfile --non-interactive
+          git diff --exit-code HEAD -- package.json yarn.lock
+      - name: Run streaming unit tests without database services
+        run: corepack yarn test:streaming:unit
+      - name: Run all WebUI tests and verify the report
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: bash
+        run: |
+          tests=(
+            app/javascript/mastodon/__tests__/theme_preview-test.js
+            app/javascript/mastodon/utils/__tests__/appearance_preferences-test.js
+            app/javascript/mastodon/utils/__tests__/media_gallery_layout-test.js
+            app/javascript/mastodon/utils/__tests__/timeline_layout-test.js
+            app/javascript/mastodon/utils/__tests__/searchability-test.js
+          )
+          for file in "${tests[@]}"; do
+            test -f "$file" || { echo "Missing smoke test: $file" >&2; exit 1; }
+          done
+          reports=$(mktemp -d "$RUNNER_TEMP/jest.XXXXXXXX")
+          corepack yarn --silent jest --ci --listTests --json --maxWorkers=2 > "$reports/list.json"
+          corepack yarn --silent jest --ci --maxWorkers=2 --json --outputFile="$reports/result.json"
+          node script/check_webui_jest.mjs "$reports/list.json" "$reports/result.json"
