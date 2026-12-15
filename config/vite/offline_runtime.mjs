@@ -3,12 +3,11 @@
 export async function install() {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
 
-  const controlled = navigator.serviceWorker.controller;
   try {
     await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-    if (controlled) return;
 
-    // Include the initial module graph which loaded before clients.claim().
+    // Another tab can claim this page after it fetched its initial assets
+    // but before install() runs. Report them even with a controller.
     const { active } = await navigator.serviceWorker.ready;
     if (document.readyState !== 'complete') {
       await new Promise(resolve => window.addEventListener('load', resolve, { once: true }));

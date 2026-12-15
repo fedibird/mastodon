@@ -16,7 +16,7 @@ import integrity from 'vite-plugin-manifest-sri';
 import { aliases } from '../config/vite/legacy.mjs';
 import { install } from '../config/vite/offline_runtime.mjs';
 import { buildViteWorker } from './build_vite_worker.mjs';
-import { checkWorker, notificationApi } from './fixtures/vite_release/worker_checks.mjs';
+import { checkWorker, notificationApi, waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
 import { stageViteAssets } from './stage_vite_assets.mjs';
 
 async function release(version, root) {
@@ -67,6 +67,7 @@ function offlineRelease() {
     entry: '/vite/' + entry.file,
     lazy: '/vite/' + lazy.file,
     theme: '/vite/' + theme.file,
+    contrast: '/vite/' + manifest['app/javascript/styles/contrast.scss'].file,
     corrupt: '/vite/' + manifest['tmp/vite-packs/locale_fr.js'].file,
     privateAsset: '/vite/' + manifest['tmp/vite-packs/locale_de.js'].file,
     html: `<!doctype html><html lang="ja"><link rel="icon" href="data:,">
@@ -177,13 +178,13 @@ async function check(browser, origin) {
 
   updating = true;
   await restored.evaluate(async () => (await navigator.serviceWorker.ready).update());
-  await restored.waitForFunction(async () => {
+  await waitForWorkerCondition(restored, async () => {
     const registration = await navigator.serviceWorker.ready;
     return registration.waiting?.state === 'installed' && registration.active === navigator.serviceWorker.controller;
   });
   await Promise.all(context.pages().map(page => page.close()));
   const afterUpdate = await openTab();
-  await afterUpdate.waitForFunction(async () => {
+  await waitForWorkerCondition(afterUpdate, async () => {
     const registrations = await navigator.serviceWorker.getRegistrations();
     const [registration] = registrations;
     return registrations.length === 1 && !registration.installing && !registration.waiting &&

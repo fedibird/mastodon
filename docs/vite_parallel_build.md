@@ -275,9 +275,10 @@ tabs can delay activation. Reopen the app online after activation to
 populate the cache for the new release. Restore the original worker when
 returning to Webpacker.
 
-The worker handles only exact, same-origin Vite static asset URLs. On the
-first visit the registration module reports resources observed during
-startup, including scripts and styles loaded before the worker took control.
+The worker handles only exact, same-origin Vite static asset URLs. On each
+visit the registration module reports resources observed during startup.
+Another tab can cause a worker to take control after an asset loads and
+before the application registers the worker.
 The worker checks this list against its own manifest. It also handles
 subsequent requests for scripts, styles, fonts, images and workers. It
 fetches without credentials or redirects, checks integrity, and stores
