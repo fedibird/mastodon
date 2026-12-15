@@ -254,7 +254,7 @@ sk:
       enable: Povoľ
       enabled: Povolené
       enabled_msg: Emoji bolo úspešne povolené
-      image_hint: PNG do 50KB
+      image_hint: "%{types} do %{kbsize}KB"
       list: Zoznam
       listed: V zozname
       new:
