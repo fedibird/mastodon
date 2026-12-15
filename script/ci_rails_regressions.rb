@@ -26,7 +26,9 @@ files = %w(
   spec/lib/emoji_mutes/preference_spec.rb
   spec/lib/emoji_mutes/reaction_projection_spec.rb
   spec/lib/webauthn/legacy_credential_compatibility_spec.rb
+  spec/mailers/admin_mailer_spec.rb
   spec/mailers/notification_mailer_spec.rb
+  spec/mailers/user_mailer_spec.rb
   spec/models/custom_emoji_size_spec.rb
   spec/models/user_otp_spec.rb
   spec/models/webauthn_credentials_spec.rb
@@ -35,6 +37,7 @@ files = %w(
   spec/requests/api/v1/emoji_mute_notifications_spec.rb
   spec/requests/api/v1/fedibird/emoji_mute_preference_spec.rb
   spec/requests/api/v1/fedibird/emoji_mutes_spec.rb
+  spec/requests/statsd_instrumentation_spec.rb
   spec/serializers/web/admin_notification_title_spec.rb
   spec/serializers/web/notification_serializer_spec.rb
   spec/services/activitypub/outgoing_rdf_contract_spec.rb
