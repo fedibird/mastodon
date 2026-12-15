@@ -1,7 +1,8 @@
 # Comparing Vite with Webpacker
 
 Webpacker still serves the application. The Vite build is an offline check.
-It has no Rails helper, development server, service worker or deployment step.
+Only the test controller loads the Vite helpers. There is no Vite development
+server, service worker or deployment step.
 Do not publish its output.
 
 ## Running the comparison
@@ -45,6 +46,32 @@ Webpacker locale inputs keep their checksums.
 - Map `media/images/…` to `app/javascript/images/…` in the Vite manifest.
   Images used only by Rails must still be emitted. Shared CSS can belong
   to imported chunks, so looking at the entry alone is insufficient.
+
+## Checking the Rails markup
+
+Use the test database and Redis setup from the test asset job. With the
+Vite output present, run:
+
+```sh
+RAILS_ENV=test bundle exec rspec spec/lib/vite/manifest_spec.rb
+RAILS_ENV=test bundle exec rails runner script/check_vite_views.rb
+```
+
+The runner includes `Vite::PackHelper` only on an unrouted controller.
+It renders the home page and six additional layouts using test data for
+navigation, user state and settings. It checks the HTML over simulated
+HTTPS with a local origin and a CDN path prefix. `/vite/` is only the
+candidate URL prefix. No route or static file server is installed.
+
+The layouts link shared styles before the selected theme. The helper
+walks the application's static imports in dependency order to find the
+shared CSS. It excludes dynamic imports and deduplicates by file. The
+check fails if another pack needs additional initial styles. There is no
+separate common script. Locale and page modules run in document order.
+Only the four features explicitly requested by the home template receive
+modulepreload tags. SRI is checked against the files for these links and
+direct script and stylesheet tags. This does not check browser enforcement
+or integrity of transitive imports.
 
 ## Before switching
 
