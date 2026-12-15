@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 source 'https://rubygems.org'
-ruby '>= 2.7.0', '< 3.3.0'
+ruby '>= 3.2.0', '< 3.5.0'
 
 gem 'pkg-config', '~> 1.4'
 
@@ -28,12 +28,12 @@ gem 'active_model_serializers', '~> 0.10'
 gem 'active_record_extended', '~> 3.5.0'
 gem 'order_as_specified'
 gem 'addressable', '~> 2.8'
-gem 'bootsnap', '~> 1.18.0', require: false
+gem 'bootsnap', '~> 1.27.0', require: false
 gem 'browser'
 gem 'charlock_holmes', '~> 0.7.7'
 gem 'iso-639'
 gem 'chewy', '~> 7.6'
-gem 'cld3', '~> 3.5.3'
+gem 'cld3', '~> 3.7.0'
 gem 'devise', '~> 4.9'
 gem 'devise-two-factor', '~> 4.1.1'
 
@@ -120,6 +120,7 @@ end
 group :test do
   gem 'capybara', '~> 3.35'
   gem 'climate_control', '~> 0.2'
+  gem 'drb', '~> 2.2', require: false
   gem 'faker', '~> 2.18'
   gem 'microformats', '~> 4.2'
   gem 'rails-controller-testing', '~> 1.0'

@@ -97,6 +97,8 @@ RSpec.describe BatchedRemoveStatusService do
   let(:manager) { FeedManager.instance }
 
   it 'unpushes once per active home feed across follows and subscriptions' do
+    follower = Fabricate(:user).account
+    follower.follow!(author)
     subscriber = Fabricate(:user).account
     owner.follow!(author)
     [owner, subscriber].each { |account| Fabricate(:account_subscribe, account: account, target_account: author) }
@@ -107,20 +109,23 @@ RSpec.describe BatchedRemoveStatusService do
 
     expect(manager).to have_received(:unpush_from_home).with(owner, status).once
     expect(manager).to have_received(:unpush_from_home).with(subscriber, status).once
-    expect(manager).to have_received(:unpush_from_home).twice
+    expect(manager).to have_received(:unpush_from_home).with(follower, status).once
+    expect(manager).to have_received(:unpush_from_home).exactly(3).times
   end
 
   it 'unpushes once per list across membership and subscriptions' do
     owner.follow!(author)
-    lists = Array.new(2) { Fabricate(:list, account: owner) }
-    Fabricate(:list_account, account: author, list: lists.first)
-    lists.each { |list| Fabricate(:account_subscribe, account: owner, target_account: author, list: list) }
+    member_only = Fabricate(:list, account: owner)
+    subscription_only = Fabricate(:list, account: owner)
+    both = Fabricate(:list, account: owner)
+    [member_only, both].each { |list| Fabricate(:list_account, account: author, list: list) }
+    [subscription_only, both].each { |list| Fabricate(:account_subscribe, account: owner, target_account: author, list: list) }
     allow(manager).to receive(:unpush_from_list)
 
     described_class.new.send(:unpush_from_list_timelines, author, [status])
 
-    lists.each { |list| expect(manager).to have_received(:unpush_from_list).with(list, status).once }
-    expect(manager).to have_received(:unpush_from_list).twice
+    [member_only, subscription_only, both].each { |list| expect(manager).to have_received(:unpush_from_list).with(list, status).once }
+    expect(manager).to have_received(:unpush_from_list).exactly(3).times
   end
 end
 
