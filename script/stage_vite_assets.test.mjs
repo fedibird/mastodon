@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { buildViteWorker } from './build_vite_worker.mjs';
 import { stageViteAssets } from './stage_vite_assets.mjs';
 
 function fixture(t) {
@@ -99,4 +100,34 @@ test('keeps the store outside the build directory and the Rails public root', t 
   for (const path of [source, join(source, 'assets'), 'public', '.']) {
     assert.throws(() => stageViteAssets(source, path), /Unsafe store location/);
   }
+});
+
+test('the optional worker accepts only a staged, hash-bound asset list', t => {
+  const { manifests, manifest, stage } = fixture(t);
+  const path = stage();
+  const worker = buildViteWorker('// base worker', path);
+  assert(worker.startsWith('// base worker\n'));
+  assert(worker.includes(manifest.lazy.file));
+  assert(worker.includes(manifest.lazy.integrity));
+  assert(!worker.includes('dynamicImports'));
+  assert.throws(() => buildViteWorker('', 'manifest.json'), /absolute/);
+
+  const alias = join(manifests, 'alias.json');
+  symlinkSync(path, alias);
+  assert.throws(() => buildViteWorker('', alias), /manifest file/);
+
+  function invalid() {
+    const bytes = JSON.stringify(manifest);
+    const name = createHash('sha256').update(bytes).digest('hex') + '.json';
+    const file = join(manifests, name);
+    writeFileSync(file, bytes);
+    return file;
+  }
+  manifest.lazy.integrity = 'none';
+  assert.throws(() => buildViteWorker('', invalid()), /integrity/);
+  manifest.lazy.file = '../api/v1/accounts';
+  assert.throws(() => buildViteWorker('', invalid()), /hashed Vite path/);
+  const renamed = join(manifests, '0'.repeat(64) + '.json');
+  writeFileSync(renamed, readFileSync(path));
+  assert.throws(() => buildViteWorker('', renamed), /manifest digest/);
 });

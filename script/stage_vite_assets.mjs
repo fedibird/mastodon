@@ -15,7 +15,7 @@ function readFile(path) {
   return readFileSync(path);
 }
 
-function validate(manifest) {
+export function validateManifest(manifest) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('Invalid Vite manifest');
   const chunks = Object.values(manifest);
   if (!chunks.some(chunk => chunk?.isEntry === true)) {
@@ -61,7 +61,7 @@ export function stageViteAssets(build, store) {
   const assets = directory(join(source, 'assets'));
   const metadata = directory(join(source, '.vite'));
   const bytes = readFile(join(metadata, 'manifest.json'));
-  const files = validate(JSON.parse(bytes));
+  const files = validateManifest(JSON.parse(bytes));
   const id = createHash('sha256').update(bytes).digest('hex');
 
   mkdirSync(store, { recursive: true });
@@ -103,5 +103,5 @@ export function stageViteAssets(build, store) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv.length !== 3 || !process.argv[2]) throw new Error('Usage: node script/stage_vite_assets.mjs STORE');
-  console.log(stageViteAssets('tmp/vite-build', process.argv[2]));
+  process.stdout.write(stageViteAssets('tmp/vite-build', process.argv[2]) + '\n');
 }

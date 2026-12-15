@@ -100,28 +100,51 @@ async function offlineTab(context, origin, release, cold) {
   assert.equal(response.status(), 200);
   assert(response.fromServiceWorker());
   assert.equal(await response.text(), release.html);
-  if (cold && failed.includes(release.entry)) {
-    // Only the known cold-cache entry miss is diagnostic during comparison.
-    assert.deepEqual(failed, [release.entry]);
-    const gap = 'Offline HTML recovered, Vite entry unavailable without the HTTP cache';
-    if (process.argv.includes('--require-cold-start')) throw new Error(gap);
-    console.warn(gap);
-    return;
-  }
   assert.deepEqual(failed, []);
-  assert.equal(await page.evaluate(() => window.loadFeature()), release.version);
+  assert(await page.evaluate(() => window.loadFeature()));
   if (cold) process.stdout.write('Verified offline startup without the HTTP cache\n');
+}
+
+async function checkAssetPolicy(page, { corrupt, privateAsset, entry }) {
+  const result = await page.evaluate(async ({ bad, restricted, script }) => {
+    navigator.serviceWorker.controller.postMessage({
+      type: 'fedibird:vite-assets', urls: [location.origin + '/unlisted-12345678.js'],
+    });
+    const rejected = await import(bad).then(() => false, () => true);
+    await import(restricted);
+    const query = await fetch(script + '?query');
+    const authorized = await fetch(script, { headers: { Authorization: 'Bearer fixture' }, cache: 'no-store' });
+    const cache = await caches.open('fedibird-vite-v1');
+    const urls = (await cache.keys()).map(request => new URL(request.url));
+    return [rejected, Boolean(window.corrupt), await query.text(), await authorized.text(),
+      urls.some(url => [bad, restricted].includes(url.pathname) || url.search.includes('query'))];
+  }, { bad: corrupt, restricted: privateAsset, script: entry });
+  assert.deepEqual(result, [true, false, 'bypass', 'bypass', false]);
 }
 
 export async function checkWorker(browser, origin, release, disconnect) {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
+    await page.goto(origin + '/setup');
+    await page.evaluate(async () => {
+      for (const name of ['fedibird-vite-v1', 'unrelated']) {
+        const cache = await caches.open(name);
+        await cache.put('/stale', new Response('previous release'));
+      }
+    });
     await page.goto(origin);
     await page.waitForFunction(() => window.loadFeature && navigator.serviceWorker.controller);
-    assert.equal(await page.evaluate(() => window.loadFeature()), release.version);
+    assert(await page.evaluate(() => window.loadFeature()));
+    await page.waitForFunction(async paths => {
+      const cache = await caches.open('fedibird-vite-v1');
+      const cached = (await cache.keys()).map(request => new URL(request.url).pathname);
+      return !cached.includes('/stale') && paths.every(path => cached.includes(path));
+    }, [release.entry, release.lazy, release.theme], { timeout: 10000 });
+    assert(await page.evaluate(async () => Boolean(await caches.match('/stale', { cacheName: 'unrelated' }))));
     const session = await context.newCDPSession(page);
     await checkPush(page, session, origin);
+    await checkAssetPolicy(page, release);
 
     // Block both page and worker network access. Use a different document so
     // the original tab's JS module map cannot satisfy the dynamic import.

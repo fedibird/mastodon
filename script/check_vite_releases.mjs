@@ -14,6 +14,8 @@ import { build } from 'vite';
 import integrity from 'vite-plugin-manifest-sri';
 
 import { aliases } from '../config/vite/legacy.mjs';
+import { install } from '../config/vite/offline_runtime.mjs';
+import { buildViteWorker } from './build_vite_worker.mjs';
 import { checkWorker, notificationApi } from './fixtures/vite_release/worker_checks.mjs';
 import { stageViteAssets } from './stage_vite_assets.mjs';
 
@@ -56,7 +58,30 @@ const application = readFileSync(output + '/' + manifest['app/javascript/packs/a
 assert(application.includes('/sw.js'), 'Missing worker registration in the Vite application');
 assert(!application.includes('offline-plugin: runtime was installed without OfflinePlugin'));
 
-const worker = readFileSync('public/sw.js', 'utf8');
+// Run a real locale, theme, and lazy feature without mounting a signed-in UI.
+function offlineRelease() {
+  const entry = manifest['tmp/vite-packs/locale_ja.js'];
+  const theme = manifest['app/javascript/styles/application.scss'];
+  const lazy = manifest['app/javascript/mastodon/features/keyboard_shortcuts/index.js'];
+  return {
+    entry: '/vite/' + entry.file,
+    lazy: '/vite/' + lazy.file,
+    theme: '/vite/' + theme.file,
+    corrupt: '/vite/' + manifest['tmp/vite-packs/locale_fr.js'].file,
+    privateAsset: '/vite/' + manifest['tmp/vite-packs/locale_de.js'].file,
+    html: `<!doctype html><html lang="ja"><link rel="icon" href="data:,">
+      <script id="initial-state" type="application/json">{"meta":{"locale":"ja"}}</script>
+      <link id="theme" rel="stylesheet" integrity="${theme.integrity}" href="/vite/${theme.file}">
+      <script type="module" integrity="${entry.integrity}" src="/vite/${entry.file}" onload="window.localeLoaded = true"></script>
+      <script type="module">
+        (${install})();
+        window.loadFeature = async () => Boolean(window.localeLoaded && document.getElementById('theme').sheet &&
+          (await import('/vite/${lazy.file}')).default);
+      </script></html>`,
+  };
+}
+
+let worker = readFileSync('public/sw.js', 'utf8');
 const files = new Map();
 const requests = new Set();
 let current;
@@ -85,6 +110,7 @@ const server = createServer((req, res) => {
   // Force network reads during rollback checks. The offline phase switches
   // successful Vite responses to the Nginx cache policy.
   res.setHeader('Cache-Control', path.startsWith('/packs/') ? 'public, max-age=3600' : 'no-store');
+  if (path === '/setup') return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html>');
   if (path === '/') {
     res.setHeader('Content-Type', 'text/html');
     return res.end(current.html);
@@ -92,10 +118,14 @@ const server = createServer((req, res) => {
   if (path.endsWith('.js')) res.setHeader('Content-Type', 'text/javascript');
   // A byte-only update exercises the waiting lifecycle without changing worker logic.
   if (path === '/sw.js') return res.end(updating ? worker + '\n// update\n' : worker);
-  if (/^\/vite\/assets\/[\w.-]+\.js$/.test(path)) {
+  if (path.endsWith('.css')) res.setHeader('Content-Type', 'text/css');
+  if (/^\/vite\/assets\/[\w.-]+\.[a-z0-9]+$/i.test(path)) {
     try {
+      if (req.url.endsWith('?query') || req.headers.authorization === 'Bearer fixture') return res.end('bypass');
       const bytes = readFileSync(join(root, 'store/public', path));
       if (immutable) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      if (path === current.corrupt) return res.end('window.corrupt = true;');
+      if (path === current.privateAsset) res.setHeader('Cache-Control', 'private, no-store');
       return res.end(bytes);
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
@@ -162,12 +192,15 @@ async function check(browser, origin) {
   assert.deepEqual(errors, []);
   await context.close();
 
-  // Start over with the unmodified worker and the staged Nginx cache policy.
+  // Start over with the optional Vite worker and the staged Nginx cache policy.
   updating = false;
   immutable = true;
-  await checkWorker(browser, origin, first, value => {
+  current = offlineRelease();
+  worker = buildViteWorker(worker, stageViteAssets(output, join(root, 'store')));
+  await checkWorker(browser, origin, current, value => {
     disconnected = value;
   });
+  assert(!requests.has('/unlisted-12345678.js'), 'Worker fetched an unlisted URL');
 }
 
 let browser;
