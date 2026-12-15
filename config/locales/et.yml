@@ -264,7 +264,7 @@ et:
       enable: Luba
       enabled: Lubatud
       enabled_msg: Selle emotikoni lubamine õnnestus
-      image_hint: PNG kuni 50KB
+      image_hint: "%{types} kuni %{kbsize}KB"
       list: Loend
       listed: Nimekirjastatud
       new:

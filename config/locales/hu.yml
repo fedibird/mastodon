@@ -346,7 +346,7 @@ hu:
       enable: Engedélyezés
       enabled: Engedélyezve
       enabled_msg: Emodzsji engedélyezve
-      image_hint: PNG (maximális méret 50KB)
+      image_hint: "%{types} (maximális méret %{kbsize}KB)"
       list: Listázás
       listed: Listázva
       new:

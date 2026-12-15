@@ -212,7 +212,7 @@ kab:
       enable: Rmed
       enabled: Yermed
       enabled_msg: Imuji yermed mebla ugur
-      image_hint: PNG n ddaw n 50KT
+      image_hint: "%{types} n ddaw n %{kbsize}KT"
       list: Umuγ
       new:
         title: Timerna n imuji udmawan amaynut

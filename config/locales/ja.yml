@@ -716,7 +716,7 @@ ja:
         high: 高い要確認シグナルのみ
         low: 低以上
         medium: 中以上
-        off: 介入しない
+        'off': 介入しない
       operations:
         account_migration: アカウントの引っ越し
         follow_import: フォローインポート

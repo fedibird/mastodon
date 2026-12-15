@@ -731,7 +731,7 @@ en:
         high: High review-signal only
         low: Low and above
         medium: Medium and above
-        off: No intervention
+        'off': No intervention
       operations:
         account_migration: Account migration
         follow_import: Follow import
