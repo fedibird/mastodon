@@ -34,6 +34,10 @@ module Vite
       @common_styles = styles_for('application').freeze
     end
 
+    def file?(file)
+      @files.key?(file)
+    end
+
     def entry(name, extension)
       asset_for(@entries.fetch(name), extension)
     end

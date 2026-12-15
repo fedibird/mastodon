@@ -7,6 +7,10 @@ import { load } from 'js-yaml';
 import legacy, { aliases } from '../config/vite/legacy.mjs';
 import generateLocalePacks from '../config/webpack/generateLocalePacks.js';
 
+// Keep the offline comparison separate from the opt-in Rails development build.
+const development = process.argv.includes('--development');
+if (development) process.env.NODE_ENV = 'development';
+
 const source = 'app/javascript';
 const { static_assets_extensions: extensions } = load(readFileSync('config/webpacker.yml', 'utf8')).production;
 const input = {};
@@ -30,6 +34,7 @@ for (const [name, file] of Object.entries(load(readFileSync('config/themes.yml',
 }
 
 await build({
+  mode: development ? 'development' : 'production',
   configFile: false,
   logLevel: 'warn',
   envDir: false,
@@ -70,7 +75,8 @@ await build({
     },
   },
   build: {
-    outDir: 'tmp/vite-build',
+    outDir: development ? 'tmp/vite-development' : 'tmp/vite-build',
+    minify: development ? false : undefined,
     manifest: true,
     assetsInlineLimit: 0,
     rolldownOptions: { input },

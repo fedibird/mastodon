@@ -6,6 +6,14 @@ Rails.application.configure do
   # since you don't have to restart the web server when you make code changes.
   config.cache_classes = false
 
+  if ENV['FEDIBIRD_VITE'] == 'true'
+    require_relative '../../lib/vite/development'
+
+    config.x.vite_build = Vite::Development::Build.new(Rails.root.join('tmp/vite-development'))
+    config.middleware.insert_after Rack::Sendfile, Vite::Development::Assets, config.x.vite_build
+    Webpacker::Helper.prepend(Vite::Development::Helper)
+  end
+
   # Do not eager load code on boot.
   config.eager_load = false
 

@@ -12,6 +12,7 @@
     "build:development": "cross-env RAILS_ENV=development NODE_ENV=development ./bin/webpack",
     "build:production": "cross-env RAILS_ENV=production NODE_ENV=production ./bin/webpack",
     "build:vite": "node script/build_vite.mjs",
+    "build:vite:development": "node script/build_vite.mjs --development",
     "manage:translations": "node ./config/webpack/translationRunner.js",
     "start": "node ./streaming/index.js",
     "test": "yarn run typecheck && yarn run test:lint:js && yarn run test:streaming:unit && yarn run test:jest",
