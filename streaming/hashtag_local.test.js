@@ -65,8 +65,10 @@ const openSse = (path) => new Promise((resolve, reject) => {
 });
 
 const readHttp = (path) => new Promise((resolve, reject) => {
-  http.get(`${BASE}${path}`, res => {
+  // The startup poll cannot retry until the previous request settles.
+  http.get(`${BASE}${path}`, { signal: AbortSignal.timeout(4000) }, res => {
     const chunks = [];
+    res.on('error', reject);
     res.on('data', chunk => chunks.push(chunk));
     res.on('end', () => {
       resolve({
