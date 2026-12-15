@@ -4,6 +4,8 @@
 abort 'Expected isolated Rails test database' unless Rails.env.test? && ActiveRecord::Base.connection_db_config.database == 'fedibird_ci_test' && ENV['DB_HOST'] == '127.0.0.1'
 abort 'Expected isolated Redis' unless URI(ENV.fetch('REDIS_URL')).host == '127.0.0.1'
 
+abort 'Expected HTTP loopback for browser session checks' if Rails.configuration.x.use_https
+
 require 'capybara'
 require 'English'
 require_relative '../lib/vite/release'

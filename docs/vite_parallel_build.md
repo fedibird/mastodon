@@ -345,7 +345,10 @@ separate verification.
 The default Ruby test job also uses a disposable PostgreSQL database and
 Redis instance to run `script/check_vite_sessions.rb`. It builds production
 Webpacker packs for the worker and selects a staged Vite release only in
-the test runner. The Rails server binds to loopback. The check enables
+the test runner. The Rails server binds to HTTP loopback. Set
+`LOCAL_HTTPS=false` only on that runner so Rails writes the session cookie
+on this connection. The browser verifies the cookie and form token before
+submitting the form. The check enables
 CSRF protection, creates two confirmed users and passes their generated
 credentials to a child process over stdin.
 

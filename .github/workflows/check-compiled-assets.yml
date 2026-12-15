@@ -191,5 +191,8 @@ jobs:
             manifest=$(node script/stage_vite_assets.mjs "$store")
             node script/build_vite_worker.mjs "$manifest" "$store/public/sw.js"
             CHROME_BIN=$(command -v google-chrome)
-            CHROME_BIN="$CHROME_BIN" FEDIBIRD_VITE_MANIFEST="$manifest" bundle exec rails runner script/check_vite_sessions.rb
+            # The test server binds only to HTTP loopback. Match its cookie
+            # settings for this runner without changing the other Rails tests.
+            LOCAL_HTTPS=false CHROME_BIN="$CHROME_BIN" FEDIBIRD_VITE_MANIFEST="$manifest" \
+              bundle exec rails runner script/check_vite_sessions.rb
           fi

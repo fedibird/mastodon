@@ -16,11 +16,18 @@ assert.notEqual(viewers[0].id, viewers[1].id);
 
 async function checkViewer(page, viewer, other) {
   const form = page.locator('form[action="/auth/sign_in"]');
+  await form.waitFor();
+  assert((await page.context().cookies(origin)).some(cookie => cookie.name === '_mastodon_session'), 'Missing Rails session cookie');
+  assert(await form.locator('input[name="authenticity_token"]').evaluate(input => Boolean(input.value)), 'Missing form token');
   await form.locator('input[name="user[email]"]').fill(viewer.email);
   await form.locator('input[name="user[password]"]').evaluate((field, password) => {
     field.value = password;
   }, viewer.password);
-  await form.locator('[type="submit"]').click();
+  const [login] = await Promise.all([
+    page.waitForResponse(response => response.url() === origin + '/auth/sign_in' && response.request().method() === 'POST'),
+    form.locator('[type="submit"]').click(),
+  ]);
+  assert([302, 303].includes(login.status()), 'Expected successful Rails sign-in redirect');
   await page.locator('#mastodon textarea').first().waitFor();
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   await page.goto(origin + '/web/timelines/home');
