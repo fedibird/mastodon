@@ -31,7 +31,12 @@
     "projects": [
       "<rootDir>/app/javascript/mastodon"
     ],
+    "transformIgnorePatterns": [
+      "[/\\\\]node_modules[/\\\\](?!thumbhash[/\\\\])",
+      "[.]pnp[.][^/\\\\]+$"
+    ],
     "testPathIgnorePatterns": [
+      "<rootDir>/app/javascript/mastodon/features/ui/components/__tests__/status_list_split_mock[.]js$",
       "<rootDir>/node_modules/",
       "<rootDir>/vendor/",
       "<rootDir>/config/",
