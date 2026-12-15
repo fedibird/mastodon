@@ -151,10 +151,14 @@ release could start an older application against the wrong manifest.
 The filename proves which bytes were loaded. It cannot identify the Git
 revision that produced them.
 
-For an isolated production boot check, use the same temporary keys and
-domain as the compiled-assets workflow. After staging, run:
+For an isolated production boot check, use the same temporary keys,
+domain and disposable PostgreSQL and Redis services as the compiled-assets
+workflow. Production eager loading needs the database schema. Use a
+fresh CI database with the schema loaded and no production credentials.
+After staging, run both checks in separate processes:
 
 ```sh
+RAILS_ENV=production FEDIBIRD_VITE=true bundle exec rails runner script/check_vite_release.rb
 RAILS_ENV=production FEDIBIRD_VITE_MANIFEST="$manifest" CDN_HOST=https://cdn.example.test/prefix \
   bundle exec rails runner script/check_vite_release.rb
 ```
