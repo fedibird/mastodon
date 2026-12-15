@@ -104,7 +104,7 @@ jobs:
             export SECRET_KEY_BASE OTP_SECRET
           fi
           bundle exec rails assets:precompile
-          git diff --exit-code HEAD -- Gemfile Gemfile.lock package.json yarn.lock
+          git diff --exit-code HEAD -- Gemfile Gemfile.lock package.json streaming/package.json yarn.lock
       - name: Verify manifest integrity, entrypoints and static error page
         run: |
           bundle exec ruby script/check_compiled_assets.rb

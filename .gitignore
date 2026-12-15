@@ -27,6 +27,7 @@
 .env.production
 .env.development
 /node_modules/
+/streaming/node_modules/
 /build/
 
 # Ignore Vagrant files
