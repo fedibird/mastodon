@@ -526,23 +526,6 @@ end
 RSpec.describe Status, 'emoji reaction cache lock', type: :model do
   self.use_transactional_tests = false
 
-  # Transactional fixtures pin every thread to the main connection via
-  # lock_thread. A marker on that connection would run inside the refresh
-  # transaction and could not block on the row lock.
-  def with_dedicated_connection
-    pool = ActiveRecord::Base.connection_pool
-    pool.lock_thread = false
-    conn = pool.checkout
-    pool.instance_variable_get(:@thread_cached_conns)[Thread.current] = conn
-    yield
-  ensure
-    if conn
-      conn.rollback_db_transaction if conn.open_transactions.positive?
-      pool.instance_variable_get(:@thread_cached_conns)&.delete(Thread.current)
-      pool.checkin(conn)
-    end
-  end
-
   it 'does not let a refresh clear a dirty mark that arrived while the cache was generated' do
     account = Fabricate(:account)
     status = Fabricate(:status, account: account)
@@ -553,9 +536,7 @@ RSpec.describe Status, 'emoji reaction cache lock', type: :model do
     errors = Queue.new
     refresher = nil
     marker = nil
-    pool = ActiveRecord::Base.connection_pool
-    pool.lock_thread = false
-    ActiveRecord::Base.clear_active_connections!
+    ActiveRecord::Base.connection_handler.clear_active_connections!
 
     allow(status).to receive(:generate_grouped_emoji_reactions).and_wrap_original do |original|
       started << ActiveRecord::Base.connection.raw_connection.backend_pid
@@ -564,7 +545,7 @@ RSpec.describe Status, 'emoji reaction cache lock', type: :model do
     end
 
     refresher = Thread.new do
-      with_dedicated_connection do
+      ConcurrentSpecConnections.with_connections do
         status.refresh_grouped_emoji_reactions!
       end
     rescue StandardError => e
@@ -575,7 +556,7 @@ RSpec.describe Status, 'emoji reaction cache lock', type: :model do
     marker_pid = Queue.new
 
     marker = Thread.new do
-      with_dedicated_connection do
+      ConcurrentSpecConnections.with_connections do
         marker_pid << ActiveRecord::Base.connection.raw_connection.backend_pid
         Status.find(status.id).mark_grouped_emoji_reactions_dirty!
       end
@@ -616,8 +597,7 @@ RSpec.describe Status, 'emoji reaction cache lock', type: :model do
     release << true if defined?(release) && release
     refresher&.join(2)
     marker&.join(2)
-    pool.lock_thread = true if defined?(pool) && pool
-    ActiveRecord::Base.clear_active_connections!
+    ActiveRecord::Base.connection_handler.clear_active_connections!
     if defined?(status) && status&.id
       StatusStat.where(status_id: status.id).delete_all
       EmojiReaction.where(status_id: status.id).delete_all

@@ -8,7 +8,6 @@ RSpec.describe 'Group initial follow concurrency' do
   before do
     load Rails.root.join('db', 'seeds', '03_roles.rb')
     Setting.group_creation_requests = true
-    ActiveRecord::Base.connection_pool.lock_thread = false
     @created_request_ids = []
     @created_user_ids = []
   end
@@ -16,7 +15,6 @@ RSpec.describe 'Group initial follow concurrency' do
   after do
     cleanup!
     Setting.group_creation_requests = false
-    ActiveRecord::Base.connection_pool.lock_thread = true
   end
 
   def track_user(user)
@@ -67,7 +65,7 @@ RSpec.describe 'Group initial follow concurrency' do
     done = Queue.new
     threads = Array.new(2) do
       Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
+        ConcurrentSpecConnections.with_connections do
           start.pop
           GroupInitialFollows::Perform.call(GroupInitialFollow.find(record_id))
           done << true
@@ -104,7 +102,7 @@ RSpec.describe 'Group initial follow concurrency' do
     release = Queue.new
     outcome = Queue.new
     worker = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
+      ConcurrentSpecConnections.with_connections do
         GroupInitialFollows::Perform.call(GroupInitialFollow.find(record_id), after_claim: lambda {
           started << true
           release.pop
@@ -138,7 +136,7 @@ RSpec.describe 'Group initial follow concurrency' do
     b_result = Queue.new
 
     stale = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
+      ConcurrentSpecConnections.with_connections do
         GroupInitialFollows::Perform.call(GroupInitialFollow.find(record_id), after_claim: lambda {
           a_ready << true
           a_go.pop
@@ -156,7 +154,7 @@ RSpec.describe 'Group initial follow concurrency' do
     GroupInitialFollow.find(record_id).update_columns(claim_expires_at: 1.minute.ago)
 
     newer = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
+      ConcurrentSpecConnections.with_connections do
         GroupInitialFollows::Perform.call(GroupInitialFollow.find(record_id), after_claim: lambda {
           row = GroupInitialFollow.find(record_id)
           b_ready << [row.claim_token, row.claim_expires_at]
@@ -195,7 +193,7 @@ RSpec.describe 'Group initial follow concurrency' do
     b_go = Queue.new
 
     stale = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
+      ConcurrentSpecConnections.with_connections do
         GroupInitialFollows::Perform.call(GroupInitialFollow.find(record_id), after_claim: lambda {
           a_ready << true
           a_go.pop
@@ -209,7 +207,7 @@ RSpec.describe 'Group initial follow concurrency' do
     a_ready.pop
     GroupInitialFollow.find(record_id).update_columns(claim_expires_at: 1.minute.ago)
     newer = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
+      ConcurrentSpecConnections.with_connections do
         GroupInitialFollows::Perform.call(GroupInitialFollow.find(record_id), after_claim: lambda {
           row = GroupInitialFollow.find(record_id)
           b_ready << row.claim_token
@@ -254,7 +252,7 @@ RSpec.describe 'Group initial follow concurrency' do
     end
 
     first = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
+      ConcurrentSpecConnections.with_connections do
         GroupInitialFollows::Perform.call(GroupInitialFollow.find(record_id))
       end
     end

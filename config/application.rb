@@ -49,6 +49,14 @@ module Mastodon
   class Application < Rails::Application
     # Initialize configuration defaults for originally generated Rails version.
     config.load_defaults 6.1
+    # Rails 7.2 no longer writes the 6.1 cache format. Keep writes readable by Rails 7.0 and 7.1.
+    config.active_support.cache_format_version = 7.0
+
+    # Preserve the local keys previously loaded by Rails from secrets.yml.
+    if Rails.env.local? && !ENV.key?('SECRET_KEY_BASE') && !ENV.key?('SECRET_KEY_BASE_DUMMY') && !Rails.application.credentials.secret_key_base
+      config.secret_key_base = Rails.application.config_for(:secrets).secret_key_base
+    end
+
     config.add_autoload_paths_to_load_path = false
 
     # Settings in config/environments/* take precedence over those specified here.
