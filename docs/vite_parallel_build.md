@@ -250,8 +250,42 @@ unchanged.
 This exercises the staging command's file handling and the actual Webpacker
 worker. The browser check uses fixture pages on a loopback server.
 Keep the Webpacker packs available while the worker still precaches them.
-It does not yet precache Vite files. Web Push delivery, offline WebUI
-startup and real CDN retention need separate checks.
+It does not yet precache Vite files. The following checks distinguish
+the cached page from the modules needed to run it.
+
+## Offline navigation and Push
+
+The same command opens a second, isolated Chrome context with the
+unmodified production worker. It serves fixture modules with the Nginx
+immutable cache policy, loads the lazy feature online and then cuts off
+both the browser network and loopback server responses. A fresh tab at
+`/web/home` must get the cached HTML from the service worker, run the Vite
+entry and import the feature from the warm HTTP cache. After reconnecting,
+a successful fixture sign-out must remove the root HTML from `mastodon-web`.
+
+The check also clears Chrome's HTTP cache while keeping Cache Storage.
+The current worker can recover the HTML but the Vite entry is then
+unavailable. The normal comparison reports this known gap. Before switching
+the default to Vite, require the entry and lazy feature to work in that
+case too. Run the stricter check with:
+
+```sh
+CHROME_BIN="$(command -v google-chrome)" node script/check_vite_releases.mjs --require-cold-start
+```
+
+This command currently exits unsuccessfully. A passing warm-cache check
+alone is insufficient for a rollout. These are small fixture builds,
+not the authenticated WebUI or a test of a production CDN.
+
+While online, Chrome's DevTools protocol delivers three synthetic Push
+events to the actual root registration. The fixture serves fake notification
+data on loopback and replaces the operating system notification interface
+inside the disposable worker. It checks the Japanese mention, a content
+warning with the body and preview hidden, the fallback after an API error,
+and that these API responses are absent from Cache Storage. It uses no
+real accounts, tokens or push subscriptions. Subscription, encrypted
+delivery, OS display, notification clicks and real devices still require
+separate checks.
 
 ## Before switching
 

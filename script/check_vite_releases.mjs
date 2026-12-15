@@ -8,10 +8,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { chromium } from 'playwright-core';
+// Vite 8 provides only package exports, which the legacy ESLint resolver cannot read.
+// eslint-disable-next-line import/no-unresolved
 import { build } from 'vite';
 import integrity from 'vite-plugin-manifest-sri';
 
 import { aliases } from '../config/vite/legacy.mjs';
+import { checkWorker, notificationApi } from './fixtures/vite_release/worker_checks.mjs';
 import { stageViteAssets } from './stage_vite_assets.mjs';
 
 async function release(version, root) {
@@ -39,6 +42,7 @@ async function release(version, root) {
   const lazy = chunks.find(chunk => chunk.isDynamicEntry);
   return {
     version,
+    entry: '/vite/' + entry.file,
     html: `<!doctype html><link rel="icon" href="data:,"><script type="module" integrity="${entry.integrity}" src="/vite/${entry.file}"></script>`,
     lazy: '/vite/' + lazy.file,
   };
@@ -57,6 +61,8 @@ const files = new Map();
 const requests = new Set();
 let current;
 let updating = false;
+let disconnected = false;
+let immutable = false;
 
 // Serve just the generated packs and the two external worker assets.
 for (const file of readdirSync('public/packs', { recursive: true, withFileTypes: true })) {
@@ -72,9 +78,12 @@ for (const path of ['/emoji/1f602.svg', '/emoji/sheet_15.png']) {
 const root = mkdtempSync(join(tmpdir(), 'vite-releases-'));
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
+  if (disconnected) return req.socket.destroy();
   requests.add(path);
-  // Let Chrome cache the worker's Webpacker precache batch. Force network
-  // reads for Vite chunks so a warm browser cannot hide missing files.
+  if (path.startsWith('/api/v1/notifications/')) return notificationApi(req, res, path);
+  if (path === '/auth/sign_out' && req.method === 'POST') return res.writeHead(204).end();
+  // Force network reads during rollback checks. The offline phase switches
+  // successful Vite responses to the Nginx cache policy.
   res.setHeader('Cache-Control', path.startsWith('/packs/') ? 'public, max-age=3600' : 'no-store');
   if (path === '/') {
     res.setHeader('Content-Type', 'text/html');
@@ -85,14 +94,16 @@ const server = createServer((req, res) => {
   if (path === '/sw.js') return res.end(updating ? worker + '\n// update\n' : worker);
   if (/^\/vite\/assets\/[\w.-]+\.js$/.test(path)) {
     try {
-      return res.end(readFileSync(join(root, 'store/public', path)));
+      const bytes = readFileSync(join(root, 'store/public', path));
+      if (immutable) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.end(bytes);
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
   }
   if (files.has(path)) return res.end(files.get(path));
   if (path !== '/favicon.ico') console.warn('Missing test asset:', path);
-  res.writeHead(404).end();
+  return res.writeHead(404).end();
 });
 
 async function check(browser, origin) {
@@ -150,6 +161,13 @@ async function check(browser, origin) {
   });
   assert.deepEqual(errors, []);
   await context.close();
+
+  // Start over with the unmodified worker and the staged Nginx cache policy.
+  updating = false;
+  immutable = true;
+  await checkWorker(browser, origin, first, value => {
+    disconnected = value;
+  });
 }
 
 let browser;
@@ -158,7 +176,7 @@ try {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   await check(browser, `http://127.0.0.1:${server.address().port}`);
-  console.log('Verified Vite lazy imports across upgrade and rollback, root worker installation and update');
+  process.stdout.write('Verified Vite lazy imports across upgrade and rollback, root worker installation and update\n');
 } finally {
   server.close();
   rmSync(root, { recursive: true, force: true });
