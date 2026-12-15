@@ -1,0 +1,80 @@
+name: Check compiled assets
+
+on:
+  push:
+    branches: [fedibird, main]
+  pull_request:
+    branches: [fedibird, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rails: test
+            without: development:production
+          - rails: production
+            without: development:test
+    env:
+      RAILS_ENV: ${{ matrix.rails }}
+      BUNDLE_WITHOUT: ${{ matrix.without }}
+      BUNDLE_FROZEN: 'true'
+      YARN_PRODUCTION: 'false'
+      LOCAL_DOMAIN: ci.example.test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libicu-dev libidn-dev libpq-dev libprotobuf-dev protobuf-compiler
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          bundler-cache: true
+          cache-version: assets-${{ matrix.rails }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Provide the pinned Yarn to Rails and Webpacker
+        run: |
+          npm install --prefix "$RUNNER_TEMP/corepack" --ignore-scripts --no-audit --no-fund corepack@0.36.0
+          bin="$RUNNER_TEMP/corepack/node_modules/.bin"
+          "$bin/corepack" enable --install-directory "$bin" yarn
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "YARN_CACHE_FOLDER=$RUNNER_TEMP/yarn-cache" >> "$GITHUB_ENV"
+      - name: Restore locked dependencies
+        run: |
+          bundle check
+          yarn --version
+          yarn install --frozen-lockfile --non-interactive
+      - name: Compile with temporary keys
+        env:
+          NODE_OPTIONS: --max-old-space-size=4500
+        run: |
+          if [[ "$RAILS_ENV" == production ]]; then
+            export NODE_ENV=production
+            SECRET_KEY_BASE=$(openssl rand -hex 64)
+            OTP_SECRET=$(openssl rand -hex 64)
+            export SECRET_KEY_BASE OTP_SECRET
+          fi
+          bundle exec rails assets:precompile
+          git diff --exit-code HEAD -- Gemfile Gemfile.lock package.json yarn.lock
+      - name: Verify manifest integrity, entrypoints and static error page
+        run: |
+          bundle exec ruby script/check_compiled_assets.rb
+          if [[ "$RAILS_ENV" == production ]]; then
+            node --check public/sw.js
+          fi
