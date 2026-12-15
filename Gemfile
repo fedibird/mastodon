@@ -33,7 +33,7 @@ gem 'browser'
 gem 'charlock_holmes', '~> 0.7.7'
 gem 'iso-639'
 gem 'chewy', '~> 7.6'
-gem 'cld3', '~> 3.5.3'
+gem 'cld3', '~> 3.7.0'
 gem 'devise', '~> 4.9'
 gem 'devise-two-factor'
 
