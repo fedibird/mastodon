@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { basename, extname, resolve } from 'node:path';
 import { build, normalizePath } from 'vite';
 import integrity from 'vite-plugin-manifest-sri';
 import { load } from 'js-yaml';
@@ -8,6 +8,7 @@ import legacy, { aliases } from '../config/vite/legacy.mjs';
 import generateLocalePacks from '../config/webpack/generateLocalePacks.js';
 
 const source = 'app/javascript';
+const { static_assets_extensions: extensions } = load(readFileSync('config/webpacker.yml', 'utf8')).production;
 const input = {};
 function addEntry(name, file) {
   if (Object.hasOwn(input, name)) throw new Error(`Duplicate entry: ${name}`);
@@ -42,7 +43,7 @@ await build({
       buildStart() {
         for (const path of readdirSync(`${source}/images`, { recursive: true })) {
           const file = normalizePath(`${source}/images/${path}`);
-          if (!statSync(file).isFile()) continue;
+          if (!extensions.includes(extname(file).toLowerCase()) || !statSync(file).isFile()) continue;
           this.emitFile({
             type: 'asset',
             name: basename(file),

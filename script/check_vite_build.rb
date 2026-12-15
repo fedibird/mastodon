@@ -68,12 +68,12 @@ end
   abort "OCR script changed: #{source}" unless File.binread(source) == File.binread(path)
 end
 
-images = webpack.keys.grep(%r{\Amedia/images/})
+images = webpack.keys.grep(%r{\Amedia/images/}).map { |name| name.sub(%r{\Amedia/}, 'app/javascript/') }
 abort 'No Rails images in the Webpack manifest' if images.empty?
-images.each do |name|
-  source = name.sub(%r{\Amedia/}, 'app/javascript/')
+abort 'Unexpected Vite image set' unless images.sort == vite.keys.grep(%r{\Aapp/javascript/images/}).sort
+images.each do |source|
   file = vite.fetch(source).fetch('file')
-  abort "Image changed: #{name}" unless File.binread(source) == File.binread(File.join(output, file))
+  abort "Image changed: #{source}" unless File.binread(source) == File.binread(File.join(output, file))
 end
 
 puts "Verified Vite: #{files.size} files, #{entries.size} entries, #{themes.size} themes, #{locales.size} locales, #{images.size} images"
