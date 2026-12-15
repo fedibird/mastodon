@@ -49,6 +49,9 @@ jobs:
           git diff --exit-code HEAD -- package.json yarn.lock
       - name: Run streaming unit tests without database services
         run: corepack yarn test:streaming:unit
+      - name: Type-check the WebUI
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: corepack yarn typecheck
       - name: Run all WebUI tests and verify the report
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: bash

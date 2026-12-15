@@ -12,7 +12,7 @@ const localePackPaths = require('./generateLocalePacks');
 
 const extensionGlob = `**/*{${settings.extensions.join(',')}}*`;
 const entryPath = join(settings.source_path, settings.source_entry_path);
-const packPaths = sync(join(entryPath, extensionGlob));
+const packPaths = sync(join(entryPath, extensionGlob), { ignore: '**/*.d.ts' });
 
 module.exports = {
   entry: Object.assign(

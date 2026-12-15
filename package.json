@@ -10,7 +10,8 @@
     "build:production": "cross-env RAILS_ENV=production NODE_ENV=production ./bin/webpack",
     "manage:translations": "node ./config/webpack/translationRunner.js",
     "start": "node ./streaming/index.js",
-    "test": "${npm_execpath} run test:lint:js && ${npm_execpath} run test:streaming:unit && ${npm_execpath} run test:jest",
+    "test": "${npm_execpath} run typecheck && ${npm_execpath} run test:lint:js && ${npm_execpath} run test:streaming:unit && ${npm_execpath} run test:jest",
+    "typecheck": "tsc --noEmit",
     "test:lint": "${npm_execpath} run test:lint:js && ${npm_execpath} run test:lint:sass",
     "test:lint:js": "eslint --ext=js . --cache",
     "test:lint:sass": "sass-lint -v",
@@ -52,7 +53,8 @@
       "<rootDir>/app/javascript/mastodon/test_setup.js"
     ],
     "collectCoverageFrom": [
-      "app/javascript/mastodon/**/*.js",
+      "app/javascript/mastodon/**/*.{js,ts,tsx}",
+      "!app/javascript/mastodon/**/*.d.ts",
       "!app/javascript/mastodon/features/emoji/emoji_build.js",
       "!app/javascript/mastodon/features/emoji/emoji_unicode_mapping_data.js",
       "!app/javascript/mastodon/features/emoji/emoji_mart_search_data.js",
@@ -75,6 +77,7 @@
     "@babel/plugin-transform-runtime": "^7.14.5",
     "@babel/preset-env": "^7.15.0",
     "@babel/preset-react": "^7.14.5",
+    "@babel/preset-typescript": "7.28.5",
     "@babel/runtime": "^7.14.8",
     "@emoji-mart/data": "1.2.1",
     "@gamestdio/websocket": "^0.3.2",
@@ -192,6 +195,9 @@
   "devDependencies": {
     "@testing-library/jest-dom": "^5.14.1",
     "@testing-library/react": "^11.2.7",
+    "@types/jest": "26.0.24",
+    "@types/react": "16.14.72",
+    "@types/react-dom": "16.9.25",
     "babel-eslint": "^10.1.0",
     "babel-jest": "^27.0.6",
     "eslint": "^7.32.0",
@@ -204,10 +210,13 @@
     "react-intl-translations-manager": "^5.0.3",
     "react-test-renderer": "^16.14.0",
     "sass-lint": "^1.13.1",
+    "typescript": "6.0.3",
     "webpack-dev-server": "^3.11.2",
     "yargs": "^17.0.1"
   },
   "resolutions": {
+    "@types/jest": "26.0.24",
+    "@types/react": "16.14.72",
     "kind-of": "^6.0.3"
   },
   "optionalDependencies": {
