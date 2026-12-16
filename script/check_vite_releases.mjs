@@ -16,6 +16,7 @@ import integrity from 'vite-plugin-manifest-sri';
 import { aliases } from '../config/vite/legacy.mjs';
 import { install } from '../config/vite/offline_runtime.mjs';
 import { buildViteWorker } from './build_vite_worker.mjs';
+import { checkHomeRaces } from './fixtures/vite_release/home_checks.mjs';
 import { checkWebUi, webUiApi, webUiRelease } from './fixtures/vite_release/webui.mjs';
 import { checkWorker, notificationApi, waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
 import { stageViteAssets } from './stage_vite_assets.mjs';
@@ -199,7 +200,9 @@ async function check(browser, origin) {
   updating = false;
   immutable = true;
   current = offlineRelease();
-  worker = buildViteWorker(worker, stageViteAssets(output, join(root, 'store')));
+  const staged = stageViteAssets(output, join(root, 'store'));
+  await checkHomeRaces(buildViteWorker('', staged));
+  worker = buildViteWorker(worker, staged);
   await checkWorker(browser, origin, current, value => {
     disconnected = value;
   });

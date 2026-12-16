@@ -9,7 +9,7 @@ import { validateManifest } from './stage_vite_assets.mjs';
 // Embedded verbatim in the classic worker. No imports or outer bindings.
 function installViteAssets(entries) {
   // The Webpacker install handler reads this when the install event fires.
-  self.fedibirdViteAssets = true;
+  self.fedibirdViteAssets = { navigate, signOut };
   const assets = new Map(entries.map(([file, digest]) => [self.location.origin + '/vite/' + file, digest]));
   const open = () => caches.open('fedibird-vite-v1');
   const key = (url, digest) => url + '?integrity=' + digest;
@@ -87,6 +87,171 @@ function installViteAssets(entries) {
     }
   }
 
+  function references(html) {
+    const urls = [];
+    const attributes = html.matchAll(/\s(?:src|href)\s*=\s*["']([^"']+)["']/gi);
+    for (const [, value] of attributes) {
+      if (!value.includes('/vite/assets/')) continue;
+
+      // Rails can emit absolute URLs even for a same-origin asset host.
+      let url;
+      try {
+        url = new URL(value, self.location.origin);
+      } catch {
+        continue;
+      }
+      if (url.origin === self.location.origin && url.pathname.startsWith('/vite/assets/') &&
+          !/[?#]/.test(url.href)) urls.push(url.href);
+    }
+    return urls;
+  }
+
+  // Only the latest navigation can replace the shared home. Serialize
+  // mutations (including logout), never the network requests themselves.
+  let pending;
+  let sequence = 0;
+  let confirmed = 0;
+  let deletionPending = false;
+  const checking = new Set();
+  let mutations = Promise.resolve();
+  function mutate(action) {
+    const operation = mutations.then(action);
+    mutations = operation.catch(() => {});
+    return operation;
+  }
+
+  function discard() {
+    clearTimeout(pending?.timer);
+    pending = undefined;
+  }
+
+  // Run only inside mutate(). A confirmed response orders navigations,
+  // but it does not prove the old document was successfully invalidated.
+  async function reconcileHome(cache, current = null) {
+    const retry = deletionPending;
+    deletionPending = true;
+    const web = await cache;
+    let remove = retry || !current;
+    if (!remove) {
+      const saved = await web.match('/');
+      const before = saved?.status === 200 && session(await saved.text());
+      remove = saved && (!before || before.me !== current.me || before.token !== current.token);
+    }
+    if (remove) await web.delete('/', { ignoreVary: true });
+    deletionPending = false;
+    return web;
+  }
+
+  function signOut(cache) {
+    discard();
+    confirmed = ++sequence;
+    checking.clear();
+    return mutate(() => reconcileHome(cache)).catch(() => {});
+  }
+
+  function session(html) {
+    try {
+      const state = html.match(/<script\b[^>]*\sid=["']initial-state["'][^>]*>([^<]*)<\/script>/i);
+      const { me, access_token: token } = JSON.parse(state[1]).meta;
+      if (typeof me === 'string' && me && typeof token === 'string' && token) return { me, token, html };
+    } catch {
+      // A redirect, invalid document or anonymous home cannot retain a session.
+    }
+    return null;
+  }
+
+  // Cancel only our copy of a stalled body. Never block sign-out behind
+  // the network, or interpret a truncated response as a session change.
+  async function readHome(root) {
+    if (root.status !== 200 || !root.body) return null;
+    const reader = root.clone().body.getReader();
+    const decoder = new TextDecoder();
+    let expired = false;
+    const timeout = setTimeout(() => {
+      expired = true;
+      reader.cancel().catch(() => {});
+    }, 30000);
+    try {
+      let html = '';
+      while (!expired) {
+        const { done, value } = await reader.read();
+        if (expired) break;
+        if (done) return session(html + decoder.decode());
+        html += decoder.decode(value, { stream: true });
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function validateHome(candidate, root, cache) {
+    const after = await readHome(root);
+    if (after === undefined) return null;
+
+    return mutate(async () => {
+      // A superseded response can invalidate an older session, but never
+      // override a newer confirmed response or a completed sign-out.
+      if (candidate.sequence <= confirmed) return null;
+      confirmed = candidate.sequence;
+      const web = await reconcileHome(cache, after);
+      if (!after || !candidate.id || pending !== candidate) return null;
+      return { web, root, required: references(after.html) };
+    });
+  }
+
+  function navigate(event, network, cache) {
+    discard();
+    const id = event.request.mode === 'navigate' && event.resultingClientId;
+    const candidate = { id, sequence: ++sequence };
+    pending = candidate;
+    const online = network.then(response => {
+      if (candidate.sequence <= confirmed) return response;
+      if (pending === candidate) candidate.timer = setTimeout(discard, 30000);
+      candidate.ready = validateHome(candidate, response.clone(), cache)
+        .finally(() => checking.delete(candidate.ready));
+      checking.add(candidate.ready);
+      return response;
+    });
+    event.waitUntil(online.then(() => candidate.ready).catch(() => {}));
+    event.respondWith(online.catch(async () => {
+      // Only responses that already received headers can have session
+      // changes to apply. Each has an independent body deadline.
+      await Promise.allSettled([...checking]);
+      return mutate(async () => {
+        if (deletionPending) {
+          await reconcileHome(cache).catch(() => {});
+          return undefined;
+        }
+        return (await cache).match('/');
+      });
+    }));
+  }
+
+  // The existing post-load report proves the application ran in this
+  // document. A stylesheet can still have failed without blocking JS.
+  async function saveHome(candidate, reported) {
+    const home = await candidate.ready;
+    if (!home || pending !== candidate) return;
+    const urls = [...new Set([...home.required, ...reported])].filter(url => typeof url === 'string' &&
+      url.startsWith(self.location.origin + '/vite/assets/') && /\.(js|css)$/.test(url));
+    if (!urls.length) return;
+
+    const waiting = self.registration.waiting;
+    const cached = new Set((await (await open()).keys()).map(request => request.url));
+    for (const url of urls) {
+      const digest = assets.get(url) || (waiting && await waitingDigest(waiting, url));
+      if (!digest || !cached.has(key(url, digest))) return;
+    }
+    await mutate(async () => {
+      if (pending !== candidate || waiting !== self.registration.waiting) return;
+      discard();
+      await home.web.put('/', home.root);
+    });
+  }
+
   self.addEventListener('fetch', event => {
     const { request } = event;
     if (request.method !== 'GET' || request.headers.has('authorization') ||
@@ -117,7 +282,11 @@ function installViteAssets(entries) {
     async function warm() {
       while (urls.length) await load(urls.pop()).catch(() => {});
     }
-    event.waitUntil(Promise.all(Array.from({ length: 4 }, warm)));
+    const candidate = pending;
+    const warmed = Promise.all(Array.from({ length: 4 }, warm));
+    event.waitUntil(warmed.then(async () => {
+      if (candidate?.id && candidate.id === event.source.id) await saveHome(candidate, event.data.urls);
+    }).catch(() => {}));
   });
 
   self.addEventListener('activate', event => {
@@ -128,20 +297,7 @@ function installViteAssets(entries) {
       // different generation. Never persist a second copy of the document.
       const root = await caches.match('/', { cacheName: 'mastodon-web' });
       if (root) {
-        const references = (await root.text()).matchAll(/\s(?:src|href)\s*=\s*["']([^"']+)["']/gi);
-        for (const [, value] of references) {
-          if (!value.includes('/vite/assets/')) continue;
-
-          // Rails can emit absolute URLs even for a same-origin asset host.
-          let url;
-          try {
-            url = new URL(value, self.location.origin);
-          } catch {
-            continue;
-          }
-          if (url.origin === self.location.origin && url.pathname.startsWith('/vite/assets/') &&
-              !/[?#]/.test(url.href) && !assets.has(url.href)) return;
-        }
+        if (references(await root.text()).some(url => !assets.has(url))) return;
       }
       const stale = (await cache.keys()).filter(request => !keep.has(request.url));
       await Promise.all(stale.map(request => cache.delete(request)));
