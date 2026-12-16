@@ -57,6 +57,9 @@ assets = Rack::Static.new(
 )
 workers = %w(sw.js sw-next.js).map { |file| store.join('public', file).binread }
 app = lambda do |env|
+  # Chromium can check /sw.js outside Playwright's offline emulation.
+  next [503, { 'Cache-Control' => 'no-store' }, []] if store.join('offline').exist?
+
   index = store.join('use-next').exist? ? 1 : 0
   if env['PATH_INFO'] == '/sw.js'
     [200, { 'Content-Type' => 'application/javascript', 'Cache-Control' => 'no-store' }, [workers.fetch(index)]]

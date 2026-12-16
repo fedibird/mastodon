@@ -18,8 +18,10 @@ assert.notEqual(viewers[0].id, viewers[1].id);
 const selector = join(dirname(process.env.FEDIBIRD_VITE_MANIFEST), '..', 'use-next');
 const [first, second] = [process.env.FEDIBIRD_VITE_MANIFEST, process.env.FEDIBIRD_VITE_NEXT_MANIFEST].map(path => {
   const manifest = JSON.parse(readFileSync(path, 'utf8'));
+  const application = manifest['app/javascript/packs/application.js'];
   return {
-    entry: '/vite/' + manifest['app/javascript/packs/application.js'].file,
+    entry: '/vite/' + application.file,
+    integrity: application.integrity,
     lazy: '/vite/' + manifest['app/javascript/mastodon/features/keyboard_shortcuts/index.js'].file,
   };
 });
@@ -67,9 +69,9 @@ async function checkHome(page, viewer, other, release) {
 async function checkOfflineHome(page, viewer, other, token, release) {
   const context = page.context();
   const session = await context.newCDPSession(page);
-  // The worker fetches / even for /web/ navigations. Block its requests too.
-  const disconnect = route => route.abort('internetdisconnected');
-  await context.route('**/*', disconnect);
+  // Keep the server unavailable to browser-initiated worker updates too.
+  const offlineFlag = join(dirname(selector), 'offline');
+  writeFileSync(offlineFlag, '', { flag: 'wx' });
   try {
     await context.setOffline(true);
     await session.send('Network.clearBrowserCache');
@@ -93,7 +95,7 @@ async function checkOfflineHome(page, viewer, other, token, release) {
     await offline.close();
     process.stdout.write(`Verified offline signed-in home for release ${release === second ? 'B' : 'A'} without HTTP cache\n`);
   } finally {
-    await context.unroute('**/*', disconnect);
+    unlinkSync(offlineFlag);
     await context.setOffline(false);
     await session.detach();
   }
@@ -101,14 +103,26 @@ async function checkOfflineHome(page, viewer, other, token, release) {
 
 async function checkTransition(oldTab, viewer, other, token, from, to) {
   const context = oldTab.context();
-  if (to === second) writeFileSync(selector, '', { flag: 'wx' });
-  else unlinkSync(selector);
+  async function updateWorker(release) {
+    if (release === second) writeFileSync(selector, '', { flag: 'wx' });
+    else unlinkSync(selector);
 
-  await oldTab.evaluate(async () => (await navigator.serviceWorker.ready).update());
-  await waitForWorkerCondition(oldTab, async () => {
-    const registration = await navigator.serviceWorker.ready;
-    return registration.waiting?.state === 'installed' && registration.active === navigator.serviceWorker.controller;
-  });
+    await oldTab.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      window.previousWaiting = registration.waiting;
+      await registration.update();
+    });
+    await waitForWorkerCondition(oldTab, async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return registration.waiting !== window.previousWaiting && registration.waiting?.state === 'installed' &&
+        registration.active === navigator.serviceWorker.controller;
+    });
+  }
+
+  await updateWorker(to);
+
+  // Installation alone must not strand the cached home on an unseen release.
+  await checkOfflineHome(oldTab, viewer, other, token, from);
 
   // A new tab already gets the new HTML while the old worker still controls both.
   const newTab = await context.newPage();
@@ -126,6 +140,27 @@ async function checkTransition(oldTab, viewer, other, token, from, to) {
     const cache = await caches.open('fedibird-vite-v1');
     return registration.waiting?.state === 'installed' && Boolean(await cache.match(lazy, { ignoreSearch: true }));
   }, from.lazy);
+
+  // The target was unknown to the active worker. Check its exact digest key,
+  // then require a fresh offline tab to use it before the update activates.
+  assert(await newTab.evaluate(async ({ entry, integrity }) => {
+    const cache = await caches.open('fedibird-vite-v1');
+    return Boolean(await cache.match(entry + '?integrity=' + integrity));
+  }, to), 'Missing application module under the waiting manifest digest');
+  await checkOfflineHome(newTab, viewer, other, token, to);
+  assert(await oldTab.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return registration.waiting?.state === 'installed' && registration.active === navigator.serviceWorker.controller;
+  }), 'Expected the update to remain waiting throughout offline startup');
+  process.stdout.write(`Verified offline homes before and after visiting ${to === second ? 'B' : 'A'} while the update waits\n`);
+
+  if (to === second) {
+    // Restore A before B activates. No new online navigation has replaced B's home.
+    await updateWorker(first);
+    await checkOfflineHome(newTab, viewer, other, token, second);
+    process.stdout.write('Verified offline B after replacing its waiting worker with A\n');
+    await updateWorker(second);
+  }
 
   await Promise.all([oldTab.close(), newTab.close()]);
   const activated = await context.newPage();

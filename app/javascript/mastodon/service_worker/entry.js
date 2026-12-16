@@ -19,6 +19,10 @@ function fetchRoot() {
 // Cause a new version of a registered Service Worker to replace an existing one
 // that is already installed, and replace the currently active worker on open pages.
 self.addEventListener('install', function(event) {
+  // A waiting Vite worker has no assets cached yet. Keep the last visited
+  // home until an online navigation supplies the new release and its assets.
+  if (self.fedibirdViteAssets && self.registration.active) return;
+
   event.waitUntil(Promise.all([openWebCache(), fetchRoot()]).then(([cache, root]) => cache.put('/', root)));
 });
 self.addEventListener('activate', function(event) {

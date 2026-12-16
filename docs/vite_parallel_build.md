@@ -271,9 +271,9 @@ On an isolated host, serve that completed file as JavaScript at the
 original `/sw.js` URL with revalidation. Switch the worker together with
 the matching Rails release and manifest, including on rollback. Keep
 both generations of assets and the Webpacker packs available. Existing
-tabs can delay activation. Reopen the app online after activation to
-populate the cache for the new release. Restore the original worker when
-returning to Webpacker.
+tabs can delay activation. Reopen the app online after activation if
+the target release has not yet loaded online. Restore the original
+worker when returning to Webpacker.
 
 The worker handles only exact, same-origin Vite static asset URLs. On each
 visit the registration module reports resources observed during startup.
@@ -282,10 +282,48 @@ before the application registers the worker.
 The worker checks this list against its own manifest. It also handles
 subsequent requests for scripts, styles, fonts, images and workers. It
 fetches without credentials or redirects, checks integrity, and stores
-only successful public, immutable responses. Activation removes obsolete
-URL and digest pairs from `fedibird-vite-v1`. The existing HTML, sign-out
-and Push handlers retain their own storage rules.
+only successful public, immutable responses. Sign-out and Push keep
+their existing behavior.
 
+### While a Vite update waits
+
+Installing an optional worker over an active one leaves the cached root
+document alone. Until the next online visit, the last visited home and
+its assets still belong together. The first installation and ordinary
+Webpacker workers keep the original root fetch. If sign-out removed
+the root, updating a worker alone does not restore it, even if the
+assets are unchanged. Visit a signed-in /web/ page online to cache the
+current account's home. This avoids repopulating a signed-out home
+during a background update.
+
+After an online navigation the shared root document can reference the
+target release while the previous worker still controls the browser.
+For eligible same-origin Vite requests absent from its own manifest, the
+active worker asks the waiting worker for the exact URL's SHA-256 digest
+over a private message port. It checks that the same worker is still
+waiting when the reply arrives. A match uses the same integrity check,
+credential-free fetch and cache policy as a local manifest entry.
+An unknown URL, a changed worker or no reply within 1.5 seconds falls
+back to the original network request without writing the Vite cache.
+Window messages cannot supply digests. Neither worker forces activation.
+
+A later update can replace the waiting worker before it activates. The
+saved HTML still references the last visited release by hashed URL.
+If neither manifest covers such a URL and the network fetch rejects,
+look for a single matching digest key in `fedibird-vite-v1`. Require a
+same-origin network response with the exact original URL and public,
+immutable cache policy. Recompute SHA-256 over its bytes before serving
+it. A stored digest never authorizes a network download. An HTTP error
+response does not trigger this fallback.
+
+Activation normally removes obsolete URL and digest pairs. If the saved
+home still links to assets outside the activating manifest, defer pruning
+until a later activation so the last visited release remains available.
+This may temporarily retain more static files. There is still only one
+cached home document.
+
+Both releases need this support for the full transition. A previous
+worker without it cannot serve the next release's assets offline.
 Only resources successfully stored while online are available offline.
 Unvisited features, entries missing from the browser's resource timing
 buffer, quota eviction, cross-origin CDN assets and release transitions
@@ -377,14 +415,23 @@ the old tab must still load its own shortcuts module. After closing both
 tabs, reopen the home timeline online to populate the active worker's
 cache. The old module must disappear from Cache Storage.
 
-For the first user on A and the second user after each activation, the
-test then blocks network access, clears the HTTP cache and opens the home
-timeline in a fresh tab. The worker must serve the HTML and application
-module. Check the Japanese home heading, composer, username, account ID
-and session token, and reject any cached API requests. Restore connectivity
-before continuing or signing out. This covers a previously visited home.
-It leaves offline startup while a worker is waiting, eviction under
-storage pressure and cross-origin assets unverified.
+The first user checks offline startup on A. On each transition the
+second user checks it three times. While the update waits, a new offline
+tab must show the source home before visiting the target, then the
+target home after visiting it online. The target module must be cached
+under its manifest digest. Also replace the waiting B with A without
+visiting A, and check that the cached B still opens offline. Restore
+the B update. After activation, repeat the offline check
+on the target. Keep the old tab open through both waiting checks.
+
+Each check puts Chrome offline, makes the loopback server return 503
+even for browser-initiated worker updates and clears the HTTP cache.
+A fresh tab must receive the HTML and application module from the worker.
+Check the Japanese home heading, composer, username, account ID and
+session token, and reject any cached API requests. Restore connectivity
+before continuing or signing out. A disconnect during a partial page
+load, eviction under storage pressure and cross-origin assets remain
+unverified.
 
 ## Before switching
 
