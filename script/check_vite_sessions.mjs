@@ -26,23 +26,31 @@ const [first, second] = [process.env.FEDIBIRD_VITE_MANIFEST, process.env.FEDIBIR
 assert.notEqual(first.entry, second.entry);
 assert.notEqual(first.lazy, second.lazy);
 
-async function checkHome(page, viewer, other, release) {
-  await page.goto(origin + '/web/timelines/home');
+async function openHome(page, viewer, other, release) {
+  const response = await page.goto(origin + '/web/timelines/home');
+  assert.equal(response.status(), 200);
   await page.locator('#mastodon .column-header').filter({ hasText: 'ホーム' }).first().waitFor();
 
   assert.equal(await page.locator('script[type="module"][src^="/vite/assets/application-"]').getAttribute('src'), release.entry);
-  const token = await page.evaluate(async ({ id, username, previous }) => {
+  const token = await page.evaluate(({ id, username, previous }) => {
     const state = JSON.parse(document.getElementById('initial-state').textContent);
     const app = document.getElementById('mastodon');
     if (state.meta.me !== id || state.accounts[id]?.username !== username || state.accounts[previous]) return null;
     if (!app.innerText.includes('@' + username)) return null;
-    const response = await fetch('/api/v1/accounts/verify_credentials', {
-      headers: { Authorization: 'Bearer ' + state.meta.access_token },
-    });
-    if (!response.ok || (await response.json()).id !== id) return null;
     return state.meta.access_token;
   }, { id: viewer.id, username: viewer.username, previous: other.id });
-  assert(token, 'Expected the current Rails viewer in the Vite UI, initial state and API');
+  assert(token, 'Expected the current Rails viewer in the Vite UI and initial state');
+  return { response, token };
+}
+
+async function checkHome(page, viewer, other, release) {
+  const { token } = await openHome(page, viewer, other, release);
+  assert(await page.evaluate(async ({ id, value }) => {
+    const response = await fetch('/api/v1/accounts/verify_credentials', {
+      headers: { Authorization: 'Bearer ' + value },
+    });
+    return response.ok && (await response.json()).id === id;
+  }, { id: viewer.id, value: token }), 'Unexpected Rails viewer in the API');
 
   await waitForWorkerCondition(page, async ({ id, entry }) => {
     const root = await (await caches.open('mastodon-web')).match('/');
@@ -54,6 +62,41 @@ async function checkHome(page, viewer, other, release) {
   }, { id: viewer.id, entry: release.entry });
 
   return token;
+}
+
+async function checkOfflineHome(page, viewer, other, token, release) {
+  const context = page.context();
+  const session = await context.newCDPSession(page);
+  // The worker fetches / even for /web/ navigations. Block its requests too.
+  const disconnect = route => route.abort('internetdisconnected');
+  await context.route('**/*', disconnect);
+  try {
+    await context.setOffline(true);
+    await session.send('Network.clearBrowserCache');
+    const offline = await context.newPage();
+    const [{ response, token: cachedToken }, entry] = await Promise.all([
+      openHome(offline, viewer, other, release),
+      offline.waitForResponse(origin + release.entry),
+    ]);
+    assert.equal(entry.status(), 200);
+    assert(response.fromServiceWorker() && entry.fromServiceWorker(), 'Expected cached HTML and application module');
+    assert(cachedToken === token, 'Offline startup changed the session');
+    await offline.locator('#mastodon textarea').first().waitFor();
+    assert(await offline.evaluate(async () => {
+      if (navigator.onLine) return false;
+      for (const name of await caches.keys()) {
+        const requests = await (await caches.open(name)).keys();
+        if (requests.some(request => new URL(request.url).pathname.startsWith('/api/'))) return false;
+      }
+      return true;
+    }), 'Expected an offline browser without cached API responses');
+    await offline.close();
+    process.stdout.write(`Verified offline signed-in home for release ${release === second ? 'B' : 'A'} without HTTP cache\n`);
+  } finally {
+    await context.unroute('**/*', disconnect);
+    await context.setOffline(false);
+    await session.detach();
+  }
 }
 
 async function checkTransition(oldTab, viewer, other, token, from, to) {
@@ -95,6 +138,7 @@ async function checkTransition(oldTab, viewer, other, token, from, to) {
       registration.active === navigator.serviceWorker.controller && paths.has(current) && !paths.has(previous);
   }, { previous: from.lazy, current: to.entry });
   process.stdout.write(`Verified signed-in ${to === second ? 'upgrade' : 'rollback'}, old tab lazy load and worker activation\n`);
+  await checkOfflineHome(activated, viewer, other, token, to);
   return activated;
 }
 
@@ -118,6 +162,8 @@ async function checkViewer(page, viewer, other, rollout) {
   if (rollout) {
     page = await checkTransition(page, viewer, other, token, first, second);
     page = await checkTransition(page, viewer, other, token, second, first);
+  } else {
+    await checkOfflineHome(page, viewer, other, token, first);
   }
 
   await page.locator('#mastodon a[href="/auth/sign_out"]').first().press('Enter');
