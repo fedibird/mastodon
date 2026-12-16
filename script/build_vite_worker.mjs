@@ -128,9 +128,19 @@ function installViteAssets(entries) {
       // different generation. Never persist a second copy of the document.
       const root = await caches.match('/', { cacheName: 'mastodon-web' });
       if (root) {
-        const references = (await root.text()).matchAll(/\b(?:src|href)=["'](\/vite\/assets\/[\w.-]+)["']/gi);
-        for (const [, path] of references) {
-          if (!assets.has(self.location.origin + path)) return;
+        const references = (await root.text()).matchAll(/\s(?:src|href)\s*=\s*["']([^"']+)["']/gi);
+        for (const [, value] of references) {
+          if (!value.includes('/vite/assets/')) continue;
+
+          // Rails can emit absolute URLs even for a same-origin asset host.
+          let url;
+          try {
+            url = new URL(value, self.location.origin);
+          } catch {
+            continue;
+          }
+          if (url.origin === self.location.origin && url.pathname.startsWith('/vite/assets/') &&
+              !/[?#]/.test(url.href) && !assets.has(url.href)) return;
         }
       }
       const stale = (await cache.keys()).filter(request => !keep.has(request.url));
