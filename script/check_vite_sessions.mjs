@@ -77,7 +77,7 @@ async function checkHome(page, viewer, other, release) {
   return token;
 }
 
-async function checkOfflineHome(page, viewer, other, token, release) {
+async function withOfflinePage(page, check) {
   const context = page.context();
   const session = await context.newCDPSession(page);
   // Keep the server unavailable to browser-initiated worker updates too.
@@ -87,6 +87,29 @@ async function checkOfflineHome(page, viewer, other, token, release) {
     await context.setOffline(true);
     await session.send('Network.clearBrowserCache');
     const offline = await context.newPage();
+    try {
+      await check(offline);
+      await offline.locator('#mastodon textarea').first().waitFor();
+      assert(await offline.evaluate(async () => {
+        if (navigator.onLine) return false;
+        for (const name of await caches.keys()) {
+          const requests = await (await caches.open(name)).keys();
+          if (requests.some(request => new URL(request.url).pathname.startsWith('/api/'))) return false;
+        }
+        return true;
+      }), 'Expected an offline browser without cached API responses');
+    } finally {
+      await offline.close();
+    }
+  } finally {
+    unlinkSync(offlineFlag);
+    await context.setOffline(false);
+    await session.detach();
+  }
+}
+
+async function checkOfflineHome(page, viewer, other, token, release) {
+  await withOfflinePage(page, async offline => {
     const [{ response, token: cachedToken }, entry] = await Promise.all([
       openHome(offline, viewer, other, release),
       offline.waitForResponse(origin + release.entry),
@@ -94,22 +117,8 @@ async function checkOfflineHome(page, viewer, other, token, release) {
     assert.equal(entry.status(), 200);
     assert(response.fromServiceWorker() && entry.fromServiceWorker(), 'Expected cached HTML and application module');
     assert(cachedToken === token, 'Offline startup changed the session');
-    await offline.locator('#mastodon textarea').first().waitFor();
-    assert(await offline.evaluate(async () => {
-      if (navigator.onLine) return false;
-      for (const name of await caches.keys()) {
-        const requests = await (await caches.open(name)).keys();
-        if (requests.some(request => new URL(request.url).pathname.startsWith('/api/'))) return false;
-      }
-      return true;
-    }), 'Expected an offline browser without cached API responses');
-    await offline.close();
-    process.stdout.write(`Verified offline signed-in home for release ${release === second ? 'B' : 'A'} without HTTP cache\n`);
-  } finally {
-    unlinkSync(offlineFlag);
-    await context.setOffline(false);
-    await session.detach();
-  }
+  });
+  process.stdout.write(`Verified offline signed-in home for release ${release === second ? 'B' : 'A'} without HTTP cache\n`);
 }
 
 async function interruptUpgrade(oldTab, path, stale = false) {
@@ -416,7 +425,7 @@ async function checkViewer(page, viewer, other, rollout) {
     await checkCdn(page, viewer, other, token);
   } else {
     await checkOfflineHome(page, viewer, other, token, first);
-    await withAssetHosts(host => checkLocaleSwitch(page, origin, host, manifest, viewer.id, token));
+    await withAssetHosts(host => checkLocaleSwitch(page, origin, host, manifest, viewer.id, token, withOfflinePage));
   }
 
   await page.locator('#mastodon a[href="/auth/sign_out"]').first().press('Enter');
