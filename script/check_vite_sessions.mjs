@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { chromium } from 'playwright-core';
 
+import { checkPublicPages } from './fixtures/vite_release/public_checks.mjs';
 import { waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
 
 assert.equal(process.env.RAILS_ENV, 'test');
@@ -390,8 +391,7 @@ async function checkViewer(page, viewer, other, rollout) {
   assert.equal(status, 401, 'Expected the signed-out WebUI token to be revoked');
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
-try {
+async function newContext(browser) {
   const context = await browser.newContext({ locale: 'ja-JP' });
   // Keep this job independent of external streaming, Push and third-party assets.
   await context.routeWebSocket('**/*', () => {});
@@ -400,6 +400,29 @@ try {
   await context.addInitScript(() => {
     delete window.PushManager;
   });
+  return context;
+}
+
+// Keep guest cookies and the stored return URL out of the login checks.
+async function checkGuests(browser) {
+  const manifest = JSON.parse(readFileSync(process.env.FEDIBIRD_VITE_MANIFEST, 'utf8'));
+  const flag = join(dirname(selector), 'use-cdn');
+  for (const host of [origin, cdn]) {
+    const context = await newContext(browser);
+    if (host === cdn) writeFileSync(flag, '', { flag: 'wx' });
+    try {
+      await checkPublicPages(await context.newPage(), origin, host, manifest);
+    } finally {
+      if (host === cdn) unlinkSync(flag);
+      await context.close();
+    }
+  }
+}
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+try {
+  await checkGuests(browser);
+  const context = await newContext(browser);
   const page = await context.newPage();
   page.on('response', response => {
     if (response.request().resourceType() === 'document') {
