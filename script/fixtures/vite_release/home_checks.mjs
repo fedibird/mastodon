@@ -17,9 +17,11 @@ export async function checkHomeRaces(source) {
   const { navigate, signOut } = self.fedibirdViteAssets;
   const home = token => new Response(`<script id="initial-state">{"meta":{"me":"1","access_token":"${token}"}}</script>`);
   let saved = home('old');
+  let failDelete = false;
   const cache = Promise.resolve({
     match: async () => saved?.clone(),
     delete: async () => {
+      if (failDelete) throw new Error('Cache delete failed');
       saved = undefined;
     },
   });
@@ -50,6 +52,22 @@ export async function checkHomeRaces(source) {
   assert.equal(await y.response, undefined, 'Retained the superseded session');
   await x.done;
 
+  // A storage failure must not make the invalid home readable again
+  // after the validation promise leaves the in-flight set.
+  saved = home('old');
+  failDelete = true;
+  const changed = visit('changed', Promise.resolve(home('new')));
+  await changed.response;
+  const concurrent = visit('concurrent', Promise.reject(new Error('offline')));
+  await changed.done;
+  const result = await Promise.allSettled([concurrent.response]);
+  assert.equal(await visit('next', Promise.reject(new Error('offline'))).response, undefined, 'Exposed an invalid home');
+  assert.equal(result[0].status, 'fulfilled');
+  assert.equal(result[0].value, undefined);
+  failDelete = false;
+  assert.equal(await visit('recovered', Promise.reject(new Error('offline'))).response, undefined);
+  assert.equal(saved, undefined, 'Missing retry after storage recovery');
+
   // A stalled body must not hold the mutation queue or evict a usable home.
   saved = home('current');
   const stall = () => Promise.resolve(new Response(new ReadableStream()));
@@ -76,5 +94,13 @@ export async function checkHomeRaces(source) {
   for (const expire of [...timers]) expire();
   await last.done;
   assert.equal(saved, undefined);
+  saved = home('signed-out');
+  failDelete = true;
+  await signOut(cache);
+  assert.equal(await visit('logout-retry', Promise.reject(new Error('offline'))).response, undefined);
+  failDelete = false;
+  assert.equal(await visit('logout-recovered', Promise.reject(new Error('offline'))).response, undefined);
+  assert.equal(saved, undefined);
+  process.stdout.write('Verified failed home deletion and recovery after session change and sign-out\n');
   process.stdout.write('Verified overlapping home sessions, body timeout and sign-out during a stalled response\n');
 }

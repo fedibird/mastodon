@@ -310,6 +310,13 @@ invalidates pending checks and serializes deletion with any pending write
 without waiting for the network body. No extra authenticated document is
 persisted.
 
+If a cache operation fails while comparing or removing the old home,
+the running worker blocks offline reads of that document. It retries
+deletion on the next offline read or completed online session check.
+The pending deletion flag lives in worker memory. If storage remains
+unavailable and the worker stops before deletion, the flag cannot
+survive a restart. Successful sign-out does not wait for storage recovery.
+
 Only the resulting window's existing post-load resource report can commit
 the new home. Check the same-origin Vite JS and CSS from both the HTML
 and the report against the active or waiting manifest and the digest keys
