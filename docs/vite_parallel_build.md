@@ -301,8 +301,14 @@ response immediately. Keep one candidate in worker memory for up to 30
 seconds. Compare the account ID and access token in both documents'
 initial state. Delete the previous home if either value changes or the
 session cannot be identified. A later navigation supersedes the candidate.
-Successful sign-out cancels it and serializes deletion with any pending
-write. No extra authenticated document is persisted.
+Even a superseded response can invalidate the old session until a newer
+response confirms the session. Check network bodies outside the write
+queue. Offline fallback waits for checks that have already received
+headers, with a 30 second body deadline per response. On timeout cancel
+the inspection stream and retain the last usable home. Successful sign-out
+invalidates pending checks and serializes deletion with any pending write
+without waiting for the network body. No extra authenticated document is
+persisted.
 
 Only the resulting window's existing post-load resource report can commit
 the new home. Check the same-origin Vite JS and CSS from both the HTML

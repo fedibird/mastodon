@@ -109,6 +109,9 @@ function installViteAssets(entries) {
   // Only the latest navigation can replace the shared home. Serialize
   // mutations (including logout), never the network requests themselves.
   let pending;
+  let sequence = 0;
+  let confirmed = 0;
+  const checking = new Set();
   let mutations = Promise.resolve();
   function mutate(action) {
     const operation = mutations.then(action);
@@ -123,13 +126,13 @@ function installViteAssets(entries) {
 
   function signOut(cache) {
     discard();
+    confirmed = ++sequence;
+    checking.clear();
     return mutate(async () => (await cache).delete('/'));
   }
 
-  async function session(response) {
-    if (response?.status !== 200) return null;
+  function session(html) {
     try {
-      const html = await response.text();
       const state = html.match(/<script\b[^>]*\sid=["']initial-state["'][^>]*>([^<]*)<\/script>/i);
       const { me, access_token: token } = JSON.parse(state[1]).meta;
       if (typeof me === 'string' && me && typeof token === 'string' && token) return { me, token, html };
@@ -139,28 +142,71 @@ function installViteAssets(entries) {
     return null;
   }
 
+  // Cancel only our copy of a stalled body. Never block sign-out behind
+  // the network, or interpret a truncated response as a session change.
+  async function readHome(root) {
+    if (root.status !== 200 || !root.body) return null;
+    const reader = root.clone().body.getReader();
+    const decoder = new TextDecoder();
+    let expired = false;
+    const timeout = setTimeout(() => {
+      expired = true;
+      reader.cancel().catch(() => {});
+    }, 30000);
+    try {
+      let html = '';
+      while (!expired) {
+        const { done, value } = await reader.read();
+        if (expired) break;
+        if (done) return session(html + decoder.decode());
+        html += decoder.decode(value, { stream: true });
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function validateHome(candidate, root, cache) {
+    const after = await readHome(root);
+    if (after === undefined) return null;
+
+    return mutate(async () => {
+      // A superseded response can invalidate an older session, but never
+      // override a newer confirmed response or a completed sign-out.
+      if (candidate.sequence <= confirmed) return null;
+      confirmed = candidate.sequence;
+      const web = await cache;
+      const saved = await web.match('/');
+      const before = saved?.status === 200 && session(await saved.text());
+      if (saved && (!before || !after || before.me !== after.me || before.token !== after.token)) {
+        await web.delete('/');
+      }
+      if (!after || !candidate.id || pending !== candidate) return null;
+      return { web, root, required: references(after.html) };
+    });
+  }
+
   function navigate(event, network, cache) {
     discard();
-    const candidate = { id: event.resultingClientId };
+    const id = event.request.mode === 'navigate' && event.resultingClientId;
+    const candidate = { id, sequence: ++sequence };
     pending = candidate;
     const online = network.then(response => {
-      if (pending !== candidate) return response;
-      const root = response.clone();
-      candidate.ready = mutate(async () => {
-        const web = await cache;
-        const saved = await web.match('/');
-        const [before, after] = await Promise.all([session(saved), session(root.clone())]);
-        if (saved && (!before || !after || before.me !== after.me || before.token !== after.token)) {
-          await web.delete('/');
-        }
-        if (!after || !candidate.id || event.request.mode !== 'navigate') return null;
-        return { web, root, required: references(after.html) };
-      });
-      candidate.timer = setTimeout(discard, 30000);
+      if (candidate.sequence <= confirmed) return response;
+      if (pending === candidate) candidate.timer = setTimeout(discard, 30000);
+      candidate.ready = validateHome(candidate, response.clone(), cache)
+        .finally(() => checking.delete(candidate.ready));
+      checking.add(candidate.ready);
       return response;
     });
     event.waitUntil(online.then(() => candidate.ready).catch(() => {}));
     event.respondWith(online.catch(async () => {
+      // Only responses that already received headers can have session
+      // changes to apply. Each has an independent body deadline.
+      await Promise.all([...checking]);
       await mutations;
       return (await cache).match('/');
     }));
