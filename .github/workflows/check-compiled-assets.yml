@@ -190,9 +190,20 @@ jobs:
             store=$(mktemp -d "$RUNNER_TEMP/vite-sessions.XXXXXXXX")
             manifest=$(node script/stage_vite_assets.mjs "$store")
             node script/build_vite_worker.mjs "$manifest" "$store/public/sw.js"
+            # Change one lazy feature in a disposable copy, keeping the first
+            # build and all of its hashed assets available during rollback.
+            next=$(mktemp -d "$RUNNER_TEMP/vite-next.XXXXXXXX")
+            git archive HEAD app/javascript config script/build_vite.mjs script/stage_vite_assets.mjs package.json postcss.config.js | tar -x -C "$next"
+            ln -s "$PWD/node_modules" "$next/node_modules"
+            # Staging resolves the public root to reject stores inside it.
+            mkdir "$next/public"
+            printf '\ndocument.documentElement.dataset.viteRelease = "B";\n' >> "$next/app/javascript/mastodon/features/keyboard_shortcuts/index.js"
+            (cd "$next" && node script/build_vite.mjs)
+            next_manifest=$(cd "$next" && node script/stage_vite_assets.mjs "$store")
+            node script/build_vite_worker.mjs "$next_manifest" "$store/public/sw-next.js"
             CHROME_BIN=$(command -v google-chrome)
             # The test server binds only to HTTP loopback. Match its cookie
             # settings for this runner without changing the other Rails tests.
             LOCAL_HTTPS=false CHROME_BIN="$CHROME_BIN" FEDIBIRD_VITE_MANIFEST="$manifest" \
-              bundle exec rails runner script/check_vite_sessions.rb
+              FEDIBIRD_VITE_NEXT_MANIFEST="$next_manifest" bundle exec rails runner script/check_vite_sessions.rb
           fi
