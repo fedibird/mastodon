@@ -272,8 +272,16 @@ original `/sw.js` URL with revalidation. Switch the worker together with
 the matching Rails release and manifest, including on rollback. Keep
 both generations of assets and the Webpacker packs available. Existing
 tabs can delay activation. Reopen the app online after activation if
-the target release has not yet loaded online. Restore the original
-worker when returning to Webpacker.
+the target release has not yet loaded online.
+
+Prepare rollback workers **before** enabling Vite. For each retained Vite
+release, run the command above with its staged manifest and the current
+worker builder and compiled base worker. Test the pair together. Never
+restore an archived worker that ignores pending home deletions. It could
+read signed-out HTML if both deletion and replacement failed. This also
+applies when switching Rails back to Webpacker on the same origin. Keep
+the marker-aware worker in place until a compatible replacement is ready.
+A server-side rollback cannot clear storage in offline browsers.
 
 The worker handles only exact, same-origin Vite static asset URLs. On each
 visit the registration module reports resources observed during startup.
@@ -334,19 +342,24 @@ persisted.
 
 Before removing a home, the optional worker records a pending deletion
 in IndexedDB (`fedibird-vite-home`, separate from the `mastodon` database
-cleared at sign-out). It stores only a boolean, never an account ID,
-access token or HTML. Clear the flag only after Cache Storage deletion
-succeeds. A restarted worker checks the flag before offline fallback.
-A pending deletion blocks fallback and triggers another deletion attempt.
-If the flag cannot be read, skip offline fallback and retry the read on
-the next visit. Each database operation has a three-second deadline.
+cleared at sign-out). Store the SHA-256 digest of the cached body, or
+`true` if the document cannot be identified. Do not copy the HTML, account
+ID or access token into IndexedDB. Clear the marker after deletion.
+If deletion fails, try overwriting the root with an empty 503 response so
+even a worker that only checks Cache Storage cannot return the old HTML.
 
-Even if recording the flag fails, still try to delete the document.
-If both writes fail, only the running worker can block the stale home.
-There is no restart guarantee in that case. The Chromium release check
-forces a deletion failure at sign-out, stops the worker without clearing
-storage and verifies offline refusal and cleanup. It then saves a fresh
-home online and verifies offline access after another restart.
+A restarted worker checks the marker before offline fallback. Retry the
+deletion and refuse fallback unless a different signed-in document has
+replaced the marked one during rollback. In that case clear the obsolete
+marker before reuse. If the marker cannot be read, skip offline fallback
+and retry the read on the next visit. Each database operation has a
+three-second deadline.
+
+Even if recording the marker fails, still try to remove the document.
+If recording, deletion and replacement all fail, only the running worker
+can block the stale home. The Chromium check exercises this protocol
+with Cache Storage deletion and overwrite failures, a worker restart,
+online recovery, and replacement through the old cache key.
 
 Only the resulting window's existing post-load resource report can commit
 the new home. Check the same-origin Vite JS and CSS from both the HTML

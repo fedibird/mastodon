@@ -1,5 +1,6 @@
 // Control response order and the worker clock independently of the browser.
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 
 // The browser restart check exercises real IndexedDB. Keep these ordering
@@ -37,7 +38,7 @@ export async function checkHomeRaces(source) {
   const timers = new Set();
   const database = homeDatabase();
   runInNewContext(source, {
-    self, URL, Response, TextDecoder, indexedDB: database,
+    self, URL, Response, TextDecoder, crypto, btoa, indexedDB: database,
     setTimeout(fn, ms) {
       assert([3000, 30000].includes(ms));
       timers.add(fn);
@@ -54,6 +55,10 @@ export async function checkHomeRaces(source) {
     delete: async () => {
       if (failDelete) throw new Error('Cache delete failed');
       saved = undefined;
+    },
+    put: async (_, root) => {
+      if (failDelete) throw new Error('Cache overwrite failed');
+      saved = root;
     },
   });
   function visit(id, network) {
@@ -132,7 +137,8 @@ export async function checkHomeRaces(source) {
 
   const last = visit('last', stall());
   await last.response;
-  await Promise.race([signOut(cache), new Promise(resolve => setImmediate(resolve))]);
+  // Allow the cached body's digest to complete while the network clock is frozen.
+  await Promise.race([signOut(cache), delay(3000, undefined, { ref: false })]);
   assert.equal(saved, undefined, 'Sign-out waited for a stalled response body');
   for (const expire of [...timers]) expire();
   await last.done;
