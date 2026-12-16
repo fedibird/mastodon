@@ -7,6 +7,7 @@ import { chromium } from 'playwright-core';
 
 import { checkAdminPages } from './fixtures/vite_release/admin_checks.mjs';
 import { checkPublicPages } from './fixtures/vite_release/public_checks.mjs';
+import { checkLocaleSwitch } from './fixtures/vite_release/translation_checks.mjs';
 import { waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
 
 assert.equal(process.env.RAILS_ENV, 'test');
@@ -384,6 +385,7 @@ async function checkViewer(page, viewer, other, rollout) {
     await checkCdn(page, viewer, other, token);
   } else {
     await checkOfflineHome(page, viewer, other, token, first);
+    await withAssetHosts(host => checkLocaleSwitch(page, origin, host, manifest, viewer.id, token));
   }
 
   await page.locator('#mastodon a[href="/auth/sign_out"]').first().press('Enter');

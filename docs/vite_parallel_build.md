@@ -460,6 +460,18 @@ assets on denied requests and check that Cache Storage contains no
 requests under `/admin/`. The disposable database is the only place
 where the test creates a role.
 
+### Display language across asset hosts
+
+After the first viewer's offline check, keep the original Japanese tab
+open. In another tab, save French through the appearance form. The
+browser's preferred language stays Japanese. A newly loaded home must
+show `Accueil` while the original tab still shows `ホーム`. Save Japanese
+again and require `ホーム` on the next navigation. Repeat with the separate
+asset host. Both times, check the redirected form, HTML language, initial
+state, React props, unchanged viewer and token, and the requested locale
+module and its integrity against the pinned manifest. Only the disposable
+test account's preferences are changed.
+
 ### Signed-in upgrades, rollbacks and offline startup
 
 Pass the two private manifest paths as `FEDIBIRD_VITE_MANIFEST` and
