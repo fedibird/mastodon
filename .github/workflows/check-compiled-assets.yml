@@ -182,3 +182,17 @@ jobs:
           bundle exec ruby script/ci_rails_regressions.rb
           yarn build:vite
           bundle exec rails runner script/check_vite_views.rb
+          if [[ -z "${{ matrix.ruby }}" ]]; then
+            # Keep the Rails process in test. The optional worker still needs
+            # the production Webpacker packs for its install handler.
+            NODE_OPTIONS=--max-old-space-size=4500 NODE_ENV=production RAILS_ENV=production \
+              node_modules/.bin/webpack --config config/webpack/production.js > "$RUNNER_TEMP/session-webpack.log"
+            store=$(mktemp -d "$RUNNER_TEMP/vite-sessions.XXXXXXXX")
+            manifest=$(node script/stage_vite_assets.mjs "$store")
+            node script/build_vite_worker.mjs "$manifest" "$store/public/sw.js"
+            CHROME_BIN=$(command -v google-chrome)
+            # The test server binds only to HTTP loopback. Match its cookie
+            # settings for this runner without changing the other Rails tests.
+            LOCAL_HTTPS=false CHROME_BIN="$CHROME_BIN" FEDIBIRD_VITE_MANIFEST="$manifest" \
+              bundle exec rails runner script/check_vite_sessions.rb
+          fi
