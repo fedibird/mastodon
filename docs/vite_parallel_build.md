@@ -407,6 +407,21 @@ Cache Storage and remove the cached root document on fixture sign-out.
 Rails login, live streaming, timeline contents and sending posts require
 separate verification.
 
+## Public landing page and Rails errors
+
+Before signing in, the session check opens `/about` and an unmatched URL
+in Chromium. It runs once with local Vite assets and once with a separate
+loopback host and path prefix. Each pass has a fresh browser context so
+the guest session and stored return URL cannot affect the login tests.
+
+Check the Japanese guest state, local sign-in form, preview image and
+client-side password confirmation without submitting a form. Require
+HTTP 404 on the missing route. Hover over the error illustration and
+move away to verify that the error module switches between the local PNG
+and GIF. Both pages must load the expected modules and styles with
+anonymous CORS and manifest integrity values. The precompiled static
+`500.html` remains on Webpacker and has a separate asset reference check.
+
 ## Two Rails sessions in one browser
 
 The default Ruby test job also uses a disposable PostgreSQL database and
@@ -473,8 +488,8 @@ eviction under storage pressure and offline CDN delivery remain unverified.
 After rolling back to A, keep the second viewer signed in and open a new
 tab with Vite URLs under `/prefix/vite/assets/` on another loopback host.
 Only the test runner selects this asset host and extends the content
-security policy for the home and appearance pages to allow the prefix. The second server exposes only
-staged files with anonymous CORS. The check fails if a static request
+security policy for the tested public, error, home and appearance pages.
+The second server exposes only staged files with anonymous CORS. The check fails if a static request
 carries a cookie, Authorization header or query string.
 
 Verify the Rails module, preload and stylesheet tags, Japanese home,

@@ -56,6 +56,8 @@ assets = Rack::Static.new(
   header_rules: [[%r{^/vite/assets/}, { 'Cache-Control' => 'public, max-age=31536000, immutable' }]]
 )
 workers = %w(sw.js sw-next.js).map { |file| store.join('public', file).binread }
+# Restrict the temporary asset host and CSP to the pages exercised here.
+cdn_paths = %w(/ /web/timelines/home /settings/preferences/appearance /about /missing-vite-fixture)
 app = lambda do |env|
   # Chromium can check /sw.js outside Playwright's offline emulation.
   next [503, { 'Cache-Control' => 'no-store' }, []] if store.join('offline').exist?
@@ -65,7 +67,7 @@ app = lambda do |env|
     [200, { 'Content-Type' => 'application/javascript', 'Cache-Control' => 'no-store' }, [workers.fetch(index)]]
   else
     env['fedibird.vite_manifest'] = releases.fetch(index).manifest
-    env['fedibird.vite_cdn'] = store.join('use-cdn').exist?
+    env['fedibird.vite_cdn'] = cdn_paths.include?(env['PATH_INFO']) && store.join('use-cdn').exist?
     assets.call(env)
   end
 end
@@ -85,15 +87,14 @@ end
 cdn_app = Rack::URLMap.new('/prefix/vite/assets' => static)
 cdn = Capybara::Server.new(cdn_app, host: '127.0.0.1').boot
 host = "http://localhost:#{cdn.port}/prefix"
-[HomeController, Settings::Preferences::AppearanceController].each do |controller|
-  controller.asset_host = proc do |source, request|
-    host if source.start_with?('/vite/assets/') && request&.env&.fetch('fedibird.vite_cdn', false)
-  end
-  controller.content_security_policy do |policy|
-    if request.env['fedibird.vite_cdn']
-      %w(script-src style-src font-src img-src connect-src).each do |directive|
-        policy.directives.fetch(directive) << "#{host}/"
-      end
+# The unmatched route is handled by ApplicationController itself.
+ApplicationController.asset_host = proc do |source, request|
+  host if source.start_with?('/vite/assets/') && request&.env&.fetch('fedibird.vite_cdn', false)
+end
+ApplicationController.content_security_policy do |policy|
+  if request.env['fedibird.vite_cdn']
+    %w(script-src style-src font-src img-src connect-src).each do |directive|
+      policy.directives.fetch(directive) << "#{host}/"
     end
   end
 end
