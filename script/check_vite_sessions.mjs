@@ -249,6 +249,47 @@ async function checkActiveTheme(page, href) {
     link.crossOrigin === 'anonymous' && link.integrity.startsWith('sha256-'), href), 'Wrong active theme: ' + href);
 }
 
+async function checkSystemTheme(context, host) {
+  const page = await context.newPage();
+  try {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    assert.equal((await page.goto(origin + '/settings/preferences/appearance')).status(), 200);
+    await checkActiveTheme(page, host + first.theme);
+    const select = page.locator('#user_setting_theme');
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const dark = await background();
+    await select.selectOption('mastodon-light');
+    await page.waitForFunction(color => getComputedStyle(document.body).backgroundColor !== color, dark);
+    const light = await background();
+
+    // Compare against the explicit themes in this browser, without saving
+    // the form or reloading when the OS preference changes.
+    await select.selectOption('system');
+    const themes = [
+      ['dark', host + first.theme, manifest['app/javascript/styles/application.scss'].integrity],
+      ['light', host + first.light, first.lightIntegrity],
+    ];
+    for (const [scheme, color] of [['dark', dark], ['light', light], ['dark', dark]]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForFunction(({ themes, scheme, color }) => {
+        const styles = [...document.querySelectorAll('link[rel="stylesheet"]:not([data-active-theme])')]
+          .filter(link => themes.some(([, href]) => link.href === href));
+        if (!document.querySelector('link[data-active-theme]').disabled || styles.length !== 2) return false;
+        if (getComputedStyle(document.body).backgroundColor !== color) return false;
+        return themes.every(([mode, href, integrity]) => {
+          const link = styles.find(style => style.href === href);
+          return link?.sheet && !link.disabled && link.crossOrigin === 'anonymous' && link.integrity === integrity &&
+            matchMedia(link.media).matches === (scheme === mode);
+        });
+      }, { themes, scheme, color });
+    }
+    assert.equal(await select.inputValue(), 'system');
+    process.stdout.write('Verified dark/light/dark system theme preview with ' + (host === origin ? 'same-origin' : 'cross-origin') + ' assets\n');
+  } finally {
+    await page.close();
+  }
+}
+
 async function changeCdnTheme(context) {
   const settings = await context.newPage();
   try {
@@ -397,6 +438,7 @@ async function checkViewer(page, viewer, other, rollout) {
       const context = await newContext(page.context().browser());
       try {
         await context.addCookies(await page.context().cookies(origin));
+        await checkSystemTheme(context, host);
         await checkOcr(await context.newPage(), origin, host, manifest);
       } finally {
         await context.close();

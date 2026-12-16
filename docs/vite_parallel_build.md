@@ -473,6 +473,16 @@ between accounts.
 Streaming and Push subscriptions stay isolated. Run this check only in
 disposable CI services, since it creates users and queues test jobs.
 
+### System theme preview
+
+Open the first viewer's appearance form in a separate tab for each asset
+host. Record the body backgrounds for the default theme and Mastodon
+Light. Select the system theme once, then emulate dark, light and dark
+OS preferences without navigating. Both preview stylesheets must match
+the pinned manifest and use anonymous CORS. Only the matching media
+query may apply, and the rendered background must match the corresponding
+explicit theme. Close the tab without submitting the form.
+
 ### Image description OCR
 
 The signed-in home page permits WebAssembly compilation with
