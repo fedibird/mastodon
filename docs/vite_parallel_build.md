@@ -444,6 +444,22 @@ between accounts.
 Streaming and Push subscriptions stay isolated. Run this check only in
 disposable CI services, since it creates users and queues test jobs.
 
+### Admin settings across a change of user
+
+Only the first test user has a custom role adding `manage_settings`.
+Before the offline and rollout checks, open the admin settings in a
+separate tab of the current session with both local and cross-origin
+assets. Verify the locale, public and admin modules, CSS and integrity.
+Switch the registration selector between approval and open registration.
+The reason checkbox must follow the selection. Never submit the form.
+
+After logout, repeat the requests with the ordinary second user in the
+same browser context. Settings must now return HTTP 403. Both users must
+receive HTTP 403 for role management. Verify the error layout and its
+assets on denied requests and check that Cache Storage contains no
+requests under `/admin/`. The disposable database is the only place
+where the test creates a role.
+
 ### Signed-in upgrades, rollbacks and offline startup
 
 Pass the two private manifest paths as `FEDIBIRD_VITE_MANIFEST` and
@@ -488,7 +504,7 @@ eviction under storage pressure and offline CDN delivery remain unverified.
 After rolling back to A, keep the second viewer signed in and open a new
 tab with Vite URLs under `/prefix/vite/assets/` on another loopback host.
 Only the test runner selects this asset host and extends the content
-security policy for the tested public, error, home and appearance pages.
+security policy for the tested public, error, admin, home and appearance pages.
 The second server exposes only staged files with anonymous CORS. The check fails if a static request
 carries a cookie, Authorization header or query string.
 

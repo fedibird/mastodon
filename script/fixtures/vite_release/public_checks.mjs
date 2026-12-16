@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 // Check the Rails entry tags against the pinned release, not just HTTP 200.
-async function checkAssets(page, host, manifest, scripts) {
+export async function checkAssets(page, host, manifest, scripts) {
   const url = asset => host + '/vite/' + asset.file;
   const modules = await page.locator('script[src]').evaluateAll(tags =>
     tags.map(tag => [tag.src, tag.type, tag.crossOrigin, tag.integrity]));
