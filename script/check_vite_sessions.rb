@@ -65,15 +65,43 @@ app = lambda do |env|
     [200, { 'Content-Type' => 'application/javascript', 'Cache-Control' => 'no-store' }, [workers.fetch(index)]]
   else
     env['fedibird.vite_manifest'] = releases.fetch(index).manifest
+    env['fedibird.vite_cdn'] = store.join('use-cdn').exist?
     assets.call(env)
   end
 end
 Capybara.server = :puma, { Silent: true }
+# A second loopback origin serves only staged files, never Rails endpoints.
+# Use a different hostname too, since cookies are shared across ports.
+files = Rack::Files.new(store.join('public/vite/assets').to_s, 'Access-Control-Allow-Origin' => '*')
+unexpected = Queue.new
+static = lambda do |env|
+  if env['HTTP_AUTHORIZATION'] || env['HTTP_COOKIE'] || !env['QUERY_STRING'].to_s.empty? || env['REQUEST_METHOD'] != 'GET'
+    unexpected << true
+    next [403, {}, []]
+  end
+
+  files.call(env)
+end
+cdn_app = Rack::URLMap.new('/prefix/vite/assets' => static)
+cdn = Capybara::Server.new(cdn_app, host: '127.0.0.1').boot
+host = "http://localhost:#{cdn.port}/prefix"
+HomeController.asset_host = proc do |source, request|
+  host if source.start_with?('/vite/assets/') && request&.env&.fetch('fedibird.vite_cdn', false)
+end
+HomeController.content_security_policy do |policy|
+  if request.env['fedibird.vite_cdn']
+    %w(script-src style-src font-src img-src connect-src).each do |directive|
+      policy.directives.fetch(directive) << "#{host}/"
+    end
+  end
+end
+
 server = Capybara::Server.new(app, host: '127.0.0.1').boot
 
 # Keep generated passwords out of arguments, artifacts and logs.
-IO.popen(['node', 'script/check_vite_sessions.mjs', server.port.to_s], 'w') { |pipe| pipe.write(viewers.to_json) }
+IO.popen(['node', 'script/check_vite_sessions.mjs', server.port.to_s, cdn.port.to_s], 'w') { |pipe| pipe.write(viewers.to_json) }
 abort 'Vite browser session check failed' unless $CHILD_STATUS.success?
+abort 'Unexpected credentials or request at the static origin' unless unexpected.empty?
 abort 'Unexpected active WebUI session after logout' if SessionActivation.where(user_id: User.where(account_id: viewers.pluck(:id)).select(:id)).exists?
 
 puts 'Verified Rails password login and session expiry for both Vite viewers'

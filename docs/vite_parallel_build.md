@@ -466,7 +466,24 @@ A fresh tab must receive the HTML and application module from the worker.
 Check the Japanese home heading, composer, username, account ID and
 session token, and reject any cached API requests. Restore connectivity
 before continuing or signing out. Interruptions after the startup report,
-eviction under storage pressure and cross-origin assets remain unverified.
+eviction under storage pressure and offline CDN delivery remain unverified.
+
+### Signed-in WebUI with assets on another origin
+
+After rolling back to A, keep the second viewer signed in and open a new
+tab with Vite URLs under `/prefix/vite/assets/` on another loopback host.
+Only the test runner selects this asset host and extends the home page's
+content security policy for the prefix. The second server exposes only
+staged files with anonymous CORS. The check fails if a static request
+carries a cookie, Authorization header or query string.
+
+Verify the Rails module, preload and stylesheet tags, Japanese home,
+composer, web font and lazy keyboard shortcuts. The page must retain
+the signed-in account and token. The API and worker stay on the original
+origin. Check that neither API requests nor cross-origin requests enter
+Cache Storage, then return to the ordinary logout and revocation checks.
+This tests online loading with a separate hostname. It does not exercise
+a deployed CDN, TLS, shared parent-domain cookies or offline CDN support.
 
 ## Before switching
 

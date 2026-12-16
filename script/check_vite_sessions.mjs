@@ -11,6 +11,9 @@ assert.equal(process.env.RAILS_ENV, 'test');
 const port = Number(process.argv[2]);
 assert(Number.isInteger(port) && port > 0 && port < 65536);
 const origin = 'http://127.0.0.1:' + port;
+const cdnPort = Number(process.argv[3]);
+assert(Number.isInteger(cdnPort) && cdnPort > 0 && cdnPort < 65536 && cdnPort !== port);
+const cdn = 'http://localhost:' + cdnPort + '/prefix';
 const viewers = JSON.parse(readFileSync(0, 'utf8'));
 assert.equal(viewers.length, 2);
 assert.notEqual(viewers[0].id, viewers[1].id);
@@ -35,7 +38,7 @@ async function openHome(page, viewer, other, release) {
   assert.equal(response.status(), 200);
   await page.locator('#mastodon .column-header').filter({ hasText: 'ホーム' }).first().waitFor();
 
-  assert.equal(await page.locator('script[type="module"][src^="/vite/assets/application-"]').getAttribute('src'), release.entry);
+  assert.equal(await page.locator('script[type="module"][src*="/vite/assets/application-"]').getAttribute('src'), release.entry);
   const token = await page.evaluate(({ id, username, previous }) => {
     const state = JSON.parse(document.getElementById('initial-state').textContent);
     const app = document.getElementById('mastodon');
@@ -233,6 +236,53 @@ async function checkTransition(oldTab, viewer, other, token, from, to) {
   return activated;
 }
 
+// Reuse the signed-in session after rollback. Only Vite assets change origin.
+async function checkCdn(context, viewer, other, token) {
+  const flag = join(dirname(selector), 'use-cdn');
+  const page = await context.newPage();
+  const loaded = new Set();
+  page.on('response', response => {
+    if (response.status() === 200 && !response.fromServiceWorker()) loaded.add(response.url());
+  });
+  writeFileSync(flag, '', { flag: 'wx' });
+  try {
+    const home = await openHome(page, viewer, other, { entry: cdn + first.entry });
+    assert(home.token === token, 'CDN navigation changed the signed-in session');
+    assert(home.response.fromServiceWorker());
+    await page.locator('#mastodon textarea').first().waitFor();
+    assert(await page.evaluate(async () => (await document.fonts.load('16px FontAwesome')).length > 0));
+    // Inspect Rails tags before any runtime-generated module preloads.
+    assert(await page.evaluate(({ html, prefix }) => {
+      const parsed = new DOMParser().parseFromString(html, 'text/html');
+      const selectors = ['script[type="module"][src]', 'link[rel="modulepreload"]', 'link[rel="stylesheet"][href*="/vite/"]'];
+      return selectors.every(selector => {
+        const tags = parsed.querySelectorAll(selector);
+        return tags.length && [...tags].every(tag => (tag.src || tag.href).startsWith(prefix + '/vite/assets/') &&
+          tag.crossOrigin === 'anonymous' && tag.integrity.startsWith('sha256-'));
+      });
+    }, { html: await home.response.text(), prefix: cdn }), 'Expected anonymous, integrity-protected CDN tags');
+
+    await page.locator('a[href="/web/keyboard-shortcuts"]').first().press('Enter');
+    await page.locator('#mastodon .keyboard-shortcuts').waitFor();
+    for (const path of [first.entry, first.theme, first.lazy]) assert(loaded.has(cdn + path), 'Missing CDN asset ' + path);
+    assert([...loaded].some(url => url.startsWith(cdn + '/vite/assets/') && url.endsWith('.woff2')), 'Missing CDN font');
+    assert(await page.evaluate(async ({ id, value }) => {
+      if (navigator.serviceWorker.controller?.scriptURL !== location.origin + '/sw.js') return false;
+      const response = await fetch('/api/v1/accounts/verify_credentials', { headers: { Authorization: 'Bearer ' + value } });
+      if (!response.ok || (await response.json()).id !== id) return false;
+      for (const name of await caches.keys()) {
+        const requests = await (await caches.open(name)).keys();
+        if (requests.some(req => new URL(req.url).origin !== location.origin || new URL(req.url).pathname.startsWith('/api/'))) return false;
+      }
+      return true;
+    }, { id: viewer.id, value: token }), 'Unexpected API identity, worker origin or cached request');
+    process.stdout.write('Verified signed-in Rails WebUI with cross-origin Vite assets, fonts, lazy imports and same-origin API and worker\n');
+  } finally {
+    unlinkSync(flag);
+    await page.close();
+  }
+}
+
 async function checkViewer(page, viewer, other, rollout) {
   const form = page.locator('form[action="/auth/sign_in"]');
   await form.waitFor();
@@ -253,6 +303,7 @@ async function checkViewer(page, viewer, other, rollout) {
   if (rollout) {
     page = await checkTransition(page, viewer, other, token, first, second);
     page = await checkTransition(page, viewer, other, token, second, first);
+    await checkCdn(page.context(), viewer, other, token);
   } else {
     await checkOfflineHome(page, viewer, other, token, first);
   }
@@ -277,6 +328,7 @@ try {
   // Keep this job independent of external streaming, Push and third-party assets.
   await context.routeWebSocket('**/*', () => {});
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await context.route(cdn + '/vite/assets/*', route => route.continue());
   await context.addInitScript(() => {
     delete window.PushManager;
   });
