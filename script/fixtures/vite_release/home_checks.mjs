@@ -78,3 +78,70 @@ export async function checkHomeRaces(source) {
   assert.equal(saved, undefined);
   process.stdout.write('Verified overlapping home sessions, body timeout and sign-out during a stalled response\n');
 }
+
+// Wait for the entire message task, including the final Cache Storage write.
+// Observing a failed request alone could miss an erroneous late write.
+export async function checkFirstHome(source, release, manifest) {
+  const origin = 'https://example.test';
+  const urls = [origin + release.entry, origin + release.theme];
+  const entries = Object.values(manifest);
+  const keys = urls.map(url => {
+    const asset = entries.find(item => origin + '/vite/' + item.file === url);
+    return { url: url + '?integrity=' + asset.integrity };
+  });
+
+  const scenarios = { complete: keys, 'missing JS': keys.slice(1), 'missing CSS': keys.slice(0, 1), 'sign-out': keys };
+  for (const [scenario, stored] of Object.entries(scenarios)) {
+    let onMessage;
+    const self = {
+      location: { origin }, registration: {},
+      addEventListener(name, handler) {
+        if (name === 'message') onMessage = handler;
+      },
+    };
+    const assets = {
+      match: async url => stored.some(key => key.url === url) && new Response('stored'),
+      keys: async () => stored,
+    };
+    const response = Promise.withResolvers();
+    const requested = Promise.withResolvers();
+    runInNewContext(source, {
+      self, URL, AbortSignal, TextDecoder, setTimeout, clearTimeout,
+      caches: { open: async () => assets },
+      fetch(path) {
+        if (path !== '/') return Promise.reject(new Error('offline'));
+        requested.resolve();
+        return response.promise;
+      },
+    });
+    let saved;
+    const cache = Promise.resolve({
+      match: async () => saved,
+      delete: async () => {
+        saved = undefined;
+      },
+      put: async (_, body) => {
+        saved = body;
+      },
+    });
+    const { firstInstall, signOut } = self.fedibirdViteAssets;
+    await firstInstall(cache);
+    let done;
+    onMessage({
+      source: { type: 'window', id: 'first', url: origin + '/' },
+      data: { type: 'fedibird:vite-assets', urls },
+      waitUntil(task) {
+        done = task;
+      },
+    });
+    if (scenario === 'sign-out') {
+      await Promise.race([requested.promise, done.then(() => assert.fail('Missing initial root request'))]);
+      await signOut(cache);
+    }
+    response.resolve(new Response(release.html));
+    await done;
+    assert.equal(await saved?.text(), scenario === 'complete' ? release.html : undefined, scenario);
+    await signOut(cache);
+  }
+  process.stdout.write('Verified first home requires both JS and CSS and cannot undo sign-out\n');
+}

@@ -16,12 +16,13 @@ function fetchRoot() {
 // const firefox = navigator.userAgent.match(/Firefox\/(\d+)/);
 // const invalidOnlyIfCached = firefox && firefox[1] < 60;
 
-// Cause a new version of a registered Service Worker to replace an existing one
-// that is already installed, and replace the currently active worker on open pages.
 self.addEventListener('install', function(event) {
-  // A waiting Vite worker has no assets cached yet. Keep the last visited
-  // home until an online navigation supplies the new release and its assets.
-  if (self.fedibirdViteAssets && self.registration.active) return;
+  if (self.fedibirdViteAssets) {
+    // Only a fresh registration needs to prepare the initial home.
+    // An update must leave the active worker's document untouched.
+    if (!self.registration.active) event.waitUntil(self.fedibirdViteAssets.firstInstall(openWebCache()));
+    return;
+  }
 
   event.waitUntil(Promise.all([openWebCache(), fetchRoot()]).then(([cache, root]) => cache.put('/', root)));
 });

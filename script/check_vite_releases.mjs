@@ -16,9 +16,9 @@ import integrity from 'vite-plugin-manifest-sri';
 import { aliases } from '../config/vite/legacy.mjs';
 import { install } from '../config/vite/offline_runtime.mjs';
 import { buildViteWorker } from './build_vite_worker.mjs';
-import { checkHomeRaces } from './fixtures/vite_release/home_checks.mjs';
+import { checkFirstHome, checkHomeRaces } from './fixtures/vite_release/home_checks.mjs';
 import { checkWebUi, webUiApi, webUiRelease } from './fixtures/vite_release/webui.mjs';
-import { checkWorker, notificationApi, waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
+import { checkInterruptedInstall, checkWorker, notificationApi, waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
 import { stageViteAssets } from './stage_vite_assets.mjs';
 
 async function release(version, root) {
@@ -73,7 +73,7 @@ function offlineRelease() {
     corrupt: '/vite/' + manifest['tmp/vite-packs/locale_fr.js'].file,
     privateAsset: '/vite/' + manifest['tmp/vite-packs/locale_de.js'].file,
     html: `<!doctype html><html lang="ja"><link rel="icon" href="data:,">
-      <script id="initial-state" type="application/json">{"meta":{"locale":"ja"}}</script>
+      <script id="initial-state" type="application/json">{"meta":{"locale":"ja","me":"1","access_token":"fixture"}}</script>
       <link id="theme" rel="stylesheet" integrity="${theme.integrity}" href="/vite/${theme.file}">
       <script type="module" integrity="${entry.integrity}" src="/vite/${entry.file}" onload="window.localeLoaded = true"></script>
       <script type="module">
@@ -201,8 +201,11 @@ async function check(browser, origin) {
   immutable = true;
   current = offlineRelease();
   const staged = stageViteAssets(output, join(root, 'store'));
-  await checkHomeRaces(buildViteWorker('', staged));
+  const source = buildViteWorker('', staged);
+  await checkHomeRaces(source);
+  await checkFirstHome(source, current, manifest);
   worker = buildViteWorker(worker, staged);
+  await checkInterruptedInstall(browser, origin, current);
   await checkWorker(browser, origin, current, value => {
     disconnected = value;
   });

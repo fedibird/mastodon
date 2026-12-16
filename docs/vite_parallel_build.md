@@ -285,12 +285,34 @@ fetches without credentials or redirects, checks integrity, and stores
 only successful public, immutable responses. Sign-out and Push keep
 their existing behavior.
 
+### First Vite installation
+
+On a fresh registration the optional worker removes any leftover home
+from `mastodon-web`. A previous registration can leave data behind after
+unregistration. Installing the worker no longer requires a successful
+download of the signed-in document. The Webpacker-only worker keeps its
+original install behavior.
+
+The first page loaded before the new worker took control. After warming
+the reported assets, the worker uses the first eligible report from a
+same-origin home window (`/`, `/web` or `/web/…`) to fetch `/` once with
+cookies, without following redirects or using the HTTP cache. The page
+supplies neither the HTML nor credentials. Save the document only when
+its initial state identifies a session, the report includes its Vite
+scripts and styles, and the corresponding digest keys are present.
+A controlled navigation or sign-out cancels this opportunity.
+
+If the worker stops, the report never arrives, or a required download
+fails, the initial page can still work online. There is no offline home
+until a successful online visit. Reopen a signed-in `/web/` page online
+to retry. Failure to download the worker script or its Webpacker install
+dependencies can still prevent registration.
+
 ### While a Vite update waits
 
 Installing an optional worker over an active one leaves the cached root
 document alone. Until the next online visit, the last visited home and
-its assets still belong together. The first installation and ordinary
-Webpacker workers keep the original root fetch. If sign-out removed
+its assets still belong together. If sign-out removed
 the root, updating a worker alone does not restore it, even if the
 assets are unchanged. Visit a signed-in /web/ page online to cache the
 current account's home. This avoids repopulating a signed-out home
@@ -353,8 +375,15 @@ before the new cache is populated can still require connectivity.
 
 ## Offline navigation and Push
 
-The browser check opens a second, isolated Chrome context and serves the
-optional worker with the staged production Vite build. A fixture loads
+The browser check uses isolated Chrome contexts and serves the optional
+worker with the staged production Vite build. Start with a stale saved
+home, interrupt only the worker's first document download, and verify
+activation, removal of the stale home and recovery on the next online
+visit. A separate worker check waits for the full report handler to
+finish with a missing script, a missing stylesheet or a concurrent
+sign-out. None may leave a saved home.
+
+A fixture with synthetic session data loads
 the Japanese locale, default theme and keyboard shortcuts. It checks
 that modified module bytes fail integrity verification, private responses
 stay out of the static cache, and query strings and authenticated fetches
@@ -379,7 +408,7 @@ separate checks.
 
 ## WebUI startup with a synthetic account
 
-A third, disposable context runs the production Vite application and
+A separate disposable context runs the production Vite application and
 Japanese locale with a synthetic signed-in viewer on a desktop, in the
 single-column layout. The check uses the application's own registration
 code. It verifies a successful request for the home timeline, the account
@@ -438,7 +467,10 @@ the old tab must still load its own shortcuts module. After closing both
 tabs, reopen the home timeline online to populate the active worker's
 cache. The old module must disappear from Cache Storage.
 
-The first user checks offline startup on A. On each transition the
+For the first user, interrupt only the worker's initial application
+module download. The original window must mount, the worker must take
+control and the cache must contain neither the module nor a saved home.
+Retry online and check offline startup on A. On each transition the
 second user checks it three times. While the update waits, a new offline
 tab must show the source home before visiting the target, then the
 target home after visiting it online. The target module must be cached

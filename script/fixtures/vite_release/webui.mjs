@@ -101,6 +101,7 @@ export async function checkWebUi(browser, origin, disconnect) {
     assert.equal(home.status(), 200);
     assert(assets.size > 0);
     await waitForWorkerCondition(page, async paths => {
+      if (!await caches.match('/', { cacheName: 'mastodon-web' })) return false;
       const cache = await caches.open('fedibird-vite-v1');
       const cached = new Set((await cache.keys()).map(req => new URL(req.url).pathname));
       return paths.every(path => cached.has(path));
