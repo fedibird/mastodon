@@ -14,15 +14,19 @@ function installViteAssets(entries) {
   const open = () => caches.open('fedibird-vite-v1');
   const key = (url, digest) => url + '?integrity=' + digest;
 
+  function cacheable(response) {
+    const policy = (response.headers.get('cache-control') || '').toLowerCase().split(',').map(value => value.split('=')[0].trim());
+    return response.status === 200 && policy.includes('public') && policy.includes('immutable') &&
+      !policy.some(value => ['private', 'no-store', 'no-cache'].includes(value));
+  }
+
   async function load(url, digest = assets.get(url)) {
     const cache = await open().catch(() => null);
     const hit = await cache?.match(key(url, digest)).catch(() => null);
     if (hit) return hit;
 
     const response = await fetch(url, { credentials: 'omit', redirect: 'error', integrity: digest });
-    const policy = (response.headers.get('cache-control') || '').toLowerCase().split(',').map(value => value.split('=')[0].trim());
-    if (cache && response.status === 200 && policy.includes('public') && policy.includes('immutable') &&
-        !policy.some(value => ['private', 'no-store', 'no-cache'].includes(value))) {
+    if (cache && cacheable(response)) {
       // Storage pressure must not break the online application.
       await cache.put(key(url, digest), response.clone()).catch(() => {});
     }
@@ -50,10 +54,37 @@ function installViteAssets(entries) {
     });
   }
 
-  async function loadWaiting(request, waiting) {
-    const digest = await waitingDigest(waiting, request.url);
-    // Older workers may not reply. Pass through without touching the cache.
-    return digest ? load(request.url, digest) : fetch(request);
+  // A second update can replace the waiting worker while the saved HTML
+  // still points to the previous target. Its hash-named URL and digest live
+  // together in the cache key. Never use a stored digest for a network fetch.
+  async function previousAsset(url) {
+    const cache = await open();
+    const matches = await cache.keys(url, { ignoreSearch: true });
+    if (matches.length !== 1) return null;
+
+    const [stored] = matches;
+    const prefix = url + '?integrity=sha256-';
+    if (!stored.url.startsWith(prefix)) return null;
+    const hit = await cache.match(stored);
+    if (hit?.type !== 'basic' || hit.url !== url || !cacheable(hit)) return null;
+
+    const hash = await crypto.subtle.digest('SHA-256', await hit.clone().arrayBuffer());
+    return prefix + btoa(String.fromCharCode(...new Uint8Array(hash))) === stored.url ? hit : null;
+  }
+
+  async function loadOther(request, waiting) {
+    const digest = waiting && await waitingDigest(waiting, request.url);
+    if (digest) return load(request.url, digest);
+
+    // Preserve normal pass-through online. Only recover a verified response
+    // on a rejected fetch, never in place of an HTTP error response.
+    try {
+      return await fetch(request);
+    } catch (error) {
+      const hit = await previousAsset(request.url).catch(() => null);
+      if (hit) return hit;
+      throw error;
+    }
   }
 
   self.addEventListener('fetch', event => {
@@ -66,9 +97,10 @@ function installViteAssets(entries) {
       return;
     }
 
-    const { waiting } = self.registration;
-    if (waiting && request.url.startsWith(self.location.origin + '/vite/assets/') && !/[?#]/.test(request.url)) {
-      event.respondWith(loadWaiting(request, waiting));
+    const url = new URL(request.url);
+    if (url.origin === self.location.origin && !/[?#]/.test(request.url) &&
+        /^\/vite\/assets\/[\w.-]+-[\w-]{8}\.[a-z0-9]+$/i.test(url.pathname)) {
+      event.respondWith(loadOther(request, self.registration.waiting));
     }
   });
 
@@ -91,6 +123,16 @@ function installViteAssets(entries) {
   self.addEventListener('activate', event => {
     const keep = new Set(Array.from(assets, ([url, digest]) => key(url, digest)));
     event.waitUntil(open().then(async cache => {
+      // A replacement can activate before any tab visits its home. Defer
+      // pruning until a later activation if the saved home still needs a
+      // different generation. Never persist a second copy of the document.
+      const root = await caches.match('/', { cacheName: 'mastodon-web' });
+      if (root) {
+        const references = (await root.text()).matchAll(/\b(?:src|href)=["'](\/vite\/assets\/[\w.-]+)["']/gi);
+        for (const [, path] of references) {
+          if (!assets.has(self.location.origin + path)) return;
+        }
+      }
       const stale = (await cache.keys()).filter(request => !keep.has(request.url));
       await Promise.all(stale.map(request => cache.delete(request)));
     }).catch(() => {}));

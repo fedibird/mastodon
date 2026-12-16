@@ -103,14 +103,23 @@ async function checkOfflineHome(page, viewer, other, token, release) {
 
 async function checkTransition(oldTab, viewer, other, token, from, to) {
   const context = oldTab.context();
-  if (to === second) writeFileSync(selector, '', { flag: 'wx' });
-  else unlinkSync(selector);
+  async function updateWorker(release) {
+    if (release === second) writeFileSync(selector, '', { flag: 'wx' });
+    else unlinkSync(selector);
 
-  await oldTab.evaluate(async () => (await navigator.serviceWorker.ready).update());
-  await waitForWorkerCondition(oldTab, async () => {
-    const registration = await navigator.serviceWorker.ready;
-    return registration.waiting?.state === 'installed' && registration.active === navigator.serviceWorker.controller;
-  });
+    await oldTab.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      window.previousWaiting = registration.waiting;
+      await registration.update();
+    });
+    await waitForWorkerCondition(oldTab, async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return registration.waiting !== window.previousWaiting && registration.waiting?.state === 'installed' &&
+        registration.active === navigator.serviceWorker.controller;
+    });
+  }
+
+  await updateWorker(to);
 
   // Installation alone must not strand the cached home on an unseen release.
   await checkOfflineHome(oldTab, viewer, other, token, from);
@@ -144,6 +153,14 @@ async function checkTransition(oldTab, viewer, other, token, from, to) {
     return registration.waiting?.state === 'installed' && registration.active === navigator.serviceWorker.controller;
   }), 'Expected the update to remain waiting throughout offline startup');
   process.stdout.write(`Verified offline homes before and after visiting ${to === second ? 'B' : 'A'} while the update waits\n`);
+
+  if (to === second) {
+    // Restore A before B activates. No new online navigation has replaced B's home.
+    await updateWorker(first);
+    await checkOfflineHome(newTab, viewer, other, token, second);
+    process.stdout.write('Verified offline B after replacing its waiting worker with A\n');
+    await updateWorker(second);
+  }
 
   await Promise.all([oldTab.close(), newTab.close()]);
   const activated = await context.newPage();
