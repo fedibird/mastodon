@@ -1,29 +1,37 @@
 // Only launched by the Rails test runner with disposable accounts on stdin.
 import assert from 'node:assert/strict';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { chromium } from 'playwright-core';
 
+import { checkAdminPages } from './fixtures/vite_release/admin_checks.mjs';
+import { checkOcr } from './fixtures/vite_release/ocr_checks.mjs';
+import { checkPublicPages } from './fixtures/vite_release/public_checks.mjs';
 import { waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
 
 assert.equal(process.env.RAILS_ENV, 'test');
 const port = Number(process.argv[2]);
 assert(Number.isInteger(port) && port > 0 && port < 65536);
 const origin = 'http://127.0.0.1:' + port;
+const cdnPort = Number(process.argv[3]);
+assert(Number.isInteger(cdnPort) && cdnPort > 0 && cdnPort < 65536 && cdnPort !== port);
+const cdn = 'http://localhost:' + cdnPort + '/prefix';
 const viewers = JSON.parse(readFileSync(0, 'utf8'));
 assert.equal(viewers.length, 2);
 assert.notEqual(viewers[0].id, viewers[1].id);
 
 const selector = join(dirname(process.env.FEDIBIRD_VITE_MANIFEST), '..', 'use-next');
-const [first, second] = [process.env.FEDIBIRD_VITE_MANIFEST, process.env.FEDIBIRD_VITE_NEXT_MANIFEST].map(path => {
-  const manifest = JSON.parse(readFileSync(path, 'utf8'));
-  const application = manifest['app/javascript/packs/application.js'];
+const manifest = JSON.parse(readFileSync(process.env.FEDIBIRD_VITE_MANIFEST, 'utf8'));
+const [first, second] = [manifest, JSON.parse(readFileSync(process.env.FEDIBIRD_VITE_NEXT_MANIFEST, 'utf8'))].map(release => {
+  const application = release['app/javascript/packs/application.js'];
   return {
     entry: '/vite/' + application.file,
     integrity: application.integrity,
-    theme: '/vite/' + manifest['app/javascript/styles/application.scss'].file,
-    lazy: '/vite/' + manifest['app/javascript/mastodon/features/keyboard_shortcuts/index.js'].file,
+    theme: '/vite/' + release['app/javascript/styles/application.scss'].file,
+    light: '/vite/' + release['app/javascript/styles/mastodon-light.scss'].file,
+    lightIntegrity: release['app/javascript/styles/mastodon-light.scss'].integrity,
+    lazy: '/vite/' + release['app/javascript/mastodon/features/keyboard_shortcuts/index.js'].file,
   };
 });
 assert.notEqual(first.entry, second.entry);
@@ -35,7 +43,7 @@ async function openHome(page, viewer, other, release) {
   assert.equal(response.status(), 200);
   await page.locator('#mastodon .column-header').filter({ hasText: 'ホーム' }).first().waitFor();
 
-  assert.equal(await page.locator('script[type="module"][src^="/vite/assets/application-"]').getAttribute('src'), release.entry);
+  assert.equal(await page.locator('script[type="module"][src*="/vite/assets/application-"]').getAttribute('src'), release.entry);
   const token = await page.evaluate(({ id, username, previous }) => {
     const state = JSON.parse(document.getElementById('initial-state').textContent);
     const app = document.getElementById('mastodon');
@@ -233,6 +241,119 @@ async function checkTransition(oldTab, viewer, other, token, from, to) {
   return activated;
 }
 
+async function checkActiveTheme(page, href) {
+  const active = page.locator('link[data-active-theme]');
+  assert.equal(await active.count(), 1);
+  assert(await active.evaluate((link, expected) =>
+    link.href === expected && link.rel === 'stylesheet' && link.sheet && !link.disabled &&
+    link.crossOrigin === 'anonymous' && link.integrity.startsWith('sha256-'), href), 'Wrong active theme: ' + href);
+}
+
+async function changeCdnTheme(context) {
+  const settings = await context.newPage();
+  try {
+    const url = origin + '/settings/preferences/appearance';
+    assert.equal((await settings.goto(url)).status(), 200);
+    await checkActiveTheme(settings, cdn + first.theme);
+    const select = settings.locator('#user_setting_theme');
+    const before = await settings.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await select.selectOption('mastodon-light');
+    await settings.waitForFunction(({ href, integrity, before }) => {
+      const preview = [...document.querySelectorAll('link[rel="stylesheet"]')].find(link => link.href === href);
+      return preview?.sheet && !preview.disabled && preview.media === 'all' &&
+        preview.crossOrigin === 'anonymous' && preview.integrity === integrity &&
+        document.querySelector('link[data-active-theme]').disabled &&
+        getComputedStyle(document.body).backgroundColor !== before;
+    }, { href: cdn + first.light, integrity: first.lightIntegrity, before });
+
+    const [save] = await Promise.all([
+      settings.waitForResponse(response => response.url() === url && response.request().method() === 'POST'),
+      settings.locator('#edit_user button[type="submit"]').click(),
+    ]);
+    assert([302, 303].includes(save.status()), 'Expected Rails to save the theme and redirect');
+    // The preview clone is not the saved theme. Wait for the redirected
+    // document to mark the new stylesheet as active.
+    await settings.waitForFunction(href => document.querySelector('link[data-active-theme]')?.href === href, cdn + first.light);
+    await settings.waitForLoadState('load');
+    assert.equal(await select.inputValue(), 'mastodon-light');
+    await checkActiveTheme(settings, cdn + first.light);
+  } finally {
+    await settings.close();
+  }
+}
+
+async function checkOldTab(tab, host) {
+  await checkActiveTheme(tab, host + first.theme);
+  const [chunk] = await Promise.all([
+    tab.waitForResponse(host + first.lazy),
+    tab.locator('a[href="/web/keyboard-shortcuts"]').first().press('Enter'),
+  ]);
+  assert.equal(chunk.status(), 200);
+  assert.equal(chunk.fromServiceWorker(), host === origin);
+  await tab.locator('#mastodon .keyboard-shortcuts').waitFor();
+}
+
+// After rollback keep both tabs open through the change of asset host.
+async function checkCdn(oldTab, viewer, other, token) {
+  const context = oldTab.context();
+  const flag = join(dirname(selector), 'use-cdn');
+  const page = await context.newPage();
+  const loaded = new Set();
+  page.on('response', response => {
+    if (response.status() === 200 && !response.fromServiceWorker()) loaded.add(response.url());
+  });
+  writeFileSync(flag, '', { flag: 'wx' });
+  try {
+    const home = await openHome(page, viewer, other, { entry: cdn + first.entry });
+    assert(home.token === token, 'CDN navigation changed the signed-in session');
+    assert(home.response.fromServiceWorker());
+    await page.locator('#mastodon textarea').first().waitFor();
+    assert(await page.evaluate(async () => (await document.fonts.load('16px FontAwesome')).length > 0));
+    // Inspect Rails tags before any runtime-generated module preloads.
+    assert(await page.evaluate(({ html, prefix }) => {
+      const parsed = new DOMParser().parseFromString(html, 'text/html');
+      const selectors = ['script[type="module"][src]', 'link[rel="modulepreload"]', 'link[rel="stylesheet"][href*="/vite/"]'];
+      return selectors.every(selector => {
+        const tags = parsed.querySelectorAll(selector);
+        return tags.length && [...tags].every(tag => (tag.src || tag.href).startsWith(prefix + '/vite/assets/') &&
+          tag.crossOrigin === 'anonymous' && tag.integrity.startsWith('sha256-'));
+      });
+    }, { html: await home.response.text(), prefix: cdn }), 'Expected anonymous, integrity-protected CDN tags');
+
+    await changeCdnTheme(context);
+    await checkOldTab(oldTab, origin);
+
+    // Switch back before the CDN tab imports its first shortcuts chunk.
+    unlinkSync(flag);
+    const restored = await context.newPage();
+    try {
+      const current = await openHome(restored, viewer, other, first);
+      assert(current.token === token, 'Returning to same-origin assets changed the session');
+      await checkActiveTheme(restored, origin + first.light);
+      await checkOldTab(page, cdn);
+    } finally {
+      await restored.close();
+    }
+    process.stdout.write('Verified CDN theme preview and save, restored local theme and old-tab imports in both directions\n');
+    for (const path of [first.entry, first.theme, first.lazy]) assert(loaded.has(cdn + path), 'Missing CDN asset ' + path);
+    assert([...loaded].some(url => url.startsWith(cdn + '/vite/assets/') && url.endsWith('.woff2')), 'Missing CDN font');
+    assert(await page.evaluate(async ({ id, value }) => {
+      if (navigator.serviceWorker.controller?.scriptURL !== location.origin + '/sw.js') return false;
+      const response = await fetch('/api/v1/accounts/verify_credentials', { headers: { Authorization: 'Bearer ' + value } });
+      if (!response.ok || (await response.json()).id !== id) return false;
+      for (const name of await caches.keys()) {
+        const requests = await (await caches.open(name)).keys();
+        if (requests.some(req => new URL(req.url).origin !== location.origin || new URL(req.url).pathname.startsWith('/api/'))) return false;
+      }
+      return true;
+    }, { id: viewer.id, value: token }), 'Unexpected API identity, worker origin or cached request');
+    process.stdout.write('Verified signed-in Rails WebUI with cross-origin Vite assets, fonts, lazy imports and same-origin API and worker\n');
+  } finally {
+    rmSync(flag, { force: true });
+    await page.close();
+  }
+}
+
 async function checkViewer(page, viewer, other, rollout) {
   const form = page.locator('form[action="/auth/sign_in"]');
   await form.waitFor();
@@ -270,9 +391,28 @@ async function checkViewer(page, viewer, other, rollout) {
     process.stdout.write('Verified no saved home after interrupted first application download\n');
   }
   const token = await checkHome(page, viewer, other, first);
+  await withAssetHosts(async host => {
+    // Give each host a cold language cache, separate from the offline tests.
+    if (viewer === viewers[0]) {
+      const context = await newContext(page.context().browser());
+      try {
+        await context.addCookies(await page.context().cookies(origin));
+        await checkOcr(await context.newPage(), origin, host, manifest);
+      } finally {
+        await context.close();
+      }
+    }
+    const admin = await page.context().newPage();
+    try {
+      await checkAdminPages(admin, origin, host, manifest, viewer.id, viewer === viewers[0]);
+    } finally {
+      await admin.close();
+    }
+  });
   if (rollout) {
     page = await checkTransition(page, viewer, other, token, first, second);
     page = await checkTransition(page, viewer, other, token, second, first);
+    await checkCdn(page, viewer, other, token);
   } else {
     await checkOfflineHome(page, viewer, other, token, first);
   }
@@ -291,15 +431,42 @@ async function checkViewer(page, viewer, other, rollout) {
   assert.equal(status, 401, 'Expected the signed-out WebUI token to be revoked');
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
-try {
+async function newContext(browser) {
   const context = await browser.newContext({ locale: 'ja-JP' });
   // Keep this job independent of external streaming, Push and third-party assets.
   await context.routeWebSocket('**/*', () => {});
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await context.route(cdn + '/vite/assets/*', route => route.continue());
+  await context.route(cdn + '/ocr/lang-data/eng.traineddata.gz', route => route.continue());
   await context.addInitScript(() => {
     delete window.PushManager;
   });
+  return context;
+}
+
+async function withAssetHosts(check) {
+  await check(origin);
+  const flag = join(dirname(selector), 'use-cdn');
+  writeFileSync(flag, '', { flag: 'wx' });
+  try {
+    await check(cdn);
+  } finally {
+    unlinkSync(flag);
+  }
+}
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
+try {
+  // Keep guest cookies and the stored return URL out of the login checks.
+  await withAssetHosts(async host => {
+    const guest = await newContext(browser);
+    try {
+      await checkPublicPages(await guest.newPage(), origin, host, manifest);
+    } finally {
+      await guest.close();
+    }
+  });
+  const context = await newContext(browser);
   const page = await context.newPage();
   page.on('response', response => {
     if (response.request().resourceType() === 'document') {

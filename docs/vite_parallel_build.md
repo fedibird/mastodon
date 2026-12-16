@@ -445,6 +445,21 @@ Cache Storage and remove the cached root document on fixture sign-out.
 Rails login, live streaming, timeline contents and sending posts require
 separate verification.
 
+## Public landing page and Rails errors
+
+Before signing in, the session check opens `/about` and an unmatched URL
+in Chromium. It runs once with local Vite assets and once with a separate
+loopback host and path prefix. Each pass has a fresh browser context so
+the guest session and stored return URL cannot affect the login tests.
+
+Check the Japanese guest state, local sign-in form, preview image and
+client-side password confirmation without submitting a form. Require
+HTTP 404 on the missing route. Hover over the error illustration and
+move away to verify that the error module switches between the local PNG
+and GIF. Both pages must load the expected modules and styles with
+anonymous CORS and manifest integrity values. The precompiled static
+`500.html` remains on Webpacker and has a separate asset reference check.
+
 ## Two Rails sessions in one browser
 
 The default Ruby test job also uses a disposable PostgreSQL database and
@@ -466,6 +481,38 @@ the next login. The test does not manually clear cookies or Cache Storage
 between accounts.
 Streaming and Push subscriptions stay isolated. Run this check only in
 disposable CI services, since it creates users and queues test jobs.
+
+### Image description OCR
+
+The signed-in home page permits WebAssembly compilation with
+`'wasm-unsafe-eval'` in `script-src`. The Tesseract blob worker inherits
+this policy. This applies to both asset pipelines. It does not enable
+JavaScript string evaluation or change the policy for admin pages.
+
+The Rails session check opens a fresh browser context for each asset host
+with the first viewer's cookies. It draws an English test image, intercepts
+the media upload with a local response and runs text detection in the
+composer's image editor. It requires the recognized text in the description
+field and successful requests for both manifest scripts and
+`/ocr/lang-data/eng.traineddata.gz`. The language file is served separately
+from Vite assets and must also be available with CORS under the configured
+CDN prefix. No description is saved and no post is submitted.
+
+### Admin settings across a change of user
+
+Only the first test user has a custom role adding `manage_settings`.
+Before the offline and rollout checks, open the admin settings in a
+separate tab of the current session with both local and cross-origin
+assets. Verify the locale, public and admin modules, CSS and integrity.
+Switch the registration selector between approval and open registration.
+The reason checkbox must follow the selection. Never submit the form.
+
+After logout, repeat the requests with the ordinary second user in the
+same browser context. Settings must now return HTTP 403. Both users must
+receive HTTP 403 for role management. Verify the error layout and its
+assets on denied requests and check that Cache Storage contains no
+requests under `/admin/`. The disposable database is the only place
+where the test creates a role.
 
 ### Signed-in upgrades, rollbacks and offline startup
 
@@ -507,7 +554,36 @@ A fresh tab must receive the HTML and application module from the worker.
 Check the Japanese home heading, composer, username, account ID and
 session token, and reject any cached API requests. Restore connectivity
 before continuing or signing out. Interruptions after the startup report,
-eviction under storage pressure and cross-origin assets remain unverified.
+eviction under storage pressure and offline CDN delivery remain unverified.
+
+### Signed-in WebUI with assets on another origin
+
+After rolling back to A, keep the second viewer signed in and open a new
+tab with Vite URLs under `/prefix/vite/assets/` on another loopback host.
+Only the test runner selects this asset host and extends the content
+security policy for the tested public, error, admin, home and appearance pages.
+The second server exposes staged assets and OCR language data with anonymous CORS. The check fails if a static request
+carries a cookie, Authorization header or query string.
+
+Verify the Rails module, preload and stylesheet tags, Japanese home,
+composer, web font and lazy keyboard shortcuts. The page must retain
+the signed-in account and token. The API and worker stay on the original
+origin. Check that neither API requests nor cross-origin requests enter
+Cache Storage.
+
+Keep the original tab and the new tab open. In the appearance form on
+the second host's assets, preview Mastodon Light. Check the background
+color change and the preview stylesheet's integrity against the manifest.
+Submit the form and check the active theme after the Rails redirect.
+The original tab still uses its default theme and imports keyboard
+shortcuts from its original worker. Switch asset delivery back to the
+application host. A fresh tab must use the saved light theme and keep the
+same session. Only then open shortcuts in the older CDN tab and verify
+that it still loads its module directly from the CDN. Finish with the
+ordinary logout and token revocation checks.
+
+This tests online loading with a separate hostname. It does not exercise
+a deployed CDN, TLS, shared parent-domain cookies or offline CDN support.
 
 ## Before switching
 
