@@ -36,7 +36,7 @@ export async function checkOcr(page, origin, host, manifest) {
   await page.locator('.compose-form__upload-button input[type=file]').first().setInputFiles({
     name: 'ocr.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64'),
   });
-  await page.locator('.compose-form__upload__actions button:has(.fa-pencil)').first().click();
+  await page.locator('button.compose-form__media-thumb[data-media-id="12345"]').first().press('Enter');
   const description = page.locator('#upload-modal__description');
   assert.equal(await description.inputValue(), '');
   await page.locator('.setting-text__toolbar button.link-button').click();
