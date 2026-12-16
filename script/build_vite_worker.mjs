@@ -112,6 +112,7 @@ function installViteAssets(entries) {
   let pending;
   let sequence = 0;
   let confirmed = 0;
+  let deletionPending = false;
   const checking = new Set();
   let mutations = Promise.resolve();
   function mutate(action) {
@@ -134,11 +135,28 @@ function installViteAssets(entries) {
     pending = undefined;
   }
 
+  // Run only inside mutate(). A confirmed response orders navigations,
+  // but it does not prove the old document was successfully invalidated.
+  async function reconcileHome(cache, current = null) {
+    const retry = deletionPending;
+    deletionPending = true;
+    const web = await cache;
+    let remove = retry || !current;
+    if (!remove) {
+      const saved = await web.match('/');
+      const before = saved?.status === 200 && session(await saved.text());
+      remove = saved && (!before || before.me !== current.me || before.token !== current.token);
+    }
+    if (remove) await web.delete('/', { ignoreVary: true });
+    deletionPending = false;
+    return web;
+  }
+
   function signOut(cache) {
     discard();
     confirmed = ++sequence;
     checking.clear();
-    return mutate(async () => (await cache).delete('/'));
+    return mutate(() => reconcileHome(cache)).catch(() => {});
   }
 
   function session(html) {
@@ -188,12 +206,7 @@ function installViteAssets(entries) {
       // override a newer confirmed response or a completed sign-out.
       if (candidate.sequence <= confirmed) return null;
       confirmed = candidate.sequence;
-      const web = await cache;
-      const saved = await web.match('/');
-      const before = saved?.status === 200 && session(await saved.text());
-      if (saved && (!before || !after || before.me !== after.me || before.token !== after.token)) {
-        await web.delete('/');
-      }
+      const web = await reconcileHome(cache, after);
       if (!after || !candidate.id || pending !== candidate) return null;
       return { web, root, required: references(after.html) };
     });
@@ -216,9 +229,14 @@ function installViteAssets(entries) {
     event.respondWith(online.catch(async () => {
       // Only responses that already received headers can have session
       // changes to apply. Each has an independent body deadline.
-      await Promise.all([...checking]);
-      await mutations;
-      return (await cache).match('/');
+      await Promise.allSettled([...checking]);
+      return mutate(async () => {
+        if (deletionPending) {
+          await reconcileHome(cache).catch(() => {});
+          return undefined;
+        }
+        return (await cache).match('/');
+      });
     }));
   }
 
