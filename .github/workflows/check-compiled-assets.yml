@@ -195,6 +195,8 @@ jobs:
             next=$(mktemp -d "$RUNNER_TEMP/vite-next.XXXXXXXX")
             git archive HEAD app/javascript config script/build_vite.mjs script/stage_vite_assets.mjs package.json postcss.config.js | tar -x -C "$next"
             ln -s "$PWD/node_modules" "$next/node_modules"
+            # Staging resolves the public root to reject stores inside it.
+            mkdir "$next/public"
             printf '\ndocument.documentElement.dataset.viteRelease = "B";\n' >> "$next/app/javascript/mastodon/features/keyboard_shortcuts/index.js"
             (cd "$next" && node script/build_vite.mjs)
             next_manifest=$(cd "$next" && node script/stage_vite_assets.mjs "$store")
