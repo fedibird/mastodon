@@ -451,6 +451,13 @@ and GIF. Both pages must load the expected modules and styles with
 anonymous CORS and manifest integrity values. The precompiled static
 `500.html` remains on Webpacker and has a separate asset reference check.
 
+On each host, replay the public entry and application stylesheet in a
+separate tab. Chromium must report a load event for both original HTTP
+200 responses and an error for both after appending a harmless comment
+to each body. Keep the Rails integrity attributes and response headers
+in place. Only the browser test changes the bytes, leaving staged files
+and the subsequent login checks untouched.
+
 ## Two Rails sessions in one browser
 
 The default Ruby test job also uses a disposable PostgreSQL database and
