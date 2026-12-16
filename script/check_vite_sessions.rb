@@ -38,11 +38,14 @@ Webpacker::Helper.prepend(SessionReleaseHelper)
 # Exercise the form tokens even though Rails normally disables CSRF in tests.
 ActionController::Base.allow_forgery_protection = true
 
+# Exercise a single administrative permission without granting administrator.
+settings_role = UserRole.create!(name: 'Vite settings', permissions_as_keys: %w(manage_settings))
 viewers = %w(alpha beta).map do |name|
   username = "vite_#{name}_#{SecureRandom.hex(4)}"
   password = SecureRandom.hex(24)
   user = User.create!(account: Account.new(username: username), email: "#{username}@example.org",
-                      password: password, agreement: true, approved: true, confirmed_at: Time.current, locale: 'ja')
+                      role: (settings_role if name == 'alpha'), password: password,
+                      agreement: true, approved: true, confirmed_at: Time.current, locale: 'ja')
   Web::Setting.find_or_initialize_by(user: user).update!(data: { 'introductionVersion' => 20_181_216_044_202 })
   { username: username, id: user.account_id.to_s, email: user.email, password: password }
 end
@@ -57,7 +60,7 @@ assets = Rack::Static.new(
 )
 workers = %w(sw.js sw-next.js).map { |file| store.join('public', file).binread }
 # Restrict the temporary asset host and CSP to the pages exercised here.
-cdn_paths = %w(/ /web/timelines/home /settings/preferences/appearance /about /missing-vite-fixture)
+cdn_paths = %w(/ /web/timelines/home /settings/preferences/appearance /about /missing-vite-fixture /admin/settings/edit /admin/roles)
 app = lambda do |env|
   # Chromium can check /sw.js outside Playwright's offline emulation.
   next [503, { 'Cache-Control' => 'no-store' }, []] if store.join('offline').exist?

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { chromium } from 'playwright-core';
 
+import { checkAdminPages } from './fixtures/vite_release/admin_checks.mjs';
 import { checkPublicPages } from './fixtures/vite_release/public_checks.mjs';
 import { waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
 
@@ -20,16 +21,16 @@ assert.equal(viewers.length, 2);
 assert.notEqual(viewers[0].id, viewers[1].id);
 
 const selector = join(dirname(process.env.FEDIBIRD_VITE_MANIFEST), '..', 'use-next');
-const [first, second] = [process.env.FEDIBIRD_VITE_MANIFEST, process.env.FEDIBIRD_VITE_NEXT_MANIFEST].map(path => {
-  const manifest = JSON.parse(readFileSync(path, 'utf8'));
-  const application = manifest['app/javascript/packs/application.js'];
+const manifest = JSON.parse(readFileSync(process.env.FEDIBIRD_VITE_MANIFEST, 'utf8'));
+const [first, second] = [manifest, JSON.parse(readFileSync(process.env.FEDIBIRD_VITE_NEXT_MANIFEST, 'utf8'))].map(release => {
+  const application = release['app/javascript/packs/application.js'];
   return {
     entry: '/vite/' + application.file,
     integrity: application.integrity,
-    theme: '/vite/' + manifest['app/javascript/styles/application.scss'].file,
-    light: '/vite/' + manifest['app/javascript/styles/mastodon-light.scss'].file,
-    lightIntegrity: manifest['app/javascript/styles/mastodon-light.scss'].integrity,
-    lazy: '/vite/' + manifest['app/javascript/mastodon/features/keyboard_shortcuts/index.js'].file,
+    theme: '/vite/' + release['app/javascript/styles/application.scss'].file,
+    light: '/vite/' + release['app/javascript/styles/mastodon-light.scss'].file,
+    lightIntegrity: release['app/javascript/styles/mastodon-light.scss'].integrity,
+    lazy: '/vite/' + release['app/javascript/mastodon/features/keyboard_shortcuts/index.js'].file,
   };
 });
 assert.notEqual(first.entry, second.entry);
@@ -369,6 +370,14 @@ async function checkViewer(page, viewer, other, rollout) {
   await page.locator('#mastodon textarea').first().waitFor();
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   const token = await checkHome(page, viewer, other, first);
+  await withAssetHosts(async host => {
+    const admin = await page.context().newPage();
+    try {
+      await checkAdminPages(admin, origin, host, manifest, viewer.id, viewer === viewers[0]);
+    } finally {
+      await admin.close();
+    }
+  });
   if (rollout) {
     page = await checkTransition(page, viewer, other, token, first, second);
     page = await checkTransition(page, viewer, other, token, second, first);
@@ -403,25 +412,28 @@ async function newContext(browser) {
   return context;
 }
 
-// Keep guest cookies and the stored return URL out of the login checks.
-async function checkGuests(browser) {
-  const manifest = JSON.parse(readFileSync(process.env.FEDIBIRD_VITE_MANIFEST, 'utf8'));
+async function withAssetHosts(check) {
+  await check(origin);
   const flag = join(dirname(selector), 'use-cdn');
-  for (const host of [origin, cdn]) {
-    const context = await newContext(browser);
-    if (host === cdn) writeFileSync(flag, '', { flag: 'wx' });
-    try {
-      await checkPublicPages(await context.newPage(), origin, host, manifest);
-    } finally {
-      if (host === cdn) unlinkSync(flag);
-      await context.close();
-    }
+  writeFileSync(flag, '', { flag: 'wx' });
+  try {
+    await check(cdn);
+  } finally {
+    unlinkSync(flag);
   }
 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
 try {
-  await checkGuests(browser);
+  // Keep guest cookies and the stored return URL out of the login checks.
+  await withAssetHosts(async host => {
+    const guest = await newContext(browser);
+    try {
+      await checkPublicPages(await guest.newPage(), origin, host, manifest);
+    } finally {
+      await guest.close();
+    }
+  });
   const context = await newContext(browser);
   const page = await context.newPage();
   page.on('response', response => {
