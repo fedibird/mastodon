@@ -1,6 +1,6 @@
 // Only launched by the Rails test runner with disposable accounts on stdin.
 import assert from 'node:assert/strict';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { chromium } from 'playwright-core';
@@ -26,6 +26,8 @@ const [first, second] = [process.env.FEDIBIRD_VITE_MANIFEST, process.env.FEDIBIR
     entry: '/vite/' + application.file,
     integrity: application.integrity,
     theme: '/vite/' + manifest['app/javascript/styles/application.scss'].file,
+    light: '/vite/' + manifest['app/javascript/styles/mastodon-light.scss'].file,
+    lightIntegrity: manifest['app/javascript/styles/mastodon-light.scss'].integrity,
     lazy: '/vite/' + manifest['app/javascript/mastodon/features/keyboard_shortcuts/index.js'].file,
   };
 });
@@ -236,8 +238,61 @@ async function checkTransition(oldTab, viewer, other, token, from, to) {
   return activated;
 }
 
-// Reuse the signed-in session after rollback. Only Vite assets change origin.
-async function checkCdn(context, viewer, other, token) {
+async function checkActiveTheme(page, href) {
+  const active = page.locator('link[data-active-theme]');
+  assert.equal(await active.count(), 1);
+  assert(await active.evaluate((link, expected) =>
+    link.href === expected && link.rel === 'stylesheet' && link.sheet && !link.disabled &&
+    link.crossOrigin === 'anonymous' && link.integrity.startsWith('sha256-'), href), 'Wrong active theme: ' + href);
+}
+
+async function changeCdnTheme(context) {
+  const settings = await context.newPage();
+  try {
+    const url = origin + '/settings/preferences/appearance';
+    assert.equal((await settings.goto(url)).status(), 200);
+    await checkActiveTheme(settings, cdn + first.theme);
+    const select = settings.locator('#user_setting_theme');
+    const before = await settings.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await select.selectOption('mastodon-light');
+    await settings.waitForFunction(({ href, integrity, before }) => {
+      const preview = [...document.querySelectorAll('link[rel="stylesheet"]')].find(link => link.href === href);
+      return preview?.sheet && !preview.disabled && preview.media === 'all' &&
+        preview.crossOrigin === 'anonymous' && preview.integrity === integrity &&
+        document.querySelector('link[data-active-theme]').disabled &&
+        getComputedStyle(document.body).backgroundColor !== before;
+    }, { href: cdn + first.light, integrity: first.lightIntegrity, before });
+
+    const [save] = await Promise.all([
+      settings.waitForResponse(response => response.url() === url && response.request().method() === 'POST'),
+      settings.locator('#edit_user button[type="submit"]').click(),
+    ]);
+    assert([302, 303].includes(save.status()), 'Expected Rails to save the theme and redirect');
+    // The preview clone is not the saved theme. Wait for the redirected
+    // document to mark the new stylesheet as active.
+    await settings.waitForFunction(href => document.querySelector('link[data-active-theme]')?.href === href, cdn + first.light);
+    await settings.waitForLoadState('load');
+    assert.equal(await select.inputValue(), 'mastodon-light');
+    await checkActiveTheme(settings, cdn + first.light);
+  } finally {
+    await settings.close();
+  }
+}
+
+async function checkOldTab(tab, host) {
+  await checkActiveTheme(tab, host + first.theme);
+  const [chunk] = await Promise.all([
+    tab.waitForResponse(host + first.lazy),
+    tab.locator('a[href="/web/keyboard-shortcuts"]').first().press('Enter'),
+  ]);
+  assert.equal(chunk.status(), 200);
+  assert.equal(chunk.fromServiceWorker(), host === origin);
+  await tab.locator('#mastodon .keyboard-shortcuts').waitFor();
+}
+
+// After rollback keep both tabs open through the change of asset host.
+async function checkCdn(oldTab, viewer, other, token) {
+  const context = oldTab.context();
   const flag = join(dirname(selector), 'use-cdn');
   const page = await context.newPage();
   const loaded = new Set();
@@ -262,8 +317,21 @@ async function checkCdn(context, viewer, other, token) {
       });
     }, { html: await home.response.text(), prefix: cdn }), 'Expected anonymous, integrity-protected CDN tags');
 
-    await page.locator('a[href="/web/keyboard-shortcuts"]').first().press('Enter');
-    await page.locator('#mastodon .keyboard-shortcuts').waitFor();
+    await changeCdnTheme(context);
+    await checkOldTab(oldTab, origin);
+
+    // Switch back before the CDN tab imports its first shortcuts chunk.
+    unlinkSync(flag);
+    const restored = await context.newPage();
+    try {
+      const current = await openHome(restored, viewer, other, first);
+      assert(current.token === token, 'Returning to same-origin assets changed the session');
+      await checkActiveTheme(restored, origin + first.light);
+      await checkOldTab(page, cdn);
+    } finally {
+      await restored.close();
+    }
+    process.stdout.write('Verified CDN theme preview and save, restored local theme and old-tab imports in both directions\n');
     for (const path of [first.entry, first.theme, first.lazy]) assert(loaded.has(cdn + path), 'Missing CDN asset ' + path);
     assert([...loaded].some(url => url.startsWith(cdn + '/vite/assets/') && url.endsWith('.woff2')), 'Missing CDN font');
     assert(await page.evaluate(async ({ id, value }) => {
@@ -278,7 +346,7 @@ async function checkCdn(context, viewer, other, token) {
     }, { id: viewer.id, value: token }), 'Unexpected API identity, worker origin or cached request');
     process.stdout.write('Verified signed-in Rails WebUI with cross-origin Vite assets, fonts, lazy imports and same-origin API and worker\n');
   } finally {
-    unlinkSync(flag);
+    rmSync(flag, { force: true });
     await page.close();
   }
 }
@@ -303,7 +371,7 @@ async function checkViewer(page, viewer, other, rollout) {
   if (rollout) {
     page = await checkTransition(page, viewer, other, token, first, second);
     page = await checkTransition(page, viewer, other, token, second, first);
-    await checkCdn(page.context(), viewer, other, token);
+    await checkCdn(page, viewer, other, token);
   } else {
     await checkOfflineHome(page, viewer, other, token, first);
   }

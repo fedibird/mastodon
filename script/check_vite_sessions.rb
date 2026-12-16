@@ -85,13 +85,15 @@ end
 cdn_app = Rack::URLMap.new('/prefix/vite/assets' => static)
 cdn = Capybara::Server.new(cdn_app, host: '127.0.0.1').boot
 host = "http://localhost:#{cdn.port}/prefix"
-HomeController.asset_host = proc do |source, request|
-  host if source.start_with?('/vite/assets/') && request&.env&.fetch('fedibird.vite_cdn', false)
-end
-HomeController.content_security_policy do |policy|
-  if request.env['fedibird.vite_cdn']
-    %w(script-src style-src font-src img-src connect-src).each do |directive|
-      policy.directives.fetch(directive) << "#{host}/"
+[HomeController, Settings::Preferences::AppearanceController].each do |controller|
+  controller.asset_host = proc do |source, request|
+    host if source.start_with?('/vite/assets/') && request&.env&.fetch('fedibird.vite_cdn', false)
+  end
+  controller.content_security_policy do |policy|
+    if request.env['fedibird.vite_cdn']
+      %w(script-src style-src font-src img-src connect-src).each do |directive|
+        policy.directives.fetch(directive) << "#{host}/"
+      end
     end
   end
 end
