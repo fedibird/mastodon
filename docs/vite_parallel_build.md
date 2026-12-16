@@ -332,12 +332,21 @@ invalidates pending checks and serializes deletion with any pending write
 without waiting for the network body. No extra authenticated document is
 persisted.
 
-If a cache operation fails while comparing or removing the old home,
-the running worker blocks offline reads of that document. It retries
-deletion on the next offline read or completed online session check.
-The pending deletion flag lives in worker memory. If storage remains
-unavailable and the worker stops before deletion, the flag cannot
-survive a restart. Successful sign-out does not wait for storage recovery.
+Before removing a home, the optional worker records a pending deletion
+in IndexedDB (`fedibird-vite-home`, separate from the `mastodon` database
+cleared at sign-out). It stores only a boolean, never an account ID,
+access token or HTML. Clear the flag only after Cache Storage deletion
+succeeds. A restarted worker checks the flag before offline fallback.
+A pending deletion blocks fallback and triggers another deletion attempt.
+If the flag cannot be read, skip offline fallback and retry the read on
+the next visit. Each database operation has a three-second deadline.
+
+Even if recording the flag fails, still try to delete the document.
+If both writes fail, only the running worker can block the stale home.
+There is no restart guarantee in that case. The Chromium release check
+forces a deletion failure at sign-out, stops the worker without clearing
+storage and verifies offline refusal and cleanup. It then saves a fresh
+home online and verifies offline access after another restart.
 
 Only the resulting window's existing post-load resource report can commit
 the new home. Check the same-origin Vite JS and CSS from both the HTML

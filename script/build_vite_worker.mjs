@@ -112,7 +112,7 @@ function installViteAssets(entries) {
   let pending;
   let sequence = 0;
   let confirmed = 0;
-  let deletionPending = false;
+  let deletionPending;
   const checking = new Set();
   let mutations = Promise.resolve();
   function mutate(action) {
@@ -135,21 +135,77 @@ function installViteAssets(entries) {
     pending = undefined;
   }
 
-  // Run only inside mutate(). A confirmed response orders navigations,
-  // but it does not prove the old document was successfully invalidated.
-  async function reconcileHome(cache, current = null) {
-    const retry = deletionPending;
+  // Keep a single boolean outside Cache Storage and the mastodon database
+  // (deleted at sign-out). Never persist an account ID, token or document here.
+  function deletionMarker(value) {
+    let timer;
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open('fedibird-vite-home', 1);
+      let expired = false;
+      let tx;
+      timer = setTimeout(() => {
+        expired = true;
+        reject(new Error('Home state database unavailable'));
+        // The browser may have completed the transaction before its
+        // completion event reached this worker.
+        try {
+          tx?.abort();
+        } catch {
+          // Already finished.
+        }
+      }, 3000);
+      request.onupgradeneeded = () => request.result.createObjectStore('state');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          if (expired) return;
+          const read = value === undefined;
+          tx = db.transaction('state', read ? 'readonly' : 'readwrite');
+          const store = tx.objectStore('state');
+          const action = read ? store.get('pending') : store.put(value, 'pending');
+          tx.oncomplete = () => resolve(action.result === true);
+          tx.onabort = () => reject(tx.error);
+        } catch (error) {
+          reject(error);
+        } finally {
+          db.close();
+        }
+      };
+    }).finally(() => clearTimeout(timer));
+  }
+
+  // Serialized by mutate(). Recheck the durable marker on a cold start.
+  async function needsDeletion() {
+    if (deletionPending === undefined) deletionPending = await deletionMarker();
+    return deletionPending;
+  }
+
+  async function removeHome(cache) {
     deletionPending = true;
+    // Even when IndexedDB fails, still attempt to remove the document.
+    await deletionMarker(true).catch(() => {});
     const web = await cache;
-    let remove = retry || !current;
-    if (!remove) {
-      const saved = await web.match('/');
-      const before = saved?.status === 200 && session(await saved.text());
-      remove = saved && (!before || before.me !== current.me || before.token !== current.token);
-    }
-    if (remove) await web.delete('/', { ignoreVary: true });
+    await web.delete('/', { ignoreVary: true });
+    await deletionMarker(false);
     deletionPending = false;
     return web;
+  }
+
+  async function reconcileHome(cache, current = null) {
+    if (current) {
+      try {
+        if (!await needsDeletion()) {
+          const web = await cache;
+          const saved = await web.match('/');
+          const before = saved?.status === 200 && session(await saved.text());
+          if (!saved || (before && before.me === current.me && before.token === current.token)) return web;
+        }
+      } catch {
+        // A failed comparison cannot authorize reuse of the old home.
+      }
+    }
+    return removeHome(cache);
   }
 
   function signOut(cache) {
@@ -231,8 +287,10 @@ function installViteAssets(entries) {
       // changes to apply. Each has an independent body deadline.
       await Promise.allSettled([...checking]);
       return mutate(async () => {
-        if (deletionPending) {
-          await reconcileHome(cache).catch(() => {});
+        const blocked = await needsDeletion().catch(() => null);
+        if (blocked === null) return undefined;
+        if (blocked) {
+          await removeHome(cache).catch(() => {});
           return undefined;
         }
         return (await cache).match('/');

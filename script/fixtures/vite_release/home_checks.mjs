@@ -2,13 +2,44 @@
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 
+// The browser restart check exercises real IndexedDB. Keep these ordering
+// tests independent of browser scheduling.
+function homeDatabase() {
+  let pending = false;
+  return {
+    open() {
+      const request = {
+        result: {
+          close() {},
+          transaction() {
+            const tx = {
+              objectStore: () => ({
+                get: () => ({ result: pending }),
+                put(value) {
+                  pending = value;
+                  return { result: 'pending' };
+                },
+              }),
+            };
+            queueMicrotask(() => tx.oncomplete());
+            return tx;
+          },
+        },
+      };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  };
+}
+
 export async function checkHomeRaces(source) {
   const self = { location: { origin: 'https://example.test' }, addEventListener() {} };
   const timers = new Set();
+  const database = homeDatabase();
   runInNewContext(source, {
-    self, URL, Response, TextDecoder,
+    self, URL, Response, TextDecoder, indexedDB: database,
     setTimeout(fn, ms) {
-      assert.equal(ms, 30000);
+      assert([3000, 30000].includes(ms));
       timers.add(fn);
       return fn;
     },
@@ -39,6 +70,18 @@ export async function checkHomeRaces(source) {
     navigate(event, network, cache);
     return event;
   }
+
+  // A blocked cold-start read must time out without serving the home.
+  // A transient read failure must not evict a valid session either.
+  const open = database.open;
+  database.open = () => ({});
+  const blocked = visit('blocked', Promise.reject(new Error('offline')));
+  await new Promise(resolve => setImmediate(resolve));
+  for (const expire of [...timers]) expire();
+  assert.equal(await blocked.response, undefined);
+  database.open = open;
+  const retry = visit('retry', Promise.reject(new Error('offline')));
+  assert.equal(await (await retry.response).text(), await home('old').text());
 
   // X is superseded before receiving its headers. Y fails after X has
   // received a different session. Neither may return the old token.
@@ -132,7 +175,7 @@ export async function checkFirstHome(source, release, manifest) {
     const response = Promise.withResolvers();
     const requested = Promise.withResolvers();
     runInNewContext(source, {
-      self, URL, AbortSignal, TextDecoder, setTimeout, clearTimeout,
+      self, URL, AbortSignal, TextDecoder, setTimeout, clearTimeout, indexedDB: homeDatabase(),
       caches: { open: async () => assets },
       fetch(path) {
         if (path !== '/') return Promise.reject(new Error('offline'));
