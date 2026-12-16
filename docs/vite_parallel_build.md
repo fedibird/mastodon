@@ -472,8 +472,8 @@ eviction under storage pressure and offline CDN delivery remain unverified.
 
 After rolling back to A, keep the second viewer signed in and open a new
 tab with Vite URLs under `/prefix/vite/assets/` on another loopback host.
-Only the test runner selects this asset host and extends the home page's
-content security policy for the prefix. The second server exposes only
+Only the test runner selects this asset host and extends the content
+security policy for the home and appearance pages to allow the prefix. The second server exposes only
 staged files with anonymous CORS. The check fails if a static request
 carries a cookie, Authorization header or query string.
 
@@ -481,7 +481,19 @@ Verify the Rails module, preload and stylesheet tags, Japanese home,
 composer, web font and lazy keyboard shortcuts. The page must retain
 the signed-in account and token. The API and worker stay on the original
 origin. Check that neither API requests nor cross-origin requests enter
-Cache Storage, then return to the ordinary logout and revocation checks.
+Cache Storage.
+
+Keep the original tab and the new tab open. In the appearance form on
+the second host's assets, preview Mastodon Light. Check the background
+color change and the preview stylesheet's integrity against the manifest.
+Submit the form and check the active theme after the Rails redirect.
+The original tab still uses its default theme and imports keyboard
+shortcuts from its original worker. Switch asset delivery back to the
+application host. A fresh tab must use the saved light theme and keep the
+same session. Only then open shortcuts in the older CDN tab and verify
+that it still loads its module directly from the CDN. Finish with the
+ordinary logout and token revocation checks.
+
 This tests online loading with a separate hostname. It does not exercise
 a deployed CDN, TLS, shared parent-domain cookies or offline CDN support.
 
