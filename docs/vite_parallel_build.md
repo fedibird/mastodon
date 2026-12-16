@@ -444,6 +444,22 @@ between accounts.
 Streaming and Push subscriptions stay isolated. Run this check only in
 disposable CI services, since it creates users and queues test jobs.
 
+### Image description OCR
+
+The signed-in home page permits WebAssembly compilation with
+`'wasm-unsafe-eval'` in `script-src`. The Tesseract blob worker inherits
+this policy. This applies to both asset pipelines. It does not enable
+JavaScript string evaluation or change the policy for admin pages.
+
+The Rails session check opens a fresh browser context for each asset host
+with the first viewer's cookies. It draws an English test image, intercepts
+the media upload with a local response and runs text detection in the
+composer's image editor. It requires the recognized text in the description
+field and successful requests for both manifest scripts and
+`/ocr/lang-data/eng.traineddata.gz`. The language file is served separately
+from Vite assets and must also be available with CORS under the configured
+CDN prefix. No description is saved and no post is submitted.
+
 ### Admin settings across a change of user
 
 Only the first test user has a custom role adding `manage_settings`.
@@ -505,7 +521,7 @@ After rolling back to A, keep the second viewer signed in and open a new
 tab with Vite URLs under `/prefix/vite/assets/` on another loopback host.
 Only the test runner selects this asset host and extends the content
 security policy for the tested public, error, admin, home and appearance pages.
-The second server exposes only staged files with anonymous CORS. The check fails if a static request
+The second server exposes staged assets and OCR language data with anonymous CORS. The check fails if a static request
 carries a cookie, Authorization header or query string.
 
 Verify the Rails module, preload and stylesheet tags, Japanese home,

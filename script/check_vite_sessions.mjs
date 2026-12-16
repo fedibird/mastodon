@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { chromium } from 'playwright-core';
 
 import { checkAdminPages } from './fixtures/vite_release/admin_checks.mjs';
+import { checkOcr } from './fixtures/vite_release/ocr_checks.mjs';
 import { checkPublicPages } from './fixtures/vite_release/public_checks.mjs';
 import { waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
 
@@ -371,6 +372,16 @@ async function checkViewer(page, viewer, other, rollout) {
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   const token = await checkHome(page, viewer, other, first);
   await withAssetHosts(async host => {
+    // Give each host a cold language cache, separate from the offline tests.
+    if (viewer === viewers[0]) {
+      const context = await newContext(page.context().browser());
+      try {
+        await context.addCookies(await page.context().cookies(origin));
+        await checkOcr(await context.newPage(), origin, host, manifest);
+      } finally {
+        await context.close();
+      }
+    }
     const admin = await page.context().newPage();
     try {
       await checkAdminPages(admin, origin, host, manifest, viewer.id, viewer === viewers[0]);
@@ -406,6 +417,7 @@ async function newContext(browser) {
   await context.routeWebSocket('**/*', () => {});
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   await context.route(cdn + '/vite/assets/*', route => route.continue());
+  await context.route(cdn + '/ocr/lang-data/eng.traineddata.gz', route => route.continue());
   await context.addInitScript(() => {
     delete window.PushManager;
   });
