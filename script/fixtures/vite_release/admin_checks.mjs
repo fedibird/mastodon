@@ -13,6 +13,7 @@ async function checkForbidden(page, response, host, manifest) {
 // manage_settings in addition to the permissions shared by everyone.
 export async function checkAdminPages(page, origin, host, manifest, viewerId, canManageSettings) {
   const response = await page.goto(origin + '/admin/settings/edit');
+  assert(!response.headers()['content-security-policy'].includes('\'wasm-unsafe-eval\''));
   if (canManageSettings) {
     assert.equal(response.status(), 200);
     await checkAssets(page, host, manifest, [
