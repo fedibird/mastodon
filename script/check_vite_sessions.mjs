@@ -22,10 +22,12 @@ const [first, second] = [process.env.FEDIBIRD_VITE_MANIFEST, process.env.FEDIBIR
   return {
     entry: '/vite/' + application.file,
     integrity: application.integrity,
+    theme: '/vite/' + manifest['app/javascript/styles/application.scss'].file,
     lazy: '/vite/' + manifest['app/javascript/mastodon/features/keyboard_shortcuts/index.js'].file,
   };
 });
 assert.notEqual(first.entry, second.entry);
+assert.notEqual(first.theme, second.theme);
 assert.notEqual(first.lazy, second.lazy);
 
 async function openHome(page, viewer, other, release) {
@@ -101,6 +103,40 @@ async function checkOfflineHome(page, viewer, other, token, release) {
   }
 }
 
+async function interruptUpgrade(oldTab, path, stale = false) {
+  const context = oldTab.context();
+  const page = await context.newPage();
+  const url = origin + path;
+  const abort = route => route.abort('internetdisconnected');
+  await context.route(url, abort);
+  try {
+    // A failed entry can still leave B's stylesheet in Cache Storage.
+    await oldTab.evaluate(async asset => {
+      const cache = await caches.open('fedibird-vite-v1');
+      await cache.delete(asset, { ignoreSearch: true });
+    }, path);
+    const [response] = await Promise.all([
+      page.goto(origin + '/web/timelines/home'),
+      page.waitForEvent('requestfailed', request => request.url() === url),
+    ]);
+    assert.equal(response.status(), 200);
+    assert(response.fromServiceWorker());
+    assert.equal(await page.locator(`script[src="${second.entry}"]`).count(), 1);
+    if (stale) {
+      await waitForWorkerCondition(oldTab, async () => !await (await caches.open('mastodon-web')).match('/'));
+      return;
+    }
+    if (path === second.theme) await page.locator('#mastodon textarea').first().waitFor();
+    assert(await page.evaluate(async entry => {
+      const root = await (await caches.open('mastodon-web')).match('/');
+      return root && (await root.text()).includes(entry);
+    }, first.entry), 'Interrupted upgrade replaced the last usable home');
+  } finally {
+    await context.unroute(url, abort);
+    await page.close();
+  }
+}
+
 async function checkTransition(oldTab, viewer, other, token, from, to) {
   const context = oldTab.context();
   async function updateWorker(release) {
@@ -123,6 +159,26 @@ async function checkTransition(oldTab, viewer, other, token, from, to) {
 
   // Installation alone must not strand the cached home on an unseen release.
   await checkOfflineHome(oldTab, viewer, other, token, from);
+
+  if (to === second) {
+    for (const path of [second.entry, second.theme]) {
+      await interruptUpgrade(oldTab, path);
+      await checkOfflineHome(oldTab, viewer, other, token, first);
+      process.stdout.write(`Verified offline A after interrupted B ${path === second.entry ? 'JS' : 'CSS'}\n`);
+    }
+
+    // A failed load must not preserve a previous session, even for the same account.
+    await oldTab.evaluate(async () => {
+      const cache = await caches.open('mastodon-web');
+      const root = await cache.match('/');
+      const html = await root.text();
+      const stale = html.replace(/"access_token"\s*:\s*"[^"]+"/, '"access_token":"expired"');
+      if (html === stale) throw new Error('Missing token in saved home');
+      await cache.put('/', new Response(stale, { headers: { 'Content-Type': 'text/html' } }));
+    });
+    await interruptUpgrade(oldTab, second.entry, true);
+    process.stdout.write('Verified removal of stale session after interrupted B upgrade\n');
+  }
 
   // A new tab already gets the new HTML while the old worker still controls both.
   const newTab = await context.newPage();

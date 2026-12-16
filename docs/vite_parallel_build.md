@@ -296,7 +296,23 @@ assets are unchanged. Visit a signed-in /web/ page online to cache the
 current account's home. This avoids repopulating a signed-out home
 during a background update.
 
-After an online navigation the shared root document can reference the
+For a controlled signed-in navigation under `/web/`, return the online
+response immediately. Keep one candidate in worker memory for up to 30
+seconds. Compare the account ID and access token in both documents'
+initial state. Delete the previous home if either value changes or the
+session cannot be identified. A later navigation supersedes the candidate.
+Successful sign-out cancels it and serializes deletion with any pending
+write. No extra authenticated document is persisted.
+
+Only the resulting window's existing post-load resource report can commit
+the new home. Check the same-origin Vite JS and CSS from both the HTML
+and the report against the active or waiting manifest and the digest keys
+in Cache Storage. If the application never starts, a stylesheet is missing,
+the worker stops or the report arrives too late, retry online to update the
+home. The interrupted tab itself may need a reload. This preserves the
+previous usable home for a fresh offline tab in the same session.
+
+After a successful load the shared root document can reference the
 target release while the previous worker still controls the browser.
 For eligible same-origin Vite requests absent from its own manifest, the
 active worker asks the waiting worker for the exact URL's SHA-256 digest
@@ -404,7 +420,8 @@ disposable CI services, since it creates users and queues test jobs.
 
 Pass the two private manifest paths as `FEDIBIRD_VITE_MANIFEST` and
 `FEDIBIRD_VITE_NEXT_MANIFEST`. The asset job builds the second release
-from a temporary checkout with a marker in the keyboard shortcuts module.
+from a temporary checkout with markers in the keyboard shortcuts module
+and the default theme so both the application JS and stylesheet URLs change.
 It supplies both workers in the store as `public/sw.js` and
 `public/sw-next.js`. A private file selects the release for each request.
 The browser always registers the same URL, `/sw.js`.
@@ -424,14 +441,19 @@ visiting A, and check that the cached B still opens offline. Restore
 the B update. After activation, repeat the offline check
 on the target. Keep the old tab open through both waiting checks.
 
-Each check puts Chrome offline, makes the loopback server return 503
+On the upgrade to B, abort the application JS and the default stylesheet
+in separate navigations after receiving B's HTML. Require an offline
+restart on A after each interruption. Then substitute an expired token in
+the saved A document and interrupt B again. Require removal of the stale
+home before retrying B online.
+
+Each offline check puts Chrome offline, makes the loopback server return 503
 even for browser-initiated worker updates and clears the HTTP cache.
 A fresh tab must receive the HTML and application module from the worker.
 Check the Japanese home heading, composer, username, account ID and
 session token, and reject any cached API requests. Restore connectivity
-before continuing or signing out. A disconnect during a partial page
-load, eviction under storage pressure and cross-origin assets remain
-unverified.
+before continuing or signing out. Interruptions after the startup report,
+eviction under storage pressure and cross-origin assets remain unverified.
 
 ## Before switching
 

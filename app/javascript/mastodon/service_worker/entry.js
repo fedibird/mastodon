@@ -35,6 +35,11 @@ self.addEventListener('fetch', function(event) {
     const asyncResponse = fetchRoot();
     const asyncCache = openWebCache();
 
+    if (self.fedibirdViteAssets) {
+      self.fedibirdViteAssets.navigate(event, asyncResponse, asyncCache);
+      return;
+    }
+
     event.respondWith(asyncResponse.then(
       response => {
         const clonedResponse = response.clone();
@@ -49,7 +54,7 @@ self.addEventListener('fetch', function(event) {
     event.respondWith(asyncResponse.then(response => {
       if (response.ok || response.type === 'opaqueredirect') {
         return Promise.all([
-          asyncCache.then(cache => cache.delete('/')),
+          self.fedibirdViteAssets ? self.fedibirdViteAssets.signOut(asyncCache) : asyncCache.then(cache => cache.delete('/')),
           indexedDB.deleteDatabase('mastodon'),
         ]).then(() => response);
       }

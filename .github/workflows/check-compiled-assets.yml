@@ -198,6 +198,7 @@ jobs:
             # Staging resolves the public root to reject stores inside it.
             mkdir "$next/public"
             printf '\ndocument.documentElement.dataset.viteRelease = "B";\n' >> "$next/app/javascript/mastodon/features/keyboard_shortcuts/index.js"
+            printf '\n:root { --vite-session-release: B; }\n' >> "$next/app/javascript/styles/application.scss"
             (cd "$next" && node script/build_vite.mjs)
             next_manifest=$(cd "$next" && node script/stage_vite_assets.mjs "$store")
             node script/build_vite_worker.mjs "$next_manifest" "$store/public/sw-next.js"
