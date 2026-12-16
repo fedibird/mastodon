@@ -136,6 +136,38 @@ async function checkAssetPolicy(page, { corrupt, privateAsset, entry }) {
   assert.deepEqual(result, [true, false, 'bypass', 'bypass', false]);
 }
 
+export async function checkInterruptedInstall(browser, origin, release) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(origin + '/setup');
+    // Unregistering an old worker can leave a previous session on disk.
+    await page.evaluate(async () => {
+      const web = await caches.open('mastodon-web');
+      await web.put('/', new Response('stale'));
+    });
+
+    // Only interrupt the worker's copy. The original window must still work.
+    const root = origin + '/';
+    await context.route(root, route => route.request().serviceWorker() ? route.abort('internetdisconnected') : route.continue());
+    await Promise.all([
+      context.waitForEvent('requestfailed', request => request.url() === root && request.serviceWorker()),
+      page.goto(root),
+    ]);
+    await page.waitForFunction(() => window.localeLoaded && navigator.serviceWorker.controller);
+    assert(await page.evaluate(async () => !await caches.match('/', { cacheName: 'mastodon-web' })));
+    await context.unroute(root);
+
+    const retry = await page.goto(origin + '/web/home');
+    assert(retry.fromServiceWorker());
+    await waitForWorkerCondition(page, async () => Boolean(await caches.match('/', { cacheName: 'mastodon-web' })));
+    assert.equal(await page.evaluate(async () => (await caches.match('/', { cacheName: 'mastodon-web' })).text()), release.html);
+    process.stdout.write('Verified first root download failure, stale home removal and online retry\n');
+  } finally {
+    await context.close();
+  }
+}
+
 export async function checkWorker(browser, origin, release, disconnect) {
   const context = await browser.newContext();
   try {
@@ -160,6 +192,7 @@ export async function checkWorker(browser, origin, release, disconnect) {
     await second.evaluate(install);
     assert(await page.evaluate(() => window.loadFeature()));
     await waitForWorkerCondition(page, async paths => {
+      if (!await caches.match('/', { cacheName: 'mastodon-web' })) return false;
       const cache = await caches.open('fedibird-vite-v1');
       const cached = (await cache.keys()).map(request => new URL(request.url).pathname);
       return !cached.includes('/stale') && paths.every(path => cached.includes(path));

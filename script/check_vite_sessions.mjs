@@ -363,13 +363,33 @@ async function checkViewer(page, viewer, other, rollout) {
   await form.locator('input[name="user[password]"]').evaluate((field, password) => {
     field.value = password;
   }, viewer.password);
+  // Let the uncontrolled page run normally but interrupt the worker's
+  // attempt to cache the entry during its first installation.
+  const context = page.context();
+  const url = origin + first.entry;
+  const interrupt = route => route.request().serviceWorker() ? route.abort('internetdisconnected') : route.continue();
+  if (!rollout) await context.route(url, interrupt);
   const [login] = await Promise.all([
     page.waitForResponse(response => response.url() === origin + '/auth/sign_in' && response.request().method() === 'POST'),
+    rollout || context.waitForEvent('requestfailed', request => request.url() === url && request.serviceWorker()),
     form.locator('[type="submit"]').click(),
   ]);
   assert([302, 303].includes(login.status()), 'Expected successful Rails sign-in redirect');
   await page.locator('#mastodon textarea').first().waitFor();
   await page.waitForFunction(() => navigator.serviceWorker.controller);
+  if (!rollout) {
+    await waitForWorkerCondition(page, async theme => {
+      const cache = await caches.open('fedibird-vite-v1');
+      return Boolean(await cache.match(theme, { ignoreSearch: true }));
+    }, first.theme);
+    assert(await page.evaluate(async entry => {
+      const assets = await caches.open('fedibird-vite-v1');
+      const web = await caches.open('mastodon-web');
+      return !await assets.match(entry, { ignoreSearch: true }) && !await web.match('/');
+    }, first.entry), 'First install saved the home without the application module');
+    await context.unroute(url, interrupt);
+    process.stdout.write('Verified no saved home after interrupted first application download\n');
+  }
   const token = await checkHome(page, viewer, other, first);
   await withAssetHosts(async host => {
     // Give each host a cold language cache, separate from the offline tests.

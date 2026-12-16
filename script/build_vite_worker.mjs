@@ -9,7 +9,7 @@ import { validateManifest } from './stage_vite_assets.mjs';
 // Embedded verbatim in the classic worker. No imports or outer bindings.
 function installViteAssets(entries) {
   // The Webpacker install handler reads this when the install event fires.
-  self.fedibirdViteAssets = { navigate, signOut };
+  self.fedibirdViteAssets = { firstInstall, navigate, signOut };
   const assets = new Map(entries.map(([file, digest]) => [self.location.origin + '/vite/' + file, digest]));
   const open = () => caches.open('fedibird-vite-v1');
   const key = (url, digest) => url + '?integrity=' + digest;
@@ -108,6 +108,7 @@ function installViteAssets(entries) {
 
   // Only the latest navigation can replace the shared home. Serialize
   // mutations (including logout), never the network requests themselves.
+  let firstCache;
   let pending;
   let sequence = 0;
   let confirmed = 0;
@@ -120,7 +121,16 @@ function installViteAssets(entries) {
     return operation;
   }
 
+  // Unregistering a worker does not clear Cache Storage. A new install
+  // has no trustworthy session yet, and must not depend on a root fetch.
+  async function firstInstall(cache) {
+    const web = await cache;
+    await web.delete('/');
+    firstCache = web;
+  }
+
   function discard() {
+    firstCache = undefined;
     clearTimeout(pending?.timer);
     pending = undefined;
   }
@@ -230,11 +240,35 @@ function installViteAssets(entries) {
     }));
   }
 
+  // The initial page was not a controlled navigation. Use its post-load
+  // report once, only while no navigation or sign-out has intervened.
+  async function firstHome(source, reported) {
+    if (!firstCache || !source.id || !reported.some(url => assets.has(url) && url.endsWith('.js'))) return;
+    const url = new URL(source.url);
+    if (url.origin !== self.location.origin || !/^\/(?:web(?:\/.*)?)?$/.test(url.pathname)) return;
+
+    const web = firstCache;
+    firstCache = undefined;
+    const candidate = { id: source.id, sequence: ++sequence, initial: true };
+    pending = candidate;
+    candidate.timer = setTimeout(discard, 30000);
+    candidate.ready = fetch('/', {
+      credentials: 'include', redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(30000),
+    }).then(root => validateHome(candidate, root, web)).catch(() => null);
+    await saveHome(candidate, reported);
+  }
+
   // The existing post-load report proves the application ran in this
   // document. A stylesheet can still have failed without blocking JS.
   async function saveHome(candidate, reported) {
     const home = await candidate.ready;
     if (!home || pending !== candidate) return;
+    if (candidate.initial) {
+      // The server may already be serving another release or theme.
+      const required = home.required.filter(url => /\.(js|css)$/.test(url));
+      if (!required.some(url => url.endsWith('.js')) ||
+          required.some(url => !assets.has(url) || !reported.includes(url))) return;
+    }
     const urls = [...new Set([...home.required, ...reported])].filter(url => typeof url === 'string' &&
       url.startsWith(self.location.origin + '/vite/assets/') && /\.(js|css)$/.test(url));
     if (!urls.length) return;
@@ -285,7 +319,8 @@ function installViteAssets(entries) {
     const candidate = pending;
     const warmed = Promise.all(Array.from({ length: 4 }, warm));
     event.waitUntil(warmed.then(async () => {
-      if (candidate?.id && candidate.id === event.source.id) await saveHome(candidate, event.data.urls);
+      if (!candidate) await firstHome(event.source, event.data.urls);
+      else if (candidate.id && candidate.id === event.source.id) await saveHome(candidate, event.data.urls);
     }).catch(() => {}));
   });
 
