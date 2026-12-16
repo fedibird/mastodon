@@ -344,9 +344,10 @@ separate verification.
 
 The default Ruby test job also uses a disposable PostgreSQL database and
 Redis instance to run `script/check_vite_sessions.rb`. It builds production
-Webpacker packs for the worker and selects a staged Vite release only in
-the test runner. The Rails server binds to HTTP loopback. Set
-`LOCAL_HTTPS=false` only on that runner so Rails writes the session cookie
+Webpacker packs for the worker and stages two Vite releases in one
+temporary store. Only the test runner selects these releases. The Rails
+server binds to HTTP loopback. Set `LOCAL_HTTPS=false` only on that
+runner so Rails writes the session cookie
 on this connection. The browser verifies the cookie and form token before
 submitting the form. The check enables
 CSRF protection, creates two confirmed users and passes their generated
@@ -356,9 +357,34 @@ Chrome uses the actual sign-in form and WebUI logout confirmation in one
 browser context. For each account the initial state, rendered username,
 credential API and cached home document must agree. The signed-out token
 must return 401 and the worker must remove the cached home document before
-the next login. The test does not clear cookies or caches between viewers.
+the next login. The test does not manually clear cookies or Cache Storage
+between accounts.
 Streaming and Push subscriptions stay isolated. Run this check only in
 disposable CI services, since it creates users and queues test jobs.
+
+### Signed-in upgrades, rollbacks and offline startup
+
+Pass the two private manifest paths as `FEDIBIRD_VITE_MANIFEST` and
+`FEDIBIRD_VITE_NEXT_MANIFEST`. The asset job builds the second release
+from a temporary checkout with a marker in the keyboard shortcuts module.
+It supplies both workers in the store as `public/sw.js` and
+`public/sw-next.js`. A private file selects the release for each request.
+The browser always registers the same URL, `/sw.js`.
+
+During the second session the browser moves from A to B and back to A.
+While the new worker waits, a new tab must show the target release and
+the old tab must still load its own shortcuts module. After closing both
+tabs, reopen the home timeline online to populate the active worker's
+cache. The old module must disappear from Cache Storage.
+
+For the first user on A and the second user after each activation, the
+test then blocks network access, clears the HTTP cache and opens the home
+timeline in a fresh tab. The worker must serve the HTML and application
+module. Check the Japanese home heading, composer, username, account ID
+and session token, and reject any cached API requests. Restore connectivity
+before continuing or signing out. This covers a previously visited home.
+It leaves offline startup while a worker is waiting, eviction under
+storage pressure and cross-origin assets unverified.
 
 ## Before switching
 
