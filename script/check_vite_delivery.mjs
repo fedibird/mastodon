@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { chromium } from 'playwright-core';
 
+import { checkDistribution } from './check_vite_distribution.mjs';
 import { stageViteAssets } from './stage_vite_assets.mjs';
 
 async function listen(server) {
@@ -20,16 +21,7 @@ async function listen(server) {
 }
 
 async function checkHTTP(origin, chunks, manifest) {
-  for (const { file, integrity } of Object.values(chunks)) {
-    const res = await fetch(origin + '/vite/' + file, { redirect: 'error', signal: AbortSignal.timeout(5000) });
-    assert.equal(res.status, 200, file);
-    assert.equal(res.headers.get('cache-control'), 'public, max-age=31536000, immutable');
-    assert.equal(res.headers.get('access-control-allow-origin'), '*');
-    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
-    if (file.endsWith('.js')) assert.match(res.headers.get('content-type'), /^(application|text)\/javascript\b/);
-    if (file.endsWith('.css')) assert.match(res.headers.get('content-type'), /^text\/css\b/);
-    assert.equal('sha256-' + createHash('sha256').update(await res.bytes()).digest('base64'), integrity, file);
-  }
+  await checkDistribution(origin, [manifest]);
 
   // Check the gzip and conditional GET paths used by the sample HTTPS server.
   const entry = Object.values(chunks).find(chunk => chunk.isEntry && chunk.name === 'application');

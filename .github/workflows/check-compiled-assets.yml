@@ -131,7 +131,7 @@ jobs:
           REDIS_HOST: 127.0.0.1
           REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
         run: |
-          node --test script/stage_vite_assets.test.mjs
+          node --test script/stage_vite_assets.test.mjs script/check_vite_distribution.test.mjs
           store=$(mktemp -d "$RUNNER_TEMP/vite-store.XXXXXXXX")
           manifest=$(node script/stage_vite_assets.mjs "$store")
           cmp tmp/vite-build/.vite/manifest.json "$manifest"

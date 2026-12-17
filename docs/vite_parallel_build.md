@@ -175,6 +175,34 @@ origin in Chrome. Deliberately incorrect integrity values must fail even
 with HTTP 200. This does not cover TLS, real CDN behavior, cache lifetime
 or automatic deletion. Verify the deployed URLs before switching Rails.
 
+## Checking the deployment before switching Rails
+
+After staging, check each intended asset base from a machine with the
+private manifests. Pass the HTTPS base including any CDN prefix, without
+the /vite/ suffix. For the first release omit the previous manifest.
+
+```sh
+node script/check_vite_distribution.mjs https://cdn.example.org/prefix \
+  "$manifest" "$previous_manifest"
+```
+
+Use trusted staging output. The command checks each manifest filename
+against its SHA-256 digest and rejects conflicting mappings before sending
+requests. It never uploads the manifests. It performs one sequential GET
+per distinct hashed asset across the releases, including old lazy chunks.
+Budget for a full download of both generations minus shared files. The
+check stops at the first failure and exits nonzero. Fix the distribution
+and rerun before switching. No Rails or store settings are changed.
+
+The required response is HTTP 200 without redirection, with the original
+digest after decompression, JS or CSS MIME type where applicable, and the
+sample Nginx headers (exact Cache-Control value `public, max-age=31536000,
+immutable`, wildcard CORS and `nosniff`). A CDN that rewrites even equivalent
+cache directives may fail this strict check. Each request has a 15-second
+deadline. Plain HTTP is allowed only for 127.0.0.1 and [::1] in rehearsals.
+A pass covers the endpoint reached from this machine. Check other CDN
+regions, Rails markup, worker activation and device notifications separately.
+
 ## Pinning a Rails process to a release
 
 The production-only `FEDIBIRD_VITE_MANIFEST` setting selects the absolute
