@@ -49,6 +49,7 @@ files = %w(
   spec/requests/api/v1/fedibird/emoji_mute_preference_spec.rb
   spec/requests/api/v1/fedibird/emoji_mutes_spec.rb
   spec/requests/statsd_instrumentation_spec.rb
+  spec/serializers/rss/tag_serializer_spec.rb
   spec/serializers/web/admin_notification_title_spec.rb
   spec/serializers/web/notification_serializer_spec.rb
   spec/services/activitypub/outgoing_rdf_contract_spec.rb
