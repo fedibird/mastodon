@@ -37,13 +37,13 @@ module Vite
       def initialize(app, build)
         @app = app
         @build = build
-        @files = Rack::Files.new(build.root.to_s, 'Cache-Control' => 'no-store')
+        @files = Rack::Files.new(build.root.to_s, 'cache-control' => 'no-store')
       end
 
       def call(env)
         path = env.fetch('PATH_INFO')
         return @app.call(env) unless path.start_with?('/vite/')
-        return [405, { 'Allow' => 'GET, HEAD' }, []] unless %w(GET HEAD).include?(env['REQUEST_METHOD'])
+        return [405, { 'allow' => 'GET, HEAD' }, []] unless %w(GET HEAD).include?(env['REQUEST_METHOD'])
 
         serve(env, path.delete_prefix('/vite/'))
       end
@@ -55,7 +55,7 @@ module Vite
 
         @files.call(env.merge('PATH_INFO' => "/#{file}"))
       rescue BuildUnavailable
-        [503, { 'Cache-Control' => 'no-store', 'Retry-After' => '1' }, []]
+        [503, { 'cache-control' => 'no-store', 'retry-after' => '1' }, []]
       end
     end
   end
