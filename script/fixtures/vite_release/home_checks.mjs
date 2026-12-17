@@ -33,7 +33,66 @@ function homeDatabase() {
   };
 }
 
+// A cold marker read must not hold the mutation queue. Keep the first
+// IndexedDB request suspended until the old document has been removed.
+async function checkColdInvalidation(source, offline, logout) {
+  const self = { location: { origin: 'https://example.test' }, addEventListener() {} };
+  const database = homeDatabase();
+  const started = Promise.withResolvers();
+  const open = database.open;
+  database.open = () => {
+    database.open = open;
+    const request = {};
+    started.resolve(request);
+    return request;
+  };
+  runInNewContext(source, {
+    self, URL, Response, TextDecoder, crypto, btoa, indexedDB: database, clearTimeout,
+    setTimeout: (fn, ms) => setTimeout(fn, ms).unref(),
+  });
+  const home = token => new Response(`<script id="initial-state">{"meta":{"me":"1","access_token":"${token}"}}</script><script src="/packs/app.js"></script>`);
+  let saved = home('old');
+  const removed = Promise.withResolvers();
+  const cache = Promise.resolve({
+    match: async () => saved?.clone(),
+    delete: async () => {
+      saved = undefined;
+      removed.resolve();
+    },
+    put: async (_, root) => {
+      saved = root;
+    },
+  });
+  function visit(network) {
+    const event = {
+      resultingClientId: 'tab',
+      request: { mode: 'navigate' },
+      waitUntil(task) {
+        this.done = task;
+      },
+      respondWith(task) {
+        this.response = task;
+      },
+    };
+    self.fedibirdViteAssets.navigate(event, network, cache);
+    return event;
+  }
+  const earlier = visit(offline ? Promise.reject(new Error('offline')) : Promise.resolve(home('old')));
+  const request = await started.promise;
+  const invalidated = logout ? self.fedibirdViteAssets.signOut(cache) : visit(Promise.resolve(home('new'))).done;
+  await Promise.race([removed.promise, delay(1000).then(() => assert.fail('Deletion waited for an earlier marker read'))]);
+  request.onerror();
+  await Promise.all([earlier.done, invalidated]);
+  if (offline) assert.equal(await earlier.response, undefined);
+  assert.equal(saved, undefined, 'A superseded navigation restored a stale home');
+}
+
 export async function checkHomeRaces(source) {
+  await checkColdInvalidation(source, true, true);
+  await checkColdInvalidation(source, false, true);
+  await checkColdInvalidation(source, false, false);
+  process.stdout.write('Verified logout and session changes during blocked marker reads\n');
+
   const self = { location: { origin: 'https://example.test' }, addEventListener() {} };
   const timers = new Set();
   const database = homeDatabase();

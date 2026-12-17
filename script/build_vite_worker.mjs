@@ -181,11 +181,17 @@ function installViteAssets(entries) {
     return btoa(String.fromCharCode(...new Uint8Array(digest)));
   }
 
+  // Never wait for a cold IndexedDB read while holding the mutation queue.
+  // Once the worker has mutated the key, in-memory state takes precedence.
+  function readMarker() {
+    return deletionPending === undefined ? deletionMarker().catch(() => null) : deletionPending;
+  }
+
   // Serialized by mutate(). A rollback can replace the document without
   // knowing about the marker. Only a different, usable home supersedes it.
-  async function needsDeletion(cache) {
+  async function needsDeletion(cache, marker) {
     if (deletionPending !== undefined) return deletionPending;
-    const marker = await deletionMarker();
+    if (marker === null) return null;
     if (typeof marker === 'string') {
       const root = await (await cache).match('/');
       if (root?.status === 200 && await fingerprint(root.clone()) !== marker && session(await root.text())) {
@@ -233,32 +239,19 @@ function installViteAssets(entries) {
     return cache;
   }
 
-  async function reconcileHome(cache, current = null) {
-    if (current) {
-      try {
-        const blocked = await needsDeletion(cache).catch(() => null);
-        if (blocked !== true) {
-          const web = await cache;
-          const saved = await web.match('/');
-          const before = saved?.status === 200 && session(await saved.text());
-          if (!saved || (before && before.me === current.me && before.token === current.token)) {
-            // Unknown marker state blocks reads and writes, but does not
-            // invalidate a matching session. A mismatch still needs removal.
-            return blocked === null ? null : web;
-          }
-        }
-      } catch {
-        // A failed comparison cannot authorize reuse of the old home.
-      }
-    }
-    return removeHome(cache);
+  async function matchesSession(cache, current) {
+    if (!current) return false;
+    const saved = await (await cache).match('/');
+    if (!saved) return true;
+    const before = saved.status === 200 && session(await saved.text());
+    return before && before.me === current.me && before.token === current.token;
   }
 
   function signOut(cache) {
     discard();
     confirmed = ++sequence;
     checking.clear();
-    return mutate(() => reconcileHome(cache)).catch(() => {});
+    return mutate(() => removeHome(cache)).catch(() => {});
   }
 
   function session(html) {
@@ -303,13 +296,25 @@ function installViteAssets(entries) {
     const after = await readHome(root);
     if (after === undefined) return null;
 
-    return mutate(async () => {
+    const eligible = await mutate(async () => {
       // A superseded response can invalidate an older session, but never
       // override a newer confirmed response or a completed sign-out.
       if (candidate.sequence <= confirmed) return null;
       confirmed = candidate.sequence;
-      const web = await reconcileHome(cache, after);
-      if (!web || !after || !candidate.id || pending !== candidate) return null;
+      // A different or unreadable session already requires deletion,
+      // regardless of any marker. Compare before touching IndexedDB.
+      if (!await matchesSession(cache, after).catch(() => false)) await removeHome(cache);
+      return after && candidate.id && pending === candidate;
+    });
+    if (!eligible) return null;
+
+    const marker = await readMarker();
+    return mutate(async () => {
+      if (candidate.sequence !== confirmed || pending !== candidate) return null;
+      const blocked = await needsDeletion(cache, marker).catch(() => null);
+      if (blocked === null) return null;
+      const web = blocked ? await removeHome(cache) : await cache;
+      if (pending !== candidate) return null;
       if (webpacker) {
         // The Webpacker runtime never sends a Vite post-load report.
         // Only commit a controlled navigation to the rollback build.
@@ -341,8 +346,10 @@ function installViteAssets(entries) {
       // Only responses that already received headers can have session
       // changes to apply. Each has an independent body deadline.
       await Promise.allSettled([...checking]);
+      const marker = await readMarker();
       return mutate(async () => {
-        const blocked = await needsDeletion(cache).catch(() => null);
+        if (candidate.sequence < confirmed) return undefined;
+        const blocked = await needsDeletion(cache, marker).catch(() => null);
         if (blocked === null) return undefined;
         if (blocked) {
           await removeHome(cache).catch(() => {});

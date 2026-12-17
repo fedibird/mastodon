@@ -399,7 +399,10 @@ marker before reuse. If the marker cannot be read, skip offline fallback
 and retry the read on the next visit. During that outage, an online
 response matching the stored account and token leaves the document
 untouched. Sign-out or a different session still triggers removal.
-Each database operation has a three-second deadline.
+Read the marker outside the cache mutation queue. Compare a confirmed
+online session with the stored session before waiting for any marker.
+Recheck navigation order after the read so a late result cannot restore
+a signed-out home. Each database operation has a three-second deadline.
 
 An abrupt shutdown before either store commits can still leave stale data.
 If recording, deletion and replacement all fail, only the running worker
