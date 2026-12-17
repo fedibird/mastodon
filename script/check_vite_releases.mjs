@@ -17,6 +17,7 @@ import { aliases } from '../config/vite/legacy.mjs';
 import { install } from '../config/vite/offline_runtime.mjs';
 import { buildViteWorker } from './build_vite_worker.mjs';
 import { checkFirstHome, checkHomeRaces } from './fixtures/vite_release/home_checks.mjs';
+import { checkRestart } from './fixtures/vite_release/restart_checks.mjs';
 import { checkWebUi, webUiApi, webUiRelease } from './fixtures/vite_release/webui.mjs';
 import { checkInterruptedInstall, checkWorker, notificationApi, waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
 import { stageViteAssets } from './stage_vite_assets.mjs';
@@ -206,6 +207,9 @@ async function check(browser, origin) {
   await checkFirstHome(source, current, manifest);
   worker = buildViteWorker(worker, staged);
   await checkInterruptedInstall(browser, origin, current);
+  await checkRestart(browser, origin, value => {
+    disconnected = value;
+  });
   await checkWorker(browser, origin, current, value => {
     disconnected = value;
   });

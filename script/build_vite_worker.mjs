@@ -112,7 +112,7 @@ function installViteAssets(entries) {
   let pending;
   let sequence = 0;
   let confirmed = 0;
-  let deletionPending = false;
+  let deletionPending;
   const checking = new Set();
   let mutations = Promise.resolve();
   function mutate(action) {
@@ -135,21 +135,107 @@ function installViteAssets(entries) {
     pending = undefined;
   }
 
-  // Run only inside mutate(). A confirmed response orders navigations,
-  // but it does not prove the old document was successfully invalidated.
-  async function reconcileHome(cache, current = null) {
-    const retry = deletionPending;
-    deletionPending = true;
-    const web = await cache;
-    let remove = retry || !current;
-    if (!remove) {
-      const saved = await web.match('/');
-      const before = saved?.status === 200 && session(await saved.text());
-      remove = saved && (!before || before.me !== current.me || before.token !== current.token);
+  // Outside Cache Storage and the mastodon database (deleted at sign-out).
+  // Never copy an account ID, token or document into the marker.
+  function deletionMarker(value) {
+    let timer;
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open('fedibird-vite-home', 1);
+      let expired = false;
+      let tx;
+      timer = setTimeout(() => {
+        expired = true;
+        reject(new Error('Home state database unavailable'));
+        // The browser may have completed the transaction before its
+        // completion event reached this worker.
+        try {
+          tx?.abort();
+        } catch {
+          // Already finished.
+        }
+      }, 3000);
+      request.onupgradeneeded = () => request.result.createObjectStore('state');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          if (expired) return;
+          const read = value === undefined;
+          tx = db.transaction('state', read ? 'readonly' : 'readwrite');
+          const store = tx.objectStore('state');
+          const action = read ? store.get('pending') : store.put(value, 'pending');
+          tx.oncomplete = () => resolve(action.result);
+          tx.onabort = () => reject(tx.error);
+        } catch (error) {
+          reject(error);
+        } finally {
+          db.close();
+        }
+      };
+    }).finally(() => clearTimeout(timer));
+  }
+
+  async function fingerprint(root) {
+    const digest = await crypto.subtle.digest('SHA-256', await root.arrayBuffer());
+    return btoa(String.fromCharCode(...new Uint8Array(digest)));
+  }
+
+  // Serialized by mutate(). A rollback can replace the document without
+  // knowing about the marker. Only a different, usable home supersedes it.
+  async function needsDeletion(cache) {
+    if (deletionPending !== undefined) return deletionPending;
+    const marker = await deletionMarker();
+    if (typeof marker === 'string') {
+      const root = await (await cache).match('/');
+      if (root?.status === 200 && await fingerprint(root.clone()) !== marker && session(await root.text())) {
+        await deletionMarker(false);
+        deletionPending = false;
+        return false;
+      }
     }
-    if (remove) await web.delete('/', { ignoreVary: true });
+    deletionPending = Boolean(marker);
+    return deletionPending;
+  }
+
+  async function removeHome(cache) {
+    deletionPending = true;
+    // If the document is unreadable, invalidate the whole key instead.
+    let marker = true;
+    try {
+      const root = await (await cache).match('/');
+      if (root) marker = await fingerprint(root);
+    } catch {
+      // A cache read failure must not prevent deletion.
+    }
+    await deletionMarker(marker).catch(() => {});
+    const web = await cache;
+    try {
+      await web.delete('/', { ignoreVary: true });
+    } catch (error) {
+      // Pre-marker workers read this key directly on network failure.
+      // Retain the marker for cleanup even if overwriting also fails.
+      await web.put('/', new Response(null, { status: 503 }));
+      throw error;
+    }
+    await deletionMarker(false);
     deletionPending = false;
     return web;
+  }
+
+  async function reconcileHome(cache, current = null) {
+    if (current) {
+      try {
+        if (!await needsDeletion(cache)) {
+          const web = await cache;
+          const saved = await web.match('/');
+          const before = saved?.status === 200 && session(await saved.text());
+          if (!saved || (before && before.me === current.me && before.token === current.token)) return web;
+        }
+      } catch {
+        // A failed comparison cannot authorize reuse of the old home.
+      }
+    }
+    return removeHome(cache);
   }
 
   function signOut(cache) {
@@ -231,8 +317,10 @@ function installViteAssets(entries) {
       // changes to apply. Each has an independent body deadline.
       await Promise.allSettled([...checking]);
       return mutate(async () => {
-        if (deletionPending) {
-          await reconcileHome(cache).catch(() => {});
+        const blocked = await needsDeletion(cache).catch(() => null);
+        if (blocked === null) return undefined;
+        if (blocked) {
+          await removeHome(cache).catch(() => {});
           return undefined;
         }
         return (await cache).match('/');
