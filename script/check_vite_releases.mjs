@@ -109,7 +109,7 @@ const server = createServer((req, res) => {
   if (disconnected) return req.socket.destroy();
   requests.add(path);
   if (current.webui && path.startsWith('/api/')) return webUiApi(req, res, path);
-  if (path.startsWith('/api/v1/notifications/')) return notificationApi(req, res, path);
+  if (path.startsWith('/api/v1/notifications/') || path.startsWith('/api/v1/statuses/')) return notificationApi(req, res, path);
   if (path === '/auth/sign_out' && req.method === 'POST') return res.writeHead(204).end();
   // Force network reads during rollback checks. The offline phase switches
   // successful Vite responses to the Nginx cache policy.

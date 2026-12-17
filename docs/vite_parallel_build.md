@@ -436,9 +436,16 @@ events to the actual root registration. The fixture serves fake notification
 data on loopback and replaces the operating system notification interface
 inside the disposable worker. It checks the Japanese mention, a content
 warning with the body and preview hidden, the fallback after an API error,
-and that these API responses are absent from Cache Storage. It uses no
-real accounts, tokens or push subscriptions. Subscription, encrypted
-delivery, OS display, notification clicks and real devices still require
+and that these API responses are absent from Cache Storage.
+
+The worker also receives synthetic `notificationclick` events for the
+actions on the hidden mention. Expanding must restore the body and image.
+Favourite and reblog must each POST once to the fixture status with the
+fixture token and remove the completed action. The test waits for the
+handler's `waitUntil` tasks and checks the updated notification each time.
+Only the worker retains the full notification data. The test uses no real
+accounts, tokens or push subscriptions. Subscription, encrypted delivery,
+OS display, real clicks, window activation and device behavior still need
 separate checks.
 
 ## WebUI startup with a synthetic account
