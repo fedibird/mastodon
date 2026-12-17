@@ -7,7 +7,7 @@ gem 'pkg-config', '~> 1.4'
 
 gem 'puma', '~> 5.4'
 gem 'rails', '~> 7.2.4'
-gem 'sprockets', '~> 3.7.2'
+gem 'sprockets', '~> 4.4.1'
 gem 'thor', '~> 1.1'
 gem 'rack', '~> 2.2.3'
 
