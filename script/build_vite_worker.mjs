@@ -10,7 +10,8 @@ import { validateManifest } from './stage_vite_assets.mjs';
 function installViteAssets(entries) {
   // The Webpacker install handler reads this when the install event fires.
   self.fedibirdViteAssets = { firstInstall, navigate, signOut };
-  const assets = new Map(entries.map(([file, digest]) => [self.location.origin + '/vite/' + file, digest]));
+  const webpacker = entries === null;
+  const assets = new Map((entries || []).map(([file, digest]) => [self.location.origin + '/vite/' + file, digest]));
   const open = () => caches.open('fedibird-vite-v1');
   const key = (url, digest) => url + '?integrity=' + digest;
 
@@ -225,11 +226,16 @@ function installViteAssets(entries) {
   async function reconcileHome(cache, current = null) {
     if (current) {
       try {
-        if (!await needsDeletion(cache)) {
+        const blocked = await needsDeletion(cache).catch(() => null);
+        if (blocked !== true) {
           const web = await cache;
           const saved = await web.match('/');
           const before = saved?.status === 200 && session(await saved.text());
-          if (!saved || (before && before.me === current.me && before.token === current.token)) return web;
+          if (!saved || (before && before.me === current.me && before.token === current.token)) {
+            // Unknown marker state blocks reads and writes, but does not
+            // invalidate a matching session. A mismatch still needs removal.
+            return blocked === null ? null : web;
+          }
         }
       } catch {
         // A failed comparison cannot authorize reuse of the old home.
@@ -293,7 +299,16 @@ function installViteAssets(entries) {
       if (candidate.sequence <= confirmed) return null;
       confirmed = candidate.sequence;
       const web = await reconcileHome(cache, after);
-      if (!after || !candidate.id || pending !== candidate) return null;
+      if (!web || !after || !candidate.id || pending !== candidate) return null;
+      if (webpacker) {
+        // The Webpacker runtime never sends a Vite post-load report.
+        // Only commit a controlled navigation to the rollback build.
+        discard();
+        if (!/<script\b[^>]*\ssrc=["'][^"']*\/vite\/assets\//i.test(after.html) && /<script\b[^>]*\ssrc=["'][^"']*\/packs\//i.test(after.html)) {
+          await web.put('/', root);
+        }
+        return null;
+      }
       return { web, root, required: references(after.html) };
     });
   }
@@ -374,6 +389,10 @@ function installViteAssets(entries) {
     });
   }
 
+  // Leave pack delivery to the base worker. Do not prune Vite assets
+  // required by old tabs or by a subsequent switch back to Vite.
+  if (webpacker) return;
+
   self.addEventListener('fetch', event => {
     const { request } = event;
     if (request.method !== 'GET' || request.headers.has('authorization') ||
@@ -428,6 +447,10 @@ function installViteAssets(entries) {
   });
 }
 
+export function buildWebpackerRollbackWorker(worker) {
+  return `${worker}\n;(${installViteAssets})(null);\n`;
+}
+
 export function buildViteWorker(worker, path) {
   if (!isAbsolute(path) || !lstatSync(path).isFile()) throw new Error('Expected an absolute staged manifest file');
   const bytes = readFileSync(path);
@@ -446,7 +469,8 @@ export function buildViteWorker(worker, path) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (process.argv.length !== 4) throw new Error('Usage: node script/build_vite_worker.mjs MANIFEST NEW_WORKER');
-  const worker = buildViteWorker(readFileSync('public/sw.js', 'utf8'), process.argv[2]);
+  if (process.argv.length !== 4) throw new Error('Usage: node script/build_vite_worker.mjs MANIFEST|--webpacker NEW_WORKER');
+  const base = readFileSync('public/sw.js', 'utf8');
+  const worker = process.argv[2] === '--webpacker' ? buildWebpackerRollbackWorker(base) : buildViteWorker(base, process.argv[2]);
   writeFileSync(process.argv[3], worker, { flag: 'wx' });
 }

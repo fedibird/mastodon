@@ -15,8 +15,8 @@ import integrity from 'vite-plugin-manifest-sri';
 
 import { aliases } from '../config/vite/legacy.mjs';
 import { install } from '../config/vite/offline_runtime.mjs';
-import { buildViteWorker } from './build_vite_worker.mjs';
-import { checkFirstHome, checkHomeRaces } from './fixtures/vite_release/home_checks.mjs';
+import { buildViteWorker, buildWebpackerRollbackWorker } from './build_vite_worker.mjs';
+import { checkFirstHome, checkHomeRaces, checkWebpackerRollback } from './fixtures/vite_release/home_checks.mjs';
 import { checkRestart } from './fixtures/vite_release/restart_checks.mjs';
 import { checkWebUi, webUiApi, webUiRelease } from './fixtures/vite_release/webui.mjs';
 import { checkInterruptedInstall, checkWorker, notificationApi, waitForWorkerCondition } from './fixtures/vite_release/worker_checks.mjs';
@@ -204,6 +204,7 @@ async function check(browser, origin) {
   const staged = stageViteAssets(output, join(root, 'store'));
   const source = buildViteWorker('', staged);
   await checkHomeRaces(source);
+  await checkWebpackerRollback(buildWebpackerRollbackWorker(''));
   await checkFirstHome(source, current, manifest);
   worker = buildViteWorker(worker, staged);
   await checkInterruptedInstall(browser, origin, current);

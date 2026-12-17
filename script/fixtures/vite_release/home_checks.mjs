@@ -84,6 +84,13 @@ export async function checkHomeRaces(source) {
   await new Promise(resolve => setImmediate(resolve));
   for (const expire of [...timers]) expire();
   assert.equal(await blocked.response, undefined);
+  database.open = () => {
+    throw new Error('IndexedDB unavailable');
+  };
+  const same = visit('same', Promise.resolve(home('old')));
+  await same.done;
+  assert(saved, 'Lost a matching home during an online marker read failure');
+  assert.equal(await visit('still-blocked', Promise.reject(new Error('offline'))).response, undefined);
   database.open = open;
   const retry = visit('retry', Promise.reject(new Error('offline')));
   assert.equal(await (await retry.response).text(), await home('old').text());
@@ -152,6 +159,60 @@ export async function checkHomeRaces(source) {
   assert.equal(saved, undefined);
   process.stdout.write('Verified failed home deletion and recovery after session change and sign-out\n');
   process.stdout.write('Verified overlapping home sessions, body timeout and sign-out during a stalled response\n');
+}
+
+// Recreate the worker between visits, keeping only the shared stores.
+export async function checkWebpackerRollback(source) {
+  const database = homeDatabase();
+  const home = (token, path) => new Response(
+    `<script id="initial-state">{"meta":{"me":"1","access_token":"${token}"}}</script><script src="/${path}/app.js"></script>`);
+  let saved = home('old', 'vite/assets');
+  let fail = true;
+  const cache = Promise.resolve({
+    match: async () => saved?.clone(),
+    delete: async () => {
+      if (fail) throw new Error('Delete failed');
+      saved = undefined;
+    },
+    put: async (_, root) => {
+      if (fail) throw new Error('Overwrite failed');
+      saved = root;
+    },
+  });
+
+  function start() {
+    const self = { location: { origin: 'https://example.test' }, addEventListener() {} };
+    runInNewContext(source, { self, URL, Response, TextDecoder, crypto, btoa, indexedDB: database, setTimeout, clearTimeout });
+    return self.fedibirdViteAssets;
+  }
+  async function visit(response) {
+    const event = {
+      resultingClientId: 'page',
+      request: { mode: 'navigate' },
+      waitUntil(task) {
+        this.done = task;
+      },
+      respondWith(task) {
+        this.response = task;
+      },
+    };
+    start().navigate(event, response ? Promise.resolve(response) : Promise.reject(new Error('offline')), cache);
+    await event.done;
+    return event.response;
+  }
+  await start().signOut(cache);
+  assert(saved);
+  fail = false;
+  assert.equal(await visit(), undefined, 'Served a marked session after rollback');
+  assert.equal(saved, undefined);
+  await visit(home('current', 'vite/assets'));
+  assert.equal(saved, undefined, 'Saved a Vite document without its resource report');
+  await visit(home('current', 'packs'));
+  assert(saved, 'Missing Webpacker home after online navigation');
+  assert.equal(await (await visit()).text(), await home('current', 'packs').text());
+  await start().signOut(cache);
+  assert.equal(await visit(), undefined);
+  process.stdout.write('Verified Webpacker rollback, pending deletion, offline startup and sign-out\n');
 }
 
 // Wait for the entire message task, including the final Cache Storage write.

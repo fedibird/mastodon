@@ -307,9 +307,24 @@ release, run the command above with its staged manifest and the current
 worker builder and compiled base worker. Test the pair together. Never
 restore an archived worker that ignores pending home deletions. It could
 read signed-out HTML if both deletion and replacement failed. This also
-applies when switching Rails back to Webpacker on the same origin. Keep
-the marker-aware worker in place until a compatible replacement is ready.
+applies when switching Rails back to Webpacker on the same origin.
 A server-side rollback cannot clear storage in offline browsers.
+
+For Webpacker rollback, use the current compiled base worker with the
+matching Webpacker packs. Prepare a separate output before switching.
+
+```sh
+node script/build_vite_worker.mjs --webpacker "$release/webpacker-sw.js"
+node --check "$release/webpacker-sw.js"
+```
+
+Serve that output at /sw.js with the Webpacker release. Wait for activation
+and navigate online to /web/home under its control. This variant checks
+the same pending deletions and session changes. It stores a signed-in home
+with a /packs/ script and no Vite entry directly on navigation, without
+waiting for a Vite resource report. Pack delivery stays with the compiled
+base worker. Verify offline startup and sign-out before rollout. Do not
+replace it with an archived worker that ignores deletion markers.
 
 The worker handles only exact, same-origin Vite static asset URLs. On each
 visit the registration module reports resources observed during startup.
@@ -380,7 +395,10 @@ A restarted worker checks the marker before offline fallback. Retry the
 deletion and refuse fallback unless a different signed-in document has
 replaced the marked one during rollback. In that case clear the obsolete
 marker before reuse. If the marker cannot be read, skip offline fallback
-and retry the read on the next visit. Each database operation has a
+and retry the read on the next visit. During that outage, an online
+response matching the stored account and token leaves the document
+untouched. Sign-out or a different session still triggers removal.
+Each database operation has a
 three-second deadline.
 
 Even if recording the marker fails, still try to remove the document.
