@@ -63,22 +63,26 @@ files = %w(
   spec/workers/digest_mailer_worker_spec.rb
 )
 
-Tempfile.create(['rails-regressions', '.json']) do |output|
-  output.close
-  success = system('bundle', 'exec', 'rspec', '--seed', '301', '--format', 'progress', '--format', 'json', '--out', output.path, *files)
-  abort 'RSpec failed' unless success
+def verify_regressions(files, settings = {})
+  Tempfile.create(['rails-regressions', '.json']) do |output|
+    output.close
+    success = system(settings, 'bundle', 'exec', 'rspec', '--seed', '301', '--format', 'progress', '--format', 'json', '--out', output.path, *files)
+    abort 'RSpec failed' unless success
 
-  report = JSON.parse(File.read(output.path))
-  examples = report.fetch('examples')
-  summary = report.fetch('summary')
-  abort 'Empty or incomplete RSpec report' if examples.empty? || examples.size != summary.fetch('example_count')
-  abort 'Expected every example to pass' unless examples.all? { |example| example.fetch('status') == 'passed' }
+    report = JSON.parse(File.read(output.path))
+    examples = report.fetch('examples')
+    summary = report.fetch('summary')
+    abort 'Empty or incomplete RSpec report' if examples.empty? || examples.size != summary.fetch('example_count')
+    abort 'Expected every example to pass' unless examples.all? { |example| example.fetch('status') == 'passed' }
 
-  missing = files - examples.map { |example| example.fetch('file_path').delete_prefix('./') }
-  abort "No examples ran for #{missing.join(', ')}" unless missing.empty?
+    missing = files - examples.map { |example| example.fetch('file_path').delete_prefix('./') }
+    abort "No examples ran for #{missing.join(', ')}" unless missing.empty?
 
-  puts "Verified #{examples.size} examples in #{files.size} regression files"
+    puts "Verified #{examples.size} examples in #{files.size} regression files"
+  end
 end
+
+verify_regressions(files)
 
 # Boot a second process with disposable keys. The legacy OTP fixtures must
 # still decrypt and new OTPs must still use the existing encrypted columns.
@@ -88,7 +92,14 @@ temporary_settings = {
   'ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY' => SecureRandom.hex(32),
   'ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT' => SecureRandom.hex(32),
 }
-abort 'Active Record Encryption / OTP checks failed' unless system(
-  temporary_settings, 'bundle', 'exec', 'rspec', '--seed', '301',
-  'spec/initializers/active_record_encryption_spec.rb', 'spec/models/user_otp_spec.rb'
+otp_files = %w(
+  spec/controllers/admin/two_factor_authentications_controller_spec.rb
+  spec/controllers/auth/sessions_controller_spec.rb
+  spec/controllers/settings/two_factor_authentication/confirmations_controller_spec.rb
+  spec/controllers/settings/two_factor_authentication/otp_authentication_controller_spec.rb
+  spec/controllers/settings/two_factor_authentication/recovery_codes_controller_spec.rb
+  spec/controllers/settings/two_factor_authentication_methods_controller_spec.rb
+  spec/initializers/active_record_encryption_spec.rb
+  spec/models/user_otp_spec.rb
 )
+verify_regressions(otp_files, temporary_settings)
