@@ -300,8 +300,31 @@ original `/sw.js` URL with revalidation. Switch the worker together with
 the matching Rails release and manifest, including on rollback. Keep
 both generations of assets and the Webpacker packs available. Existing
 tabs can delay activation. Reopen the app online after activation if
-the target release has not yet loaded online. Restore the original
-worker when returning to Webpacker.
+the target release has not yet loaded online.
+
+Prepare rollback workers **before** enabling Vite. For each retained Vite
+release, run the command above with its staged manifest and the current
+worker builder and compiled base worker. Test the pair together. Never
+restore an archived worker that ignores pending home deletions. It could
+read signed-out HTML if both deletion and replacement failed. This also
+applies when switching Rails back to Webpacker on the same origin.
+A server-side rollback cannot clear storage in offline browsers.
+
+For Webpacker rollback, use the current compiled base worker with the
+matching Webpacker packs. Prepare a separate output before switching.
+
+```sh
+node script/build_vite_worker.mjs --webpacker "$release/webpacker-sw.js"
+node --check "$release/webpacker-sw.js"
+```
+
+Serve that output at /sw.js with the Webpacker release. Wait for activation
+and navigate online to /web/home under its control. This variant checks
+the same pending deletions and session changes. It stores a signed-in home
+with a /packs/ script and no Vite entry directly on navigation, without
+waiting for a Vite resource report. Pack delivery stays with the compiled
+base worker. Verify offline startup and sign-out before rollout. Do not
+replace it with an archived worker that ignores deletion markers.
 
 The worker handles only exact, same-origin Vite static asset URLs. On each
 visit the registration module reports resources observed during startup.
@@ -360,12 +383,32 @@ invalidates pending checks and serializes deletion with any pending write
 without waiting for the network body. No extra authenticated document is
 persisted.
 
-If a cache operation fails while comparing or removing the old home,
-the running worker blocks offline reads of that document. It retries
-deletion on the next offline read or completed online session check.
-The pending deletion flag lives in worker memory. If storage remains
-unavailable and the worker stops before deletion, the flag cannot
-survive a restart. Successful sign-out does not wait for storage recovery.
+Start deleting the home immediately, in parallel with recording a pending
+deletion in IndexedDB (`fedibird-vite-home`, separate from the `mastodon`
+database cleared at sign-out). Neither hashing nor a database operation
+must delay the initial deletion. Clear the marker after success.
+If deletion fails, immediately try overwriting the root with an empty
+503 response. Refine the provisional marker (`true`) with the SHA-256
+digest of the remaining cached body when readable. Do not copy the HTML,
+account ID or access token into IndexedDB.
+
+A restarted worker checks the marker before offline fallback. Retry the
+deletion and refuse fallback unless a different signed-in document has
+replaced the marked one during rollback. In that case clear the obsolete
+marker before reuse. If the marker cannot be read, skip offline fallback
+and retry the read on the next visit. During that outage, an online
+response matching the stored account and token leaves the document
+untouched. Sign-out or a different session still triggers removal.
+Read the marker outside the cache mutation queue. Compare a confirmed
+online session with the stored session before waiting for any marker.
+Recheck navigation order after the read so a late result cannot restore
+a signed-out home. Each database operation has a three-second deadline.
+
+An abrupt shutdown before either store commits can still leave stale data.
+If recording, deletion and replacement all fail, only the running worker
+can block the stale home. The Chromium check exercises this protocol
+with Cache Storage deletion and overwrite failures, a worker restart,
+online recovery, and replacement through the old cache key.
 
 Only the resulting window's existing post-load resource report can commit
 the new home. Check the same-origin Vite JS and CSS from both the HTML
@@ -486,6 +529,13 @@ and GIF. Both pages must load the expected modules and styles with
 anonymous CORS and manifest integrity values. The precompiled static
 `500.html` remains on Webpacker and has a separate asset reference check.
 
+On each host, replay the public entry and application stylesheet in a
+separate tab. Chromium must report a load event for both original HTTP
+200 responses and an error for both after appending a harmless comment
+to each body. Keep the Rails integrity attributes and response headers
+in place. Only the browser test changes the bytes, leaving staged files
+and the subsequent login checks untouched.
+
 ## Two Rails sessions in one browser
 
 The default Ruby test job also uses a disposable PostgreSQL database and
@@ -549,6 +599,27 @@ receive HTTP 403 for role management. Verify the error layout and its
 assets on denied requests and check that Cache Storage contains no
 requests under `/admin/`. The disposable database is the only place
 where the test creates a role.
+
+### Display language across asset hosts
+
+After the first viewer's offline check, keep the original Japanese tab
+open. In another tab, save French through the appearance form. The
+browser's preferred language stays Japanese. A newly loaded home must
+show `Accueil` while the original tab still shows `ホーム`. Save Japanese
+again and require `ホーム` on the next navigation. Repeat with the separate
+asset host. Both times, check the redirected form, HTML language, initial
+state, React props, unchanged viewer and token, and the requested locale
+module and its integrity against the pinned manifest. Only the disposable
+test account's preferences are changed.
+
+For same-origin assets, wait for the online home in each new language
+to replace the worker's saved document. Disconnect the browser, clear
+the HTTP cache and open a new tab. The worker must supply the HTML,
+language module and application entry. Check the translated heading,
+current viewer and session, usable composer and absence of cached API
+responses after both the French switch and the return to Japanese.
+Saving preferences alone does not refresh the offline page. Separate
+asset hosts are tested online only.
 
 ### Signed-in upgrades, rollbacks and offline startup
 

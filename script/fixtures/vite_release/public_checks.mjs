@@ -29,6 +29,47 @@ async function checkImage(image, url) {
   }, url), 'Expected image ' + url);
 }
 
+// Replay the same successful responses twice. A trailing comment keeps
+// both resources valid while changing the bytes covered by the digest.
+async function checkPublicIntegrity(page, origin, host, manifest) {
+  const targets = ['app/javascript/packs/public.js', 'app/javascript/styles/application.scss']
+    .map(key => host + '/vite/' + manifest[key].file);
+  const probe = await page.context().newPage();
+  try {
+    await probe.addInitScript(() => {
+      window.assetEvents = {};
+      for (const type of ['load', 'error']) {
+        document.addEventListener(type, ({ target }) => {
+          if (target.matches?.('script[src], link[rel="stylesheet"]')) {
+            window.assetEvents[target.src || target.href] = type;
+          }
+        }, true);
+      }
+    });
+    const responses = new Map();
+    let modified = false;
+    for (const url of targets) {
+      await probe.route(url, async route => {
+        if (!responses.has(url)) responses.set(url, await route.fetch({ maxRedirects: 0 }));
+        const response = responses.get(url);
+        const body = await response.body();
+        await route.fulfill({ response, body: modified ? Buffer.concat([body, Buffer.from('\n/* changed */')]) : body });
+      });
+    }
+    for (const expected of ['load', 'error']) {
+      modified = expected === 'error';
+      assert.equal((await probe.goto(origin + '/about')).status(), 200);
+      for (const url of targets) {
+        assert.equal(responses.get(url)?.status(), 200);
+        assert.equal(await probe.evaluate(src => window.assetEvents[src], url), expected, url);
+      }
+    }
+    process.stdout.write('Verified public JS and CSS integrity enforcement with ' + (host === origin ? 'same-origin' : 'cross-origin') + ' assets\n');
+  } finally {
+    await probe.close();
+  }
+}
+
 export async function checkPublicPages(page, origin, host, manifest) {
   await page.setExtraHTTPHeaders({ 'Accept-Language': 'ja' });
   const about = await page.goto(origin + '/about');
@@ -49,6 +90,8 @@ export async function checkPublicPages(page, origin, host, manifest) {
   assert(await confirmation.evaluate(field => field.validity.customError));
   await confirmation.fill('fixture-only');
   assert(!await confirmation.evaluate(field => field.validity.customError));
+
+  await checkPublicIntegrity(page, origin, host, manifest);
 
   const missing = await page.goto(origin + '/missing-vite-fixture');
   assert.equal(missing.status(), 404);

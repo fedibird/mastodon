@@ -10,7 +10,8 @@ import { validateManifest } from './stage_vite_assets.mjs';
 function installViteAssets(entries) {
   // The Webpacker install handler reads this when the install event fires.
   self.fedibirdViteAssets = { firstInstall, navigate, signOut };
-  const assets = new Map(entries.map(([file, digest]) => [self.location.origin + '/vite/' + file, digest]));
+  const webpacker = entries === null;
+  const assets = new Map((entries || []).map(([file, digest]) => [self.location.origin + '/vite/' + file, digest]));
   const open = () => caches.open('fedibird-vite-v1');
   const key = (url, digest) => url + '?integrity=' + digest;
 
@@ -112,7 +113,7 @@ function installViteAssets(entries) {
   let pending;
   let sequence = 0;
   let confirmed = 0;
-  let deletionPending = false;
+  let deletionPending;
   const checking = new Set();
   let mutations = Promise.resolve();
   function mutate(action) {
@@ -135,28 +136,122 @@ function installViteAssets(entries) {
     pending = undefined;
   }
 
-  // Run only inside mutate(). A confirmed response orders navigations,
-  // but it does not prove the old document was successfully invalidated.
-  async function reconcileHome(cache, current = null) {
-    const retry = deletionPending;
-    deletionPending = true;
-    const web = await cache;
-    let remove = retry || !current;
-    if (!remove) {
-      const saved = await web.match('/');
-      const before = saved?.status === 200 && session(await saved.text());
-      remove = saved && (!before || before.me !== current.me || before.token !== current.token);
+  // Outside Cache Storage and the mastodon database (deleted at sign-out).
+  // Never copy an account ID, token or document into the marker.
+  function deletionMarker(value) {
+    let timer;
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open('fedibird-vite-home', 1);
+      let expired = false;
+      let tx;
+      timer = setTimeout(() => {
+        expired = true;
+        reject(new Error('Home state database unavailable'));
+        // The browser may have completed the transaction before its
+        // completion event reached this worker.
+        try {
+          tx?.abort();
+        } catch {
+          // Already finished.
+        }
+      }, 3000);
+      request.onupgradeneeded = () => request.result.createObjectStore('state');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          if (expired) return;
+          const read = value === undefined;
+          tx = db.transaction('state', read ? 'readonly' : 'readwrite');
+          const store = tx.objectStore('state');
+          const action = read ? store.get('pending') : store.put(value, 'pending');
+          tx.oncomplete = () => resolve(action.result);
+          tx.onabort = () => reject(tx.error);
+        } catch (error) {
+          reject(error);
+        } finally {
+          db.close();
+        }
+      };
+    }).finally(() => clearTimeout(timer));
+  }
+
+  async function fingerprint(root) {
+    const digest = await crypto.subtle.digest('SHA-256', await root.arrayBuffer());
+    return btoa(String.fromCharCode(...new Uint8Array(digest)));
+  }
+
+  // Never wait for a cold IndexedDB read while holding the mutation queue.
+  // Once the worker has mutated the key, in-memory state takes precedence.
+  function readMarker() {
+    return deletionPending === undefined ? deletionMarker().catch(() => null) : deletionPending;
+  }
+
+  // Serialized by mutate(). A rollback can replace the document without
+  // knowing about the marker. Only a different, usable home supersedes it.
+  async function needsDeletion(cache, marker) {
+    if (deletionPending !== undefined) return deletionPending;
+    if (marker === null) return null;
+    if (typeof marker === 'string') {
+      const root = await (await cache).match('/');
+      if (root?.status === 200 && await fingerprint(root.clone()) !== marker && session(await root.text())) {
+        await deletionMarker(false);
+        deletionPending = false;
+        return false;
+      }
     }
-    if (remove) await web.delete('/', { ignoreVary: true });
+    deletionPending = Boolean(marker);
+    return deletionPending;
+  }
+
+  async function recordFailedRemoval(cache) {
+    let marker = true;
+    try {
+      const root = await (await cache).match('/');
+      if (root) marker = await fingerprint(root);
+    } catch {
+      // An unreadable document invalidates the whole key.
+    }
+    await deletionMarker(marker);
+  }
+
+  async function removeHome(cache) {
+    deletionPending = true;
+    // Start the deletion without waiting for a read, digest or database.
+    // In parallel, cover interruption while a slow deletion is outstanding.
+    const storage = Promise.resolve(cache);
+    const remove = storage.then(web => web.delete('/', { ignoreVary: true }));
+    const pendingWrite = deletionMarker(true).catch(() => {});
+    try {
+      await remove;
+    } catch (error) {
+      // Do not block the fallback overwrite on IndexedDB either. Serialize
+      // marker writes so the provisional marker cannot win a later race.
+      await Promise.allSettled([
+        storage.then(web => web.put('/', new Response(null, { status: 503 }))),
+        pendingWrite.then(() => recordFailedRemoval(cache)),
+      ]);
+      throw error;
+    }
+    await pendingWrite;
+    await deletionMarker(false);
     deletionPending = false;
-    return web;
+    return cache;
+  }
+
+  async function matchesSession(cache, current) {
+    if (!current) return false;
+    const saved = await (await cache).match('/');
+    if (!saved) return true;
+    const before = saved.status === 200 && session(await saved.text());
+    return before && before.me === current.me && before.token === current.token;
   }
 
   function signOut(cache) {
     discard();
     confirmed = ++sequence;
     checking.clear();
-    return mutate(() => reconcileHome(cache)).catch(() => {});
+    return mutate(() => removeHome(cache)).catch(() => {});
   }
 
   function session(html) {
@@ -201,13 +296,34 @@ function installViteAssets(entries) {
     const after = await readHome(root);
     if (after === undefined) return null;
 
-    return mutate(async () => {
+    const eligible = await mutate(async () => {
       // A superseded response can invalidate an older session, but never
       // override a newer confirmed response or a completed sign-out.
       if (candidate.sequence <= confirmed) return null;
       confirmed = candidate.sequence;
-      const web = await reconcileHome(cache, after);
-      if (!after || !candidate.id || pending !== candidate) return null;
+      // A different or unreadable session already requires deletion,
+      // regardless of any marker. Compare before touching IndexedDB.
+      if (!await matchesSession(cache, after).catch(() => false)) await removeHome(cache);
+      return after && candidate.id && pending === candidate;
+    });
+    if (!eligible) return null;
+
+    const marker = await readMarker();
+    return mutate(async () => {
+      if (candidate.sequence !== confirmed || pending !== candidate) return null;
+      const blocked = await needsDeletion(cache, marker).catch(() => null);
+      if (blocked === null) return null;
+      const web = blocked ? await removeHome(cache) : await cache;
+      if (pending !== candidate) return null;
+      if (webpacker) {
+        // The Webpacker runtime never sends a Vite post-load report.
+        // Only commit a controlled navigation to the rollback build.
+        discard();
+        if (!/<script\b[^>]*\ssrc=["'][^"']*\/vite\/assets\//i.test(after.html) && /<script\b[^>]*\ssrc=["'][^"']*\/packs\//i.test(after.html)) {
+          await web.put('/', root);
+        }
+        return null;
+      }
       return { web, root, required: references(after.html) };
     });
   }
@@ -230,9 +346,13 @@ function installViteAssets(entries) {
       // Only responses that already received headers can have session
       // changes to apply. Each has an independent body deadline.
       await Promise.allSettled([...checking]);
+      const marker = await readMarker();
       return mutate(async () => {
-        if (deletionPending) {
-          await reconcileHome(cache).catch(() => {});
+        if (candidate.sequence < confirmed) return undefined;
+        const blocked = await needsDeletion(cache, marker).catch(() => null);
+        if (blocked === null) return undefined;
+        if (blocked) {
+          await removeHome(cache).catch(() => {});
           return undefined;
         }
         return (await cache).match('/');
@@ -285,6 +405,10 @@ function installViteAssets(entries) {
       await home.web.put('/', home.root);
     });
   }
+
+  // Leave pack delivery to the base worker. Do not prune Vite assets
+  // required by old tabs or by a subsequent switch back to Vite.
+  if (webpacker) return;
 
   self.addEventListener('fetch', event => {
     const { request } = event;
@@ -340,6 +464,10 @@ function installViteAssets(entries) {
   });
 }
 
+export function buildWebpackerRollbackWorker(worker) {
+  return `${worker}\n;(${installViteAssets})(null);\n`;
+}
+
 export function buildViteWorker(worker, path) {
   if (!isAbsolute(path) || !lstatSync(path).isFile()) throw new Error('Expected an absolute staged manifest file');
   const bytes = readFileSync(path);
@@ -358,7 +486,8 @@ export function buildViteWorker(worker, path) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (process.argv.length !== 4) throw new Error('Usage: node script/build_vite_worker.mjs MANIFEST NEW_WORKER');
-  const worker = buildViteWorker(readFileSync('public/sw.js', 'utf8'), process.argv[2]);
+  if (process.argv.length !== 4) throw new Error('Usage: node script/build_vite_worker.mjs MANIFEST|--webpacker NEW_WORKER');
+  const base = readFileSync('public/sw.js', 'utf8');
+  const worker = process.argv[2] === '--webpacker' ? buildWebpackerRollbackWorker(base) : buildViteWorker(base, process.argv[2]);
   writeFileSync(process.argv[3], worker, { flag: 'wx' });
 }
