@@ -15,7 +15,14 @@ export async function waitForWorkerCondition(page, predicate, arg) {
 
 // Only the loopback fixture server calls this. The API and token are synthetic.
 export function notificationApi(req, res, path) {
-  if (req.method !== 'GET' || req.headers.authorization !== 'Bearer fixture') return res.writeHead(401).end();
+  if (req.headers.authorization !== 'Bearer fixture') return res.writeHead(401).end();
+  if (path.startsWith('/api/v1/statuses/')) {
+    if (req.method !== 'POST' || !['/api/v1/statuses/900/favourite', '/api/v1/statuses/900/reblog'].includes(path)) {
+      return res.writeHead(404).end();
+    }
+    return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end('{"id":"900"}');
+  }
+  if (req.method !== 'GET') return res.writeHead(405).end();
   const id = path.split('/').pop();
   if (id === '53') return res.writeHead(503, { 'Cache-Control': 'no-store' }).end();
   if (id !== '51' && id !== '52') return res.writeHead(404).end();
@@ -64,8 +71,20 @@ async function checkPush(page, session, origin) {
   // Headless Chrome cannot display system notifications. Intercept only the
   // notification UI and expose a small projection, never the payload or token.
   await workers[0].evaluate(() => {
+    // Keep the full notification inside the worker. Synthetic events do not
+    // grant user activation, so only exercise actions that need no window.
+    let notification;
+    self.clickAction = async action => {
+      const event = new Event('notificationclick');
+      const pending = [];
+      Object.assign(event, { action, notification, waitUntil: task => pending.push(task) });
+      self.dispatchEvent(event);
+      if (!pending.length) throw new Error('Missing notificationclick handler');
+      await Promise.all(pending);
+    };
     self.registration.getNotifications = async () => [];
     self.registration.showNotification = async (title, options) => {
+      notification = { ...options, title };
       const { body, tag, data, image, actions } = options;
       for (const client of await self.clients.matchAll({ type: 'window' })) {
         client.postMessage({ title, body, tag, url: data.url, image: Boolean(image), actions: (actions || []).map(item => item.action) });
@@ -86,23 +105,40 @@ async function checkPush(page, session, origin) {
     return page.evaluate(() => window.shown);
   }
 
+  async function click(action) {
+    assert(await page.evaluate(value => window.shown.actions.includes(value), action));
+    await page.evaluate(() => {
+      window.shown = null;
+    });
+    await workers[0].evaluate(value => self.clickAction(value), action);
+    await page.waitForFunction(() => window.shown !== null, undefined, { timeout: 10000 });
+    return page.evaluate(() => window.shown);
+  }
+
   const mention = {
     tag: '51', title: 'Aliceさんがあなたに返信しました', body: 'hello & hi', url: '/web/statuses/900',
     image: false, actions: ['reblog', 'favourite'],
   };
   assert.deepEqual(await push('51'), mention);
   assert.deepEqual(await push('52'), { ...mention, tag: '52', body: 'Content warning', actions: ['expand'] });
+  const expanded = { ...mention, tag: '52', image: true };
+  assert.deepEqual(await click('expand'), expanded);
+  assert.deepEqual(await click('favourite'), { ...expanded, actions: ['reblog'] });
+  assert.deepEqual(await click('reblog'), { ...expanded, actions: [] });
   assert.deepEqual(await push('53'), {
     tag: '53', title: 'Fallback', body: 'Open notifications', url: '/web/notifications', image: false, actions: [],
   });
   assert.deepEqual(apiResponses, [
     ['/api/v1/notifications/51', 200],
     ['/api/v1/notifications/52', 200],
+    ['/api/v1/statuses/900/favourite', 200],
+    ['/api/v1/statuses/900/reblog', 200],
     ['/api/v1/notifications/53', 503],
   ]);
   for (const [path] of apiResponses) {
     assert.equal(await page.evaluate(async url => Boolean(await caches.match(url)), path), false);
   }
+  process.stdout.write('Verified synthetic Push expansion, favourite and reblog actions on loopback\n');
 }
 
 async function offlineTab(context, origin, release, cold) {
