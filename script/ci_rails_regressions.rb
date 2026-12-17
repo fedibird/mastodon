@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'securerandom'
 require 'tempfile'
 
 abort 'Run with RAILS_ENV=test' unless ENV['RAILS_ENV'] == 'test'
@@ -18,6 +19,7 @@ files = %w(
   spec/controllers/settings/two_factor_authentication/webauthn_credentials_controller_spec.rb
   spec/controllers/statuses_controller_spec.rb
   spec/helpers/admin/action_review_helper_spec.rb
+  spec/initializers/active_record_encryption_spec.rb
   spec/initializers/webauthn_spec.rb
   spec/integration/union_queries_spec.rb
   spec/lib/activitypub/activity/delete_spec.rb
@@ -72,3 +74,16 @@ Tempfile.create(['rails-regressions', '.json']) do |output|
 
   puts "Verified #{examples.size} examples in #{files.size} regression files"
 end
+
+# Boot a second process with disposable keys. The legacy OTP fixtures must
+# still decrypt and new OTPs must still use the existing encrypted columns.
+temporary_settings = {
+  'CI_CHECK_AR_ENCRYPTION' => '1',
+  'ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY' => SecureRandom.hex(32),
+  'ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY' => SecureRandom.hex(32),
+  'ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT' => SecureRandom.hex(32),
+}
+abort 'Active Record Encryption / OTP checks failed' unless system(
+  temporary_settings, 'bundle', 'exec', 'rspec', '--seed', '301',
+  'spec/initializers/active_record_encryption_spec.rb', 'spec/models/user_otp_spec.rb'
+)

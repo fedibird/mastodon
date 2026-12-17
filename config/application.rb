@@ -25,6 +25,7 @@ require_relative '../lib/terrapin/multi_pipe_extensions'
 require_relative '../lib/mastodon/snowflake'
 require_relative '../lib/mastodon/version'
 require_relative '../lib/mastodon/rack_middleware'
+require_relative '../lib/mastodon/active_record_encryption'
 require_relative '../lib/mastodon/filter_matches_body_limit'
 require_relative '../lib/devise/two_factor_ldap_authenticatable'
 require_relative '../lib/devise/two_factor_pam_authenticatable'
@@ -49,6 +50,8 @@ module Mastodon
   class Application < Rails::Application
     # Initialize configuration defaults for originally generated Rails version.
     config.load_defaults 6.1
+    Mastodon::ActiveRecordEncryption.configure(config.active_record.encryption)
+
     # Rails 7.2 no longer writes the 6.1 cache format. Keep writes readable by Rails 7.0 and 7.1.
     config.active_support.cache_format_version = 7.0
 
