@@ -7,7 +7,7 @@ gem 'pkg-config', '~> 1.4'
 
 gem 'puma', '~> 5.4'
 gem 'rails', '~> 7.2.4'
-gem 'sprockets', '~> 3.7.2'
+gem 'sprockets', '~> 4.4.1'
 gem 'thor', '~> 1.1'
 gem 'rack', '~> 2.2.3'
 
@@ -133,7 +133,7 @@ end
 
 group :development do
   gem 'active_record_query_trace', '~> 1.8'
-  gem 'annotate', '~> 3.1'
+  gem 'annotaterb', '~> 4.26', require: false
   gem 'better_errors', '~> 2.9'
   gem 'binding_of_caller', '~> 1.0'
   gem 'bullet', '~> 8.3'

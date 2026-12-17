@@ -46,6 +46,7 @@ jobs:
       - name: Boot Rails with development dependencies
         run: |
           bundle check
+          bundle exec annotaterb --version
           bundle exec rails runner 'abort "Expected Bullet in development" unless Rails.env.development? && Bullet.enable?'
           bundle exec rails runner script/check_vite_development.rb
           git diff --exit-code HEAD -- Gemfile Gemfile.lock

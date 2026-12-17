@@ -89,8 +89,9 @@ describe Settings::TwoFactorAuthentication::OtpAuthenticationController do
     end
 
     context 'when not signed in' do
-      it 'redirects to login' do
-        get :show
+      it 'redirects to login without provisioning a secret' do
+        post :create
+        expect(session[:new_otp_secret]).to be_nil
 
         expect(response).to redirect_to new_user_session_path
       end

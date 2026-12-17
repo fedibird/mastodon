@@ -30,9 +30,18 @@ describe Vite::Development::Assets do
     expect(client.get('/packs/application.js').body).to eq 'Rails'
   end
 
+  it 'uses lowercase response headers for rejected requests and missing builds' do
+    assets = described_class.new(app, build)
+    path = '/vite/assets/one.js'
+    expect(assets.call(Rack::MockRequest.env_for(path, method: 'POST'))).to eq([405, { 'allow' => 'GET, HEAD' }, []])
+    expect(assets.call(Rack::MockRequest.env_for(path))).to eq([503, { 'cache-control' => 'no-store', 'retry-after' => '1' }, []])
+  end
+
   it 'only serves files named by the current manifest' do
     publish('one.js')
-    expect(client.get('/vite/assets/one.js').body).to eq 'one.js'
+    response = client.get('/vite/assets/one.js')
+    expect(response.body).to eq 'one.js'
+    expect(response['Cache-Control']).to eq 'no-store'
 
     publish('two.js')
     expect(client.get('/vite/assets/two.js').body).to eq 'two.js'
