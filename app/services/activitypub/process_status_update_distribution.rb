@@ -45,8 +45,9 @@ module ActivityPub::ProcessStatusUpdateDistribution
   end
 
   def audience_includes?(account)
-    uri = ActivityPub::TagManager.instance.uri_for(account)
-    audience_to.include?(uri) || audience_cc.include?(uri)
+    manager = ActivityPub::TagManager.instance
+    accepted = [manager.uri_for(account), manager.url_for(account)].compact
+    (audience_to + audience_cc).any? { |item| accepted.include?(item) }
   end
 
   def audience_to
