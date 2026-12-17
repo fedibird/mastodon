@@ -142,9 +142,20 @@ export async function checkHomeRaces(source) {
   await earlier.done;
   assert.equal(await saved.clone().text(), await home('current').text());
 
+  // A cold marker store must not delay the first Cache Storage deletion.
+  database.open = () => ({});
+  const removing = signOut(cache);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(saved, undefined, 'Sign-out waited for IndexedDB before deleting');
+  database.open = open;
+  for (const expire of [...timers]) expire();
+  await removing;
+  assert.equal(await visit('cleanup', Promise.reject(new Error('offline'))).response, undefined);
+  saved = home('current');
+
   const last = visit('last', stall());
   await last.response;
-  // Allow the cached body's digest to complete while the network clock is frozen.
+  // Keep the network clock frozen while the cache operation completes.
   await Promise.race([signOut(cache), delay(3000, undefined, { ref: false })]);
   assert.equal(saved, undefined, 'Sign-out waited for a stalled response body');
   for (const expire of [...timers]) expire();

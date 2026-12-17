@@ -383,13 +383,14 @@ invalidates pending checks and serializes deletion with any pending write
 without waiting for the network body. No extra authenticated document is
 persisted.
 
-Before removing a home, the optional worker records a pending deletion
-in IndexedDB (`fedibird-vite-home`, separate from the `mastodon` database
-cleared at sign-out). Store the SHA-256 digest of the cached body, or
-`true` if the document cannot be identified. Do not copy the HTML, account
-ID or access token into IndexedDB. Clear the marker after deletion.
-If deletion fails, try overwriting the root with an empty 503 response so
-even a worker that only checks Cache Storage cannot return the old HTML.
+Start deleting the home immediately, in parallel with recording a pending
+deletion in IndexedDB (`fedibird-vite-home`, separate from the `mastodon`
+database cleared at sign-out). Neither hashing nor a database operation
+must delay the initial deletion. Clear the marker after success.
+If deletion fails, immediately try overwriting the root with an empty
+503 response. Refine the provisional marker (`true`) with the SHA-256
+digest of the remaining cached body when readable. Do not copy the HTML,
+account ID or access token into IndexedDB.
 
 A restarted worker checks the marker before offline fallback. Retry the
 deletion and refuse fallback unless a different signed-in document has
@@ -398,10 +399,9 @@ marker before reuse. If the marker cannot be read, skip offline fallback
 and retry the read on the next visit. During that outage, an online
 response matching the stored account and token leaves the document
 untouched. Sign-out or a different session still triggers removal.
-Each database operation has a
-three-second deadline.
+Each database operation has a three-second deadline.
 
-Even if recording the marker fails, still try to remove the document.
+An abrupt shutdown before either store commits can still leave stale data.
 If recording, deletion and replacement all fail, only the running worker
 can block the stale home. The Chromium check exercises this protocol
 with Cache Storage deletion and overwrite failures, a worker restart,

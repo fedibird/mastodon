@@ -198,29 +198,39 @@ function installViteAssets(entries) {
     return deletionPending;
   }
 
-  async function removeHome(cache) {
-    deletionPending = true;
-    // If the document is unreadable, invalidate the whole key instead.
+  async function recordFailedRemoval(cache) {
     let marker = true;
     try {
       const root = await (await cache).match('/');
       if (root) marker = await fingerprint(root);
     } catch {
-      // A cache read failure must not prevent deletion.
+      // An unreadable document invalidates the whole key.
     }
-    await deletionMarker(marker).catch(() => {});
-    const web = await cache;
+    await deletionMarker(marker);
+  }
+
+  async function removeHome(cache) {
+    deletionPending = true;
+    // Start the deletion without waiting for a read, digest or database.
+    // In parallel, cover interruption while a slow deletion is outstanding.
+    const storage = Promise.resolve(cache);
+    const remove = storage.then(web => web.delete('/', { ignoreVary: true }));
+    const pendingWrite = deletionMarker(true).catch(() => {});
     try {
-      await web.delete('/', { ignoreVary: true });
+      await remove;
     } catch (error) {
-      // Pre-marker workers read this key directly on network failure.
-      // Retain the marker for cleanup even if overwriting also fails.
-      await web.put('/', new Response(null, { status: 503 }));
+      // Do not block the fallback overwrite on IndexedDB either. Serialize
+      // marker writes so the provisional marker cannot win a later race.
+      await Promise.allSettled([
+        storage.then(web => web.put('/', new Response(null, { status: 503 }))),
+        pendingWrite.then(() => recordFailedRemoval(cache)),
+      ]);
       throw error;
     }
+    await pendingWrite;
     await deletionMarker(false);
     deletionPending = false;
-    return web;
+    return cache;
   }
 
   async function reconcileHome(cache, current = null) {
