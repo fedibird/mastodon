@@ -25,6 +25,7 @@ files = %w(
   spec/lib/emoji_mutes/consistency_spec.rb
   spec/lib/emoji_mutes/preference_spec.rb
   spec/lib/emoji_mutes/reaction_projection_spec.rb
+  spec/lib/filter_matches_body_limit_spec.rb
   spec/lib/language_detector_spec.rb
   spec/lib/vite/development_spec.rb
   spec/lib/vite/manifest_spec.rb
