@@ -14,6 +14,9 @@ key = "fedibird:probe:#{SecureRandom.hex(16)}"
 Redis.new(url: url).set(key, 'ready', ex: 120)
 abort 'Unexpected Sidekiq Redis pool' unless Sidekiq.redis { |connection| connection.get(key) } == 'ready'
 
+# rspec-sidekiq loads the fake client in test. Use Redis only after checking
+# the pool above and only in this isolated worker process.
+Sidekiq.testing!(:disable)
 SidekiqUniqueJobs.configure { |config| config.enabled = true }
 
 class CiSchedulerProbe
