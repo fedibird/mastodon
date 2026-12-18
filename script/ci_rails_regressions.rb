@@ -28,6 +28,7 @@ files = %w(
   spec/initializers/webauthn_spec.rb
   spec/integration/rack_compatibility_spec.rb
   spec/integration/union_queries_spec.rb
+  spec/lib/active_record/batches_spec.rb
   spec/lib/activitypub/activity/delete_spec.rb
   spec/lib/activitypub/linked_data_signature_spec.rb
   spec/lib/emoji_mutes/consistency_spec.rb
