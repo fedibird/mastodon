@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ['', '3.4.13']
+        ruby: ['', '3.4.13', '4.0.10']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,7 +47,7 @@ jobs:
         run: |
           bundle check
           bundle exec annotaterb --version
-          bundle exec rails runner 'abort "Expected Bullet in development" unless Rails.env.development? && Bullet.enable?'
+          bundle exec rails runner 'abort "Expected Bullet in development" unless Rails.env.development? && Bullet.enable?; abort "Expected binding_of_caller" unless binding.respond_to?(:of_caller)'
           bundle exec rails runner script/check_vite_development.rb
           git diff --exit-code HEAD -- Gemfile Gemfile.lock
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

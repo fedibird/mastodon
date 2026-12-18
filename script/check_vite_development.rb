@@ -8,7 +8,7 @@ unless ENV['FEDIBIRD_VITE'] == 'true'
   abort 'Expected Webpacker by default' unless helpers.method(:javascript_pack_tag).owner == Webpacker::HelperExtensions
   abort 'Unexpected Vite middleware' if middleware.include?('Vite::Development::Assets')
   puts 'Verified default Webpacker development boot'
-  exit
+  return
 end
 
 abort 'Expected Vite mailer styles' unless ApplicationMailer.view_context_class.instance_method(:stylesheet_pack_tag).owner == Vite::PackHelper
