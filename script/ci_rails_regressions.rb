@@ -37,6 +37,7 @@ files = %w(
   spec/lib/emoji_mutes/reaction_projection_spec.rb
   spec/lib/filter_matches_body_limit_spec.rb
   spec/lib/language_detector_spec.rb
+  spec/lib/mastodon/sidekiq7_timestamps_spec.rb
   spec/lib/vite/development_spec.rb
   spec/lib/vite/manifest_spec.rb
   spec/lib/vite/release_spec.rb
@@ -65,6 +66,7 @@ files = %w(
   spec/services/expiry_delete_ordering_spec.rb
   spec/services/expiry_delete_regression_spec.rb
   spec/services/expiry_serializer_followup_spec.rb
+  spec/services/follow_import/load_snapshot_spec.rb
   spec/services/remove_status_service_spec.rb
   spec/workers/digest_mailer_worker_spec.rb
 )
