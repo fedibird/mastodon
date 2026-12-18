@@ -17,9 +17,9 @@ class CheckSettingsServiceCatalogTest < Minitest::Test
     assert status.success?, output
     assert_match(/entries: 279/, output)
     assert_match(/duplicate keys: 0/, output)
-    assert_match(/"site"=>54/, output)
-    assert_match(/"inferred"=>23/, output)
-    assert_match(/"verified"=>253/, output)
+    assert_match(/"site"\s*=>\s*54\b/, output)
+    assert_match(/"inferred"\s*=>\s*23\b/, output)
+    assert_match(/"verified"\s*=>\s*253\b/, output)
     assert_match(/unresolved_entries: 3/, output)
     assert_match(/unresolved_questions: 6/, output)
     assert_match(/not treated as successes|unresolved/, output)
