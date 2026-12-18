@@ -17,6 +17,10 @@ RSpec.describe ActiveRecord::Batches do
     descending = []
     scope.pluck_each(:id, :username, batch_limit: 1, order: :desc) { |row| descending << row }
     expect(descending).to eq(followers.reverse.map { |follower| [follower.id, follower.username] })
+
+    uppercase = []
+    scope.pluck_each(:id, batch_limit: 2, order: 'DESC') { |id| uppercase << id }
+    expect(uppercase).to eq(followers.reverse.map(&:id))
   end
 
   it 'computes the synchronization digest for each side of a follow' do
