@@ -6,7 +6,7 @@ ruby '>= 3.2.0', '< 3.5.0'
 gem 'pkg-config', '~> 1.4'
 
 gem 'puma', '~> 6.6'
-gem 'rails', '~> 8.0.0'
+gem 'rails', '~> 8.1.0'
 gem 'sprockets', '~> 4.4.1'
 gem 'thor', '~> 1.1'
 gem 'rack', '~> 3.2.9'
