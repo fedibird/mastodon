@@ -185,6 +185,23 @@ jobs:
           export REDIS_URL="redis://127.0.0.1:$REDIS_PORT/0"
           export CACHE_REDIS_URL="$REDIS_URL" SIDEKIQ_REDIS_URL="$REDIS_URL"
           bundle exec rails db:create db:schema:load db:seed
+          (
+            export SIDEKIQ_REDIS_URL="redis://127.0.0.1:$REDIS_PORT/15"
+            export CI_PROBE_MARKER="$RUNNER_TEMP/sidekiq-$GITHUB_RUN_ATTEMPT.done"
+            timeout --preserve-status -k 15s 90s bundle exec sidekiq -e test -r "$PWD/script/ci_sidekiq_probe.rb" -C script/ci_sidekiq_probe.yml -t 5 &
+            worker=$!
+            trap 'kill -TERM "$worker" 2>/dev/null || true' EXIT
+            for attempt in {1..60}; do
+              kill -0 "$worker" || exit 1
+              if [[ -s "$CI_PROBE_MARKER" ]]; then break; fi
+              sleep 1
+            done
+            test -s "$CI_PROBE_MARKER" || exit 1
+            kill -TERM "$worker"
+            trap - EXIT
+            wait "$worker" || exit 1
+            echo "Verified scheduled Sidekiq job and graceful shutdown"
+          )
           bundle exec ruby script/ci_rails_regressions.rb
           yarn build:vite
           bundle exec rails runner script/check_vite_views.rb
