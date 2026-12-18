@@ -13,7 +13,7 @@ export function webUiRelease(manifest, origin) {
   const state = {
     meta: {
       me: account.id, access_token: 'fixture', locale: 'ja', domain: new URL(origin).host,
-      streaming_api_base_url: origin.replace('http:', 'ws:'), title: 'Test', advanced_layout: false,
+      streaming_api_base_url: origin.replace('http:', 'ws:'), title: 'Test', advanced_layout: false, boost_modal: true,
       default_column_width: '330px', reduce_motion: true,
       emoji_mute_enabled: false, emoji_mute_enabled_known: true,
     },
@@ -50,6 +50,21 @@ export function webUiApi(req, res, path) {
   if (req.method !== 'GET') return res.writeHead(405).end();
   if (req.headers.authorization !== 'Bearer fixture') return res.writeHead(401).end();
 
+  if (path === '/api/v1/timelines/home') {
+    const account = {
+      id: '2', username: 'author', acct: 'author', display_name: 'Fixture Author', note: '',
+      url: '/@author', avatar: '/emoji/1f602.svg', avatar_static: '/emoji/1f602.svg',
+      fields: [], emojis: [], followers_count: 0, following_count: 0, statuses_count: 1,
+    };
+    const status = {
+      id: '123456789', account, visibility: 'public', content: '<p>Boost fixture</p>',
+      uri: '/users/author/statuses/123456789', url: '/@author/123456789', created_at: new Date().toISOString(),
+      emojis: [], media_attachments: [], mentions: [], tags: [], spoiler_text: '',
+      favourites_count: 0, reblogs_count: 0, replies_count: 0, reblogged: false,
+    };
+    return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify([status]));
+  }
+
   const object = ['/api/v1/markers', '/api/v1/fedibird/preferences', '/api/v1/timelines/external_feed_capability'].includes(path);
   return res.writeHead(200, { 'Content-Type': 'application/json' }).end(object ? '{}' : '[]');
 }
@@ -71,6 +86,7 @@ export async function checkWebUi(browser, origin, disconnect) {
     });
     context.on('request', req => {
       const path = new URL(req.url()).pathname;
+      if (req.method() === 'POST' && path.endsWith('/reblog')) errors.push(path);
       if (path.startsWith('/vite/') && ['script', 'stylesheet', 'font'].includes(req.resourceType())) assets.add(path);
     });
 
@@ -85,6 +101,18 @@ export async function checkWebUi(browser, origin, disconnect) {
       await page.locator('#mastodon textarea').first().waitFor();
       assert((await page.locator('#mastodon').innerText()).includes('@fixture'));
       assert(await page.evaluate(async () => (await document.fonts.load('16px FontAwesome')).length > 0));
+      if (!offline) {
+        const status = page.locator('.status').filter({ hasText: 'Boost fixture' }).first();
+        await status.locator('.status__action-bar .fa-retweet').click();
+        await page.locator('.boost-modal__action-bar .privacy-dropdown__value-icon').click();
+        const options = page.locator('.privacy-dropdown__option');
+        await options.first().waitFor();
+        assert.deepEqual(await options.evaluateAll(nodes => nodes.map(node => node.dataset.index)), ['public', 'unlisted', 'private', 'mutual']);
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await page.locator('.boost-modal__action-bar').waitFor({ state: 'hidden' });
+        process.stdout.write('Verified boost visibility options without submitting a boost\n');
+      }
       const link = page.locator('a[href="/web/keyboard-shortcuts"]').first();
       // Offline API failure notifications can temporarily cover the footer.
       if (offline) await link.press('Enter');
