@@ -26,14 +26,14 @@
 class ModerationRejectionEvent < ApplicationRecord
   self.table_name = 'moderation_rejection_events'
 
-  enum event_type: {
+  enum :event_type, {
     follow_reject: 0,
     remove_follower: 1,
     mute: 2,
     mute_notifications: 3,
     block: 4,
     report: 5,
-  }, _suffix: :event
+  }, suffix: :event
 
   belongs_to :rejector_subject, class_name: 'ModerationSubject', inverse_of: :rejections_made, optional: true
   belongs_to :rejected_subject, class_name: 'ModerationSubject', inverse_of: :rejections_received, optional: true

@@ -114,7 +114,7 @@ class CustomEmoji < ApplicationRecord
 
   attr_accessor :category_name
 
-  enum copy_permission: { none: 0, allow: 1, deny: 2, conditional: 3 }, _suffix: :permission
+  enum :copy_permission, { none: 0, allow: 1, deny: 2, conditional: 3 }, suffix: :permission
 
   belongs_to :category, class_name: 'CustomEmojiCategory', optional: true
   has_one :local_counterpart, -> { where(domain: nil) }, class_name: 'CustomEmoji', primary_key: :shortcode, foreign_key: :shortcode

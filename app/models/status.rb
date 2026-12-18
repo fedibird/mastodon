@@ -68,8 +68,8 @@ class Status < ApplicationRecord
   # external (201) is the internal visibility for a private external-content
   # projection. It is not a composable or searchable visibility. Integer order
   # is not an authorization ranking.
-  enum visibility: { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200, external: 201 }, _suffix: :visibility
-  enum searchability: { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200 }, _suffix: :searchability
+  enum :visibility, { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200, external: 201 }, suffix: :visibility
+  enum :searchability, { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200 }, suffix: :searchability
 
   STANDARD_VISIBILITY = %w(public unlisted private direct)
   FOLLOWER_VISIBILITY = %w(public unlisted private)
