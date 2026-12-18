@@ -3,12 +3,15 @@
 require 'rails_helper'
 
 RSpec.describe Mastodon::Sidekiq7Timestamps do
-  let(:redis) { double('isolated queue') }
+  let(:queue_connection) { double('isolated queue') }
   let(:queue) { Sidekiq::Queue.new('default') }
 
   before do
-    allow(Sidekiq).to receive(:redis).and_yield(redis)
-    allow(redis).to receive(:llen).with('queue:default').and_return(1)
+    # Sidekiq 8 reads milliseconds from the process clock, outside freeze_time.
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_REALTIME, :millisecond) { (Time.now.to_f * 1000).to_i }
+    allow(Sidekiq).to receive(:redis).and_yield(queue_connection)
+    allow(queue_connection).to receive(:llen).with('queue:default').and_return(1)
   end
 
   %i(seconds milliseconds).each do |unit|
@@ -17,8 +20,8 @@ RSpec.describe Mastodon::Sidekiq7Timestamps do
         timestamp = Time.now.to_f - 30
         timestamp = (timestamp * 1000).to_i if unit == :milliseconds
         entry = Sidekiq.dump_json('enqueued_at' => timestamp)
-        allow(redis).to receive(:lindex).with('queue:default', -1).and_return(entry)
-        allow(redis).to receive(:pipelined).and_return([0, 0, 0, 0, 0, 0, entry])
+        allow(queue_connection).to receive(:lindex).with('queue:default', -1).and_return(entry)
+        allow(queue_connection).to receive(:pipelined).and_return([0, 0, 0, 0, 0, 0, entry])
 
         expect(queue.latency).to be_within(0.1).of(30)
         expect(Sidekiq::Stats.new.default_queue_latency).to be_within(0.1).of(30)
@@ -29,7 +32,7 @@ RSpec.describe Mastodon::Sidekiq7Timestamps do
   end
 
   it 'keeps empty queues and jobs without a timestamp at zero' do
-    allow(redis).to receive(:lindex).with('queue:default', -1).and_return(nil, '{}')
+    allow(queue_connection).to receive(:lindex).with('queue:default', -1).and_return(nil, '{}')
     2.times { expect(queue.latency).to eq(0) }
   end
 
