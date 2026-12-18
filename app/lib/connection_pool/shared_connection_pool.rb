@@ -5,7 +5,10 @@ require_relative './shared_timed_stack'
 
 class ConnectionPool::SharedConnectionPool < ConnectionPool
   def initialize(options = {}, &block)
-    super(**options, &block)
+    # The generic fork hook calls checkin(force: true) and stack.shutdown.
+    # Our tagged stack supports neither. RequestPool rebuilds it in the child.
+    super(**options, auto_reload_after_fork: false, &block)
+    @owner_pid = Process.pid
 
     @available = ConnectionPool::SharedTimedStack.new(@size, &block)
   end
@@ -27,6 +30,8 @@ class ConnectionPool::SharedConnectionPool < ConnectionPool
   end
 
   def checkout(preferred_tag, options = {})
+    raise ConnectionPool::Error, 'Inherited tagged pool after fork' unless @owner_pid == Process.pid
+
     if ::Thread.current[key(preferred_tag)]
       ::Thread.current[key_count(preferred_tag)] += 1
       ::Thread.current[key(preferred_tag)]
