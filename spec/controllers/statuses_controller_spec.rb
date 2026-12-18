@@ -745,6 +745,37 @@ describe StatusesController do
       end
     end
 
+    it 'prevents shared caching of an embed requested with authorization' do
+      token = status.capability_tokens.create!
+      request.headers['Authorization'] = "Bearer #{token.token}"
+
+      get :embed, params: { account_username: account.username, id: status.id }
+
+      expect(response).to have_http_status(200)
+      expect(response.headers['Cache-Control']).to include('no-store')
+      expect(response.headers['Cache-Control']).not_to include('public')
+    end
+
+    it 'still rejects an invalid bearer token' do
+      request.headers['Authorization'] = 'Bearer invalid'
+
+      get :embed, params: { account_username: account.username, id: status.id }
+
+      expect(response).to have_http_status(404)
+    end
+
+    it 'prevents shared caching when Signature is in the middle of Vary' do
+      allow(controller).to receive(:public_fetch_mode?).and_return(false)
+      request.headers['Signature'] = 'example'
+
+      get :embed, params: { account_username: account.username, id: status.id }
+
+      expect(response).to have_http_status(200)
+      expect(response.headers['Vary'].split(',').map(&:strip)).to include('Signature')
+      expect(response.headers['Cache-Control']).to include('no-store')
+      expect(response.headers['Cache-Control']).not_to include('public')
+    end
+
     context 'when status is public' do
       before do
         get :embed, params: { account_username: status.account.username, id: status.id }
@@ -759,7 +790,7 @@ describe StatusesController do
       end
 
       it 'returns Vary header' do
-        expect(response.headers['Vary']).to eq 'Accept, Authorization'
+        expect(response.headers['Vary'].split(',').map(&:strip)).to contain_exactly('Accept', 'Authorization', 'X-Requested-With')
       end
 
       it 'returns public Cache-Control header' do
