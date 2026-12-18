@@ -19,10 +19,15 @@ set +eu
 export PATH="$HOME/.rbenv/bin:$HOME/.rbenv/shims:$PATH"
 if command -v rbenv >/dev/null 2>&1; then
   eval "$(rbenv init - bash)"
+  # Re-evaluate our own fallback on re-source, preserving other overrides.
+  if [[ "${MASTODON_RUBY_FALLBACK:-}" == 3.2.8 && "${RBENV_VERSION:-}" == 3.2.8 ]]; then
+    unset RBENV_VERSION
+  fi
+  unset MASTODON_RUBY_FALLBACK
   if [[ -z "${RBENV_VERSION:-}" ]] && ! rbenv prefix "$(cat "$(dirname "${BASH_SOURCE[0]}")/../.ruby-version")" >/dev/null 2>&1 &&
      rbenv prefix 3.2.8 >/dev/null 2>&1; then
     echo "Pinned Ruby unavailable in Cursor snapshot, using Ruby 3.2.8" >&2
-    export RBENV_VERSION=3.2.8
+    export RBENV_VERSION=3.2.8 MASTODON_RUBY_FALLBACK=3.2.8
   fi
 fi
 
