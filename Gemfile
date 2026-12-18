@@ -88,8 +88,8 @@ gem 'rqrcode', '~> 2.0'
 gem 'ruby-progressbar', '~> 1.11'
 gem 'sanitize', '~> 6.0'
 gem 'scenic', '~> 1.5'
-gem 'sidekiq', '~> 7.3'
-gem 'sidekiq-scheduler', '~> 5.0'
+gem 'sidekiq', '~> 8.1.8'
+gem 'sidekiq-scheduler', '~> 6.0.2'
 gem 'sidekiq-unique-jobs', '~> 8.0.10'
 gem 'sidekiq-bulk', '~>0.2.0'
 gem 'simple-navigation', '~> 4.3'
@@ -161,7 +161,7 @@ group :production do
 end
 
 gem 'concurrent-ruby', '1.3.4', require: false
-gem 'connection_pool', '~> 2.5', require: false
+gem 'connection_pool', '~> 3.0', require: false
 
 gem 'xorcist', '~> 1.1'
 gem 'cocoon', '~> 1.2'

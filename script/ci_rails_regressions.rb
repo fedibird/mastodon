@@ -28,6 +28,7 @@ files = %w(
   spec/initializers/active_record_encryption_spec.rb
   spec/initializers/webauthn_spec.rb
   spec/integration/rack_compatibility_spec.rb
+  spec/integration/sidekiq_scheduler_spec.rb
   spec/integration/union_queries_spec.rb
   spec/lib/active_record/batches_spec.rb
   spec/lib/activitypub/activity/delete_spec.rb
