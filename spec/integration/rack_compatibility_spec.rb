@@ -6,6 +6,20 @@ require 'rack/mock'
 require 'rackup'
 
 RSpec.describe 'Rack compatibility' do
+  it 'keeps the edge host, scheme and client address when Forwarded also arrives' do
+    request = Rack::Request.new(Rack::MockRequest.env_for(
+      'http://server.example/',
+      'HTTP_FORWARDED' => 'for=192.0.2.9;host=other.example;proto=http',
+      'HTTP_X_FORWARDED_PROTO' => 'https',
+      'HTTP_X_FORWARDED_FOR' => '192.0.2.1',
+      'REMOTE_ADDR' => '127.0.0.1'
+    ))
+
+    expect(request.host).to eq('server.example')
+    expect(request.scheme).to eq('https')
+    expect(request.ip).to eq('192.0.2.1')
+  end
+
   it 'loads the Puma handler through rackup' do
     expect(Rackup::Handler.get(:puma).name).to eq('Rackup::Handler::Puma')
   end

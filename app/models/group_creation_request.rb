@@ -17,7 +17,7 @@ class GroupCreationRequest < ApplicationRecord
   # defaults, so the column is not an attachment.
   attr_accessor :icon
 
-  enum state: { pending: 0, approved: 1, rejected: 2, cancelled: 3 }
+  enum :state, { pending: 0, approved: 1, rejected: 2, cancelled: 3 }
 
   belongs_to :requester_account, class_name: 'Account', inverse_of: :group_creation_requests
   belongs_to :reviewer_account, class_name: 'Account', optional: true

@@ -105,11 +105,11 @@ class Account < ApplicationRecord
     trusted: 1,
   }.freeze
 
-  enum protocol: [:ostatus, :activitypub]
-  enum suspension_origin: [:local, :remote], _prefix: true
-  enum silence_mode: { soft: 0, hard: 1 }, _suffix: :silence_mode
-  enum searchability: { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200 }, _suffix: :searchability
-  enum priority: { default: 0, high: 1, low: 2 }, _suffix: true
+  enum :protocol, [:ostatus, :activitypub]
+  enum :suspension_origin, [:local, :remote], prefix: true
+  enum :silence_mode, { soft: 0, hard: 1 }, suffix: :silence_mode
+  enum :searchability, { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200 }, suffix: :searchability
+  enum :priority, { default: 0, high: 1, low: 2 }, suffix: true
 
   validates :username, presence: true
   validates_with UniqueUsernameValidator, if: -> { will_save_change_to_username? }
