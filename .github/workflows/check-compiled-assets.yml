@@ -34,10 +34,10 @@ jobs:
             ruby: '3.4.13'
           - rails: test
             without: development:production
-            ruby: '4.0.10'
+            ruby: '3.2.8'
           - rails: production
             without: development:test
-            ruby: '4.0.10'
+            ruby: '3.2.8'
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:18
