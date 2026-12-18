@@ -35,6 +35,36 @@ RSpec.describe User, type: :model do
     expect(record.otp_secret).to eq(secret)
   end
 
+  it 'rotates the secret for legacy readers and revokes it on disable' do
+    reader = stub_const('LegacyOtpReader', Class.new(ApplicationRecord) do
+      self.table_name = 'users'
+      self.ignored_columns += %w(otp_secret)
+
+      attr_encrypted :otp_secret, key: Rails.configuration.x.otp_secret, mode: :per_attribute_iv_and_salt
+    end)
+
+    user = Fabricate(:user, otp_secret: described_class.generate_otp_secret, otp_required_for_login: true)
+    original = user.otp_secret
+    expect(reader.find(user.id).otp_secret).to eq(original)
+
+    replacement = described_class.generate_otp_secret
+    user.update!(otp_secret: replacement)
+    expect(user.reload.otp_secret).to eq(replacement)
+    expect(reader.find(user.id).otp_secret).to eq(replacement)
+
+    user.disable_two_factor!
+    expect(reader.find(user.id).otp_secret).to be_nil
+  end
+
+  it 'excludes OTP material from default serialization before and after reload' do
+    user = Fabricate(:user, otp_secret: described_class.generate_otp_secret)
+    user.generate_otp_backup_codes!
+    user.save!
+
+    expect(user.serializable_hash.keys.grep(/otp_secret|otp_backup_codes/)).to be_empty
+    expect(user.reload.serializable_hash.keys.grep(/otp_secret|otp_backup_codes/)).to be_empty
+  end
+
   it 'persists a new encrypted secret and consumes each OTP only once' do
     freeze_time do
       secret = described_class.generate_otp_secret
@@ -52,7 +82,10 @@ RSpec.describe User, type: :model do
 
   it 'keeps backup codes single-use across reloads and clears them when disabled' do
     user = Fabricate(:user, otp_secret: described_class.generate_otp_secret, otp_required_for_login: true)
-    first, second = user.generate_otp_backup_codes!
+    codes = user.generate_otp_backup_codes!
+    expect(codes.size).to eq(10)
+    expect(codes).to all(match(/\A[0-9a-f]{16}\z/))
+    first, second = codes
     user.save!
 
     expect(user.reload.otp_backup_codes).not_to include(first)

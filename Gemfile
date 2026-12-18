@@ -35,7 +35,8 @@ gem 'iso-639'
 gem 'chewy', '~> 7.6'
 gem 'cld3', '~> 3.7.0'
 gem 'devise', '~> 4.9'
-gem 'devise-two-factor', '~> 4.1.1'
+gem 'devise-two-factor', '~> 6.4.1'
+gem 'attr_encrypted', '~> 4.2', require: false
 
 group :pam_authentication, optional: true do
   gem 'devise_pam_authenticatable2', '~> 9.2'

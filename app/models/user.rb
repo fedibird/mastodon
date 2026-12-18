@@ -71,11 +71,11 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
   # Keep otp_secret virtual while attr_encrypted writes the legacy three columns.
   self.ignored_columns += %w(otp_secret)
 
-  devise :two_factor_authenticatable,
-         otp_secret_encryption_key: Rails.configuration.x.otp_secret
+  devise :two_factor_authenticatable
+  include LegacyOtpStorage
 
-  devise :two_factor_backupable,
-         otp_number_of_backup_codes: 10
+  # devise-two-factor 6 counts bytes. Keep ten 16-character hex codes.
+  devise :two_factor_backupable, otp_number_of_backup_codes: 10, otp_backup_code_length: 8
 
   devise :registerable, :recoverable, :rememberable, :validatable,
          :confirmable
