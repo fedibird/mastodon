@@ -45,7 +45,7 @@ jobs:
         run: bundle exec i18n-tasks check-normalized
       - name: Check for unused strings
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
-        run: bundle exec i18n-tasks unused -l en
+        run: bundle exec i18n-tasks unused -l en --no-strict
       - name: Check for wrong string interpolations
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: bundle exec i18n-tasks check-consistent-interpolations

@@ -1054,8 +1054,8 @@ da:
         one: Du har også fået en ny følger, mens du var væk! Sådan!
         other: Du har også fået %{count} nye følgere, mens du var væk! Sådan!
       subject:
-        one: "1 ny notifikation siden dit senest besøg \U0001F418"
-        other: "%{count} nye notifikationer siden dit senest besøg \U0001F418"
+        one: "1 ny notifikation siden dit senest besøg 🐘"
+        other: "%{count} nye notifikationer siden dit senest besøg 🐘"
       title: Mens du var væk...
     favourite:
       body: 'Dit indlæg blev favoriseret af %{name}:'
