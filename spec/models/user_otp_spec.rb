@@ -14,6 +14,27 @@ RSpec.describe User, type: :model do
     end
   end
 
+  it 'keeps legacy writes out of the future encrypted column during rollout' do
+    user = Fabricate(:user)
+    connection = described_class.connection
+    connection.execute(<<~SQL.squish)
+      CREATE TEMPORARY TABLE legacy_otp_users ON COMMIT DROP AS
+      SELECT users.*, NULL::text AS otp_secret FROM users WHERE id = #{connection.quote(user.id)}
+    SQL
+
+    legacy_user = stub_const('LegacyOtpUser', Class.new(described_class))
+    legacy_user.table_name = 'legacy_otp_users'
+    legacy_user.primary_key = 'id'
+
+    record = legacy_user.find(user.id)
+    secret = described_class.generate_otp_secret
+    record.update!(otp_secret: secret)
+
+    expect(connection.select_value('SELECT otp_secret IS NULL FROM legacy_otp_users')).to be(true)
+    expect(record.reload.encrypted_otp_secret).to be_present
+    expect(record.otp_secret).to eq(secret)
+  end
+
   it 'persists a new encrypted secret and consumes each OTP only once' do
     freeze_time do
       secret = described_class.generate_otp_secret

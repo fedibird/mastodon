@@ -68,6 +68,10 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
     Rails.env.test? || Rails.env.development?
   end
 
+  # Keep otp_secret virtual while attr_encrypted writes the legacy three columns.
+  # Deploy this guard everywhere before adding the Rails-encrypted column.
+  self.ignored_columns += %w(otp_secret)
+
   devise :two_factor_authenticatable,
          otp_secret_encryption_key: Rails.configuration.x.otp_secret
 
