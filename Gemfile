@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 source 'https://rubygems.org'
-ruby '>= 3.2.0', '< 3.5.0'
+ruby '>= 3.2.0', '< 4.1.0'
 
 gem 'pkg-config', '~> 1.4'
 
@@ -33,7 +33,7 @@ gem 'browser'
 gem 'charlock_holmes', '~> 0.7.7'
 gem 'iso-639'
 gem 'chewy', '~> 7.6'
-gem 'cld3', '~> 3.7.0'
+gem 'cld3', '~> 3.7.0', git: 'https://github.com/fedibird/cld3-ruby.git', ref: 'fa977fbd9e61e3cf5eadac4ab4b23c2f2d73e8a3', submodules: true
 gem 'devise', '~> 4.9'
 gem 'devise-two-factor', '~> 6.4.1'
 gem 'attr_encrypted', '~> 4.2', require: false

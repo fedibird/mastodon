@@ -8,6 +8,14 @@ GIT
       jwt (~> 2.0)
 
 GIT
+  remote: https://github.com/fedibird/cld3-ruby.git
+  revision: fa977fbd9e61e3cf5eadac4ab4b23c2f2d73e8a3
+  ref: fa977fbd9e61e3cf5eadac4ab4b23c2f2d73e8a3
+  submodules: true
+  specs:
+    cld3 (3.7.0)
+
+GIT
   remote: https://github.com/fedibird/kt-paperclip.git
   revision: 0442dbfbd3877a581e17621537831d88433dfe27
   ref: 0442dbfbd3877a581e17621537831d88433dfe27
@@ -214,7 +222,6 @@ GEM
     childprocess (5.1.0)
       logger (~> 1.5)
     chunky_png (1.4.0)
-    cld3 (3.7.0)
     climate_control (0.2.0)
     cocoon (1.2.15)
     coderay (1.1.3)
@@ -880,7 +887,7 @@ DEPENDENCIES
   capybara (~> 3.35)
   charlock_holmes (~> 0.7.7)
   chewy (~> 7.6)
-  cld3 (~> 3.7.0)
+  cld3 (~> 3.7.0)!
   climate_control (~> 0.2)
   cocoon (~> 1.2)
   color_diff (~> 0.1)
