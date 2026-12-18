@@ -69,7 +69,6 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
   end
 
   # Keep otp_secret virtual while attr_encrypted writes the legacy three columns.
-  # Deploy this guard everywhere before adding the Rails-encrypted column.
   self.ignored_columns += %w(otp_secret)
 
   devise :two_factor_authenticatable,
@@ -159,9 +158,6 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
   after_commit :request_group_directory_index, on: [:create, :update, :destroy]
   after_create_commit :trigger_webhooks
 
-  # This avoids a deprecation warning from Rails 5.1
-  # It seems possible that a future release of devise-two-factor will
-  # handle this itself, and this can be removed from our User class.
   attribute :otp_secret
 
   has_many :session_activations, dependent: :destroy
