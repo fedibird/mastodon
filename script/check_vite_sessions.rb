@@ -56,18 +56,18 @@ assets = Rack::Static.new(
   Rails.application,
   root: store.join('public').to_s,
   urls: ['/vite/assets/'],
-  header_rules: [[%r{^/vite/assets/}, { 'Cache-Control' => 'public, max-age=31536000, immutable' }]]
+  header_rules: [[%r{^/vite/assets/}, { 'cache-control' => 'public, max-age=31536000, immutable' }]]
 )
 workers = %w(sw.js sw-next.js).map { |file| store.join('public', file).binread }
 # Restrict the temporary asset host and CSP to the pages exercised here.
 cdn_paths = %w(/ /web/timelines/home /settings/preferences/appearance /about /missing-vite-fixture /admin/settings/edit /admin/roles)
 app = lambda do |env|
   # Chromium can check /sw.js outside Playwright's offline emulation.
-  next [503, { 'Cache-Control' => 'no-store' }, []] if store.join('offline').exist?
+  next [503, { 'cache-control' => 'no-store' }, []] if store.join('offline').exist?
 
   index = store.join('use-next').exist? ? 1 : 0
   if env['PATH_INFO'] == '/sw.js'
-    [200, { 'Content-Type' => 'application/javascript', 'Cache-Control' => 'no-store' }, [workers.fetch(index)]]
+    [200, { 'content-type' => 'application/javascript', 'cache-control' => 'no-store' }, [workers.fetch(index)]]
   else
     env['fedibird.vite_manifest'] = releases.fetch(index).manifest
     env['fedibird.vite_cdn'] = cdn_paths.include?(env['PATH_INFO']) && store.join('use-cdn').exist?
@@ -77,7 +77,7 @@ end
 Capybara.server = :puma, { Silent: true }
 # A second loopback origin serves only staged files, never Rails endpoints.
 # Use a different hostname too, since cookies are shared across ports.
-cors = { 'Access-Control-Allow-Origin' => '*' }
+cors = { 'access-control-allow-origin' => '*' }
 files = Rack::URLMap.new(
   '/vite/assets' => Rack::Files.new(store.join('public/vite/assets').to_s, cors),
   '/ocr/lang-data' => Rack::Files.new(Rails.public_path.join('ocr/lang-data').to_s, cors)
