@@ -10,7 +10,7 @@
 #  updated_at :datetime         not null
 #
 class StatusExpire < ApplicationRecord
-  enum action: [:delete, :mark], _prefix: :expires
+  enum :action, [:delete, :mark], prefix: :expires
 
   belongs_to :status
 

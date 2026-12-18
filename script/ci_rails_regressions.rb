@@ -42,6 +42,7 @@ files = %w(
   spec/mailers/notification_mailer_spec.rb
   spec/mailers/user_mailer_spec.rb
   spec/models/custom_emoji_size_spec.rb
+  spec/models/enum_compatibility_spec.rb
   spec/models/user_otp_spec.rb
   spec/models/webauthn_credentials_spec.rb
   spec/policies/status_policy_spec.rb
