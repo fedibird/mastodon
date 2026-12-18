@@ -24,6 +24,21 @@ RSpec.describe 'Rack compatibility' do
     expect(Rackup::Handler.get(:puma).name).to eq('Rackup::Handler::Puma')
   end
 
+  {
+    '/users/alice' => '/@alice',
+    '/users/alice/following' => '/@alice/following',
+    '/users/alice/followers' => '/@alice/followers',
+    '/users/alice/statuses/123' => '/@alice/123',
+  }.each do |source, destination|
+    it "redirects HTML requests for #{source} and varies by Origin and Accept" do
+      response = Rack::MockRequest.new(Rails.application).get(source, 'HTTP_ACCEPT' => 'text/html')
+
+      expect(response.status).to eq(301)
+      expect(URI.parse(response['location']).path).to eq(destination)
+      expect(response['vary'].downcase.split(',').map(&:strip)).to include('origin', 'accept')
+    end
+  end
+
   it 'serves WebP with its image type' do
     expect(Rack::Mime.mime_type('.webp')).to eq('image/webp')
   end

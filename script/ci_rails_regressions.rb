@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'open3'
 require 'securerandom'
 require 'tempfile'
 
@@ -108,3 +109,14 @@ otp_files = %w(
   spec/models/user_otp_spec.rb
 )
 verify_regressions(otp_files, temporary_settings)
+
+# Rails 8.1 dropped the built-in Rake task. Exercise the compatibility
+# entrypoint and ensure our extra directories are counted exactly once.
+output, result = Open3.capture2(Gem.ruby, Gem.bin_path('rake', 'rake'), 'stats')
+abort 'rake stats failed' unless result.success?
+
+labels = output.lines.filter_map { |line| line.split('|')[1]&.strip }
+['App Libraries', 'Presenters', 'Services', 'Validators', 'Workers'].each do |label|
+  abort "Expected one statistics row for #{label}" unless labels.count(label) == 1
+end
+puts 'Verified rake stats with all five application directories'
