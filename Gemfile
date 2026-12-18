@@ -62,6 +62,7 @@ gem 'redis-namespace', '~> 1.8'
 gem 'htmlentities', '~> 4.3'
 gem 'http', '~> 5.2.0'
 gem 'http_accept_language', '~> 2.1'
+gem 'benchmark', require: false
 gem 'httplog', '~> 1.7.0', require: false
 gem 'idn-ruby', require: 'idn'
 gem 'kaminari', '~> 1.2'
@@ -133,7 +134,7 @@ group :test do
 end
 
 group :development do
-  gem 'active_record_query_trace', '~> 1.8'
+  gem 'active_record_query_trace', '~> 1.9'
   gem 'annotaterb', '~> 4.26', require: false
   gem 'better_errors', '~> 2.9'
   gem 'binding_of_caller', '~> 1.0'
