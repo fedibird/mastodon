@@ -159,7 +159,7 @@ module Mastodon
     end
 
     config.public_file_server.headers = {
-      'X-Content-Type-Options' => 'nosniff',
+      'x-content-type-options' => 'nosniff',
     }
 
     # config.paths.add File.join('app', 'api'), glob: File.join('**', '*.rb')

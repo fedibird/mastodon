@@ -26,6 +26,7 @@ files = %w(
   spec/helpers/admin/action_review_helper_spec.rb
   spec/initializers/active_record_encryption_spec.rb
   spec/initializers/webauthn_spec.rb
+  spec/integration/rack_compatibility_spec.rb
   spec/integration/union_queries_spec.rb
   spec/lib/activitypub/activity/delete_spec.rb
   spec/lib/activitypub/linked_data_signature_spec.rb

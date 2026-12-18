@@ -5,11 +5,11 @@ ruby '>= 3.2.0', '< 3.5.0'
 
 gem 'pkg-config', '~> 1.4'
 
-gem 'puma', '~> 5.4'
+gem 'puma', '~> 6.6'
 gem 'rails', '~> 7.2.4'
 gem 'sprockets', '~> 4.4.1'
 gem 'thor', '~> 1.1'
-gem 'rack', '~> 2.2.3'
+gem 'rack', '~> 3.2.9'
 
 gem 'hamlit-rails', '~> 0.2'
 gem 'pg', '~> 1.2'
@@ -75,7 +75,7 @@ gem "posix-spawn", github: "https://github.com/rtomayko/posix-spawn/pull/93"
 gem 'pundit', '~> 2.1'
 gem 'premailer-rails'
 gem 'rack-attack', '~> 6.5'
-gem 'rack-cors', '~> 1.1', require: 'rack/cors'
+gem 'rack-cors', '~> 3.0', require: 'rack/cors'
 gem 'rails-i18n', '~> 7.0'
 gem 'rails-settings-cached', '~> 0.6', git: 'https://github.com/mastodon/rails-settings-cached.git', branch: 'v0.6.6-aliases-true'
 gem 'redcarpet', '~> 3.6'
