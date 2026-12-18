@@ -746,13 +746,22 @@ describe StatusesController do
     end
 
     it 'prevents shared caching of an embed requested with authorization' do
-      request.headers['Authorization'] = 'Bearer example'
+      token = status.capability_tokens.create!
+      request.headers['Authorization'] = "Bearer #{token.token}"
 
       get :embed, params: { account_username: account.username, id: status.id }
 
       expect(response).to have_http_status(200)
       expect(response.headers['Cache-Control']).to include('no-store')
       expect(response.headers['Cache-Control']).not_to include('public')
+    end
+
+    it 'still rejects an invalid bearer token' do
+      request.headers['Authorization'] = 'Bearer invalid'
+
+      get :embed, params: { account_username: account.username, id: status.id }
+
+      expect(response).to have_http_status(404)
     end
 
     it 'prevents shared caching when Signature is in the middle of Vary' do
