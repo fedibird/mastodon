@@ -2,6 +2,63 @@
 
 require 'rails_helper'
 
+RSpec.describe AccountRelationshipsPresenter, 'compact timeline caching' do
+  let(:viewer) { Fabricate(:account) }
+  let(:other) { Fabricate(:account) }
+  let(:targets) { Array.new(3) { Fabricate(:account) } }
+  let(:ids) { targets.map(&:id) }
+
+  it 'reads each viewer-scoped key in one batch and skips the fully cached SQL query' do
+    keys = ids.map { |id| "relationship:#{viewer.id}:#{id}" }
+    ids.zip(keys).each do |id, key|
+      Rails.cache.write(key, { notifying_reblogs: { id => false }, following: { id => true }, account_note: { id => { comment: 'private' } } })
+    end
+    expect(Rails.cache).to receive(:read_multi).with(*keys).once.and_call_original
+    queries = []
+    listener = ->(*args) { queries << args.last[:sql] if args.last[:sql].include?('subscribe_lists') }
+    ActiveSupport::Notifications.subscribed(listener, 'sql.active_record') do
+      relationships = described_class.new(ids.map(&:to_s) + ids, viewer.id, batch_cache: true)
+      expect(relationships.following.keys).to eq(ids)
+      expect(relationships.account_note.fetch(ids.last)).to eq(comment: 'private')
+    end
+    expect(queries).to be_empty
+  end
+
+  it 'isolates viewers, reloads legacy entries and misses, and preserves explicit overrides' do
+    Fabricate(:follow, account: viewer, target_account: targets.second)
+    Fabricate(:follow, account: viewer, target_account: targets.third)
+    Rails.cache.write("relationship:#{viewer.id}:#{ids.first}", { notifying_reblogs: {}, account_note: { ids.first => { comment: 'private' } } })
+    Rails.cache.write("relationship:#{viewer.id}:#{ids.second}", { following: { ids.second => false } })
+    Rails.cache.delete("relationship:#{viewer.id}:#{ids.third}")
+    first = described_class.new(ids, viewer.id, batch_cache: true, following_map: { ids.third => false })
+    expect(first.following).to include(ids.second => true, ids.third => false)
+    expect(first.account_note.fetch(ids.first)).to eq(comment: 'private')
+    expect(described_class.new(ids, viewer.id, batch_cache: true).following[ids.third]).to be(true)
+    second = described_class.new(ids, other.id, batch_cache: true)
+    expect(second.account_note[ids.first]).to be_blank
+    expect(second.following[ids.second]).to be_falsey
+  end
+end
+
+RSpec.describe REST::CompactStatusesSerializer, 'viewer visibility' do
+  it 'shares both visibility preferences only within one compact response' do
+    accounts = Array.new(3) { Fabricate(:account) }
+    flags = accounts.index_with(true).transform_keys(&:id)
+    maps = double(following: flags, delivery_following: flags, followed_by: flags)
+    viewer = double('viewer')
+    expect(viewer).to receive(:setting_hide_following_from_yourself).twice.and_return(true, false)
+    expect(viewer).to receive(:setting_hide_followers_from_yourself).twice.and_return(false, true)
+
+    [[false, false, true], [true, true, false]].each do |expected|
+      serializer = described_class.new([], scope: viewer, scope_name: :current_user)
+      allow(serializer).to receive(:source_accounts).and_return(accounts)
+      allow(serializer).to receive(:account_relationships).and_return(maps)
+      rows = serializer.relationships.map { |row| [row.following, row.delivery_following, row.followed_by] }
+      expect(rows).to eq(Array.new(accounts.size, expected))
+    end
+  end
+end
+
 RSpec.describe 'Timeline page link lookups', type: :request do
   let(:user) { Fabricate(:user) }
   let(:list) { Fabricate(:list, account: user.account) }

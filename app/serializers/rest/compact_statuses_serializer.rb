@@ -36,8 +36,9 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   def relationships
     return [] unless current_user?
 
+    visibility = {}
     source_accounts.map do |account|
-      REST::RelationshipSerializer.new(account, root: false, relationships: account_relationships, scope: current_user, scope_name: :current_user)
+      REST::RelationshipSerializer.new(account, root: false, relationships: account_relationships, viewer_visibility: visibility, scope: current_user, scope_name: :current_user)
     end || []
   end
 
@@ -68,6 +69,6 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   end
 
   def account_relationships
-    @account_relationships ||= AccountRelationshipsPresenter.new(source_accounts_ids, current_user&.account_id)
+    @account_relationships ||= AccountRelationshipsPresenter.new(source_accounts_ids, current_user&.account_id, batch_cache: true)
   end
 end
