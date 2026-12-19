@@ -1,0 +1,56 @@
+# frozen_string_literal: true
+
+class FollowRecommendationQuery
+  # Equivalent to account_summaries_v02 and follow_recommendations_v03.
+  # Apply account-level exclusions after computing both thresholds so we
+  # only read the last 20 original posts for potential recommendations.
+  SQL = <<~SQL.freeze
+    WITH scores AS MATERIALIZED (
+      SELECT account_id, sum(points) AS rank, array_agg(reason) AS reason
+      FROM (
+        SELECT f.target_account_id AS account_id,
+               count(f.id) / (1.0 + count(f.id)) AS points, 'most_followed' AS reason
+        FROM follows f JOIN users u ON u.account_id = f.account_id
+        WHERE u.current_sign_in_at >= now() - interval '30 days'
+        GROUP BY f.target_account_id HAVING count(f.id) >= 5
+        UNION ALL
+        SELECT s.account_id, sum(t.reblogs_count + t.favourites_count + t.emoji_reactions_count) /
+               (1.0 + sum(t.reblogs_count + t.favourites_count + t.emoji_reactions_count)), 'most_interactions'
+        FROM statuses s JOIN status_stats t ON t.status_id = s.id
+        WHERE s.id >= ((date_part('epoch', now() - interval '30 days') * 1000)::bigint << 16)
+        GROUP BY s.account_id HAVING sum(t.reblogs_count + t.favourites_count + t.emoji_reactions_count) >= 5
+      ) contributions
+      GROUP BY account_id
+    ), eligible AS MATERIALIZED (
+      SELECT scores.* FROM scores JOIN accounts a ON a.id = scores.account_id
+      WHERE a.suspended_at IS NULL AND a.silenced_at IS NULL AND a.moved_to_account_id IS NULL
+        AND a.discoverable AND NOT a.locked
+        AND NOT EXISTS (SELECT FROM follow_recommendation_suppressions x WHERE x.account_id = a.id)
+    )
+    SELECT e.account_id, e.rank, e.reason, summary.language
+    FROM eligible e
+    CROSS JOIN LATERAL (
+      SELECT mode() WITHIN GROUP (ORDER BY recent.language) AS language
+      FROM (
+        SELECT language, sensitive FROM statuses
+        WHERE account_id = e.account_id AND deleted_at IS NULL AND reblog_of_id IS NULL
+        ORDER BY id DESC LIMIT 20
+      ) recent
+      HAVING mode() WITHIN GROUP (ORDER BY recent.sensitive) = false
+    ) summary
+    ORDER BY e.rank DESC
+  SQL
+
+  def self.call
+    FollowRecommendation.connection_pool.with_connection do |connection|
+      # SET LOCAL must not alter a transaction owned by the caller.
+      next connection.select_all(SQL, name).to_a if connection.transaction_open?
+
+      connection.transaction do
+        connection.execute("SET LOCAL work_mem = '32MB'")
+        connection.execute('SET LOCAL jit = off')
+        connection.select_all(SQL, name).to_a
+      end
+    end
+  end
+end
