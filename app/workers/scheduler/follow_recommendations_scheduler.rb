@@ -15,7 +15,7 @@ class Scheduler::FollowRecommendationsScheduler
     # Keep the materialized views available for rollback. Build the full
     # replacement before touching Redis, including languages with no matches.
     rows = FollowRecommendationQuery.call
-    suppressed = FollowRecommendationSuppression.pluck(:account_id).to_set
+    suppressed = suppressed_ids.to_set
     rows.reject! { |row| suppressed.include?(row.fetch('account_id')) }
 
     fallback = rows.first(SET_SIZE)
@@ -35,7 +35,7 @@ class Scheduler::FollowRecommendationsScheduler
 
     # A suppression committed during publication may have removed the account
     # from the previous feed. Reapply it to the replacement as well.
-    newly_suppressed = FollowRecommendationSuppression.pluck(:account_id) - suppressed.to_a
+    newly_suppressed = suppressed_ids - suppressed.to_a
     return if newly_suppressed.empty?
 
     redis.multi do |transaction|
@@ -44,6 +44,11 @@ class Scheduler::FollowRecommendationsScheduler
   end
 
   private
+
+  # The Rails executor may cache identical SELECTs for the entire job.
+  def suppressed_ids
+    FollowRecommendationSuppression.uncached { FollowRecommendationSuppression.pluck(:account_id) }
+  end
 
   def key(locale)
     "follow_recommendations:#{locale}"

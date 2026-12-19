@@ -39,6 +39,20 @@ RSpec.describe Scheduler::FollowRecommendationsScheduler do
     expect(redis.zrevrange('follow_recommendations:ja', 0, -1)).to eq(%w(3 4))
   end
 
+  it 'reads suppressions twice from the database with the executor query cache enabled' do
+    reads = 0
+    count_reads = lambda do |*args|
+      payload = args.last
+      reads += 1 if !payload[:cached] && payload[:sql].include?('FROM "follow_recommendation_suppressions"')
+    end
+
+    ActiveRecord::Base.cache do
+      ActiveSupport::Notifications.subscribed(count_reads, 'sql.active_record') { refresh }
+    end
+
+    expect(reads).to eq(2)
+  end
+
   it 'removes stale entries on an empty successful result' do
     allow(FollowRecommendationQuery).to receive(:call).and_return([])
     refresh
