@@ -51,11 +51,17 @@ class REST::AccountSerializer < ActiveModel::Serializer
     end
 
     def value
-      Formatter.instance.format_field(object.account, object.value, rest: true, emoji_compatibility: true)
+      TimelineLinkLookups.profile(object.account, object.value) do
+        Formatter.instance.format_field(object.account, object.value, rest: true, emoji_compatibility: true)
+      end
     end
   end
 
   has_many :fields
+
+  def fields
+    TimelineLinkLookups.profile(object, :fields) { object.fields }
+  end
 
   def id
     object.id.to_s
@@ -70,7 +76,11 @@ class REST::AccountSerializer < ActiveModel::Serializer
   end
 
   def note
-    object.suspended? ? '' : Formatter.instance.simplified_format(object, rest: true, emoji_compatibility: true)
+    return '' if object.suspended?
+
+    TimelineLinkLookups.profile(object, :note) do
+      Formatter.instance.simplified_format(object, rest: true, emoji_compatibility: true)
+    end
   end
 
   def followed_message

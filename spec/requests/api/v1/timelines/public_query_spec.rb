@@ -55,6 +55,67 @@ RSpec.describe 'Public timeline rendering' do
     expect(counts.fetch('AccountStat Load', 0)).to be_between(1, 2)
   end
 
+  it 'bounds cold lookups across many remote links without persisting speculative results' do
+    posts = Array.new(8) { |i| remote_status(i) }
+    allow(Rails.cache).to receive(:read_multi).and_return({})
+    allow(EntityCache.instance).to receive(:holding_status).and_call_original
+    allow(EntityCache.instance).to receive(:holding_account).and_call_original
+
+    counts = queries do
+      TimelineLinkLookups.for_page(posts) do
+        posts.each do |post|
+          Formatter.instance.format(post, rest: true)
+          Formatter.instance.simplified_format(post.account, rest: true)
+          Formatter.instance.format_field(post.account, post.account.fields.first.value, rest: true)
+        end
+      end
+    end
+    expect(EntityCache.instance).not_to have_received(:holding_status)
+    expect(EntityCache.instance).not_to have_received(:holding_account)
+    expect(counts.fetch('Status Load', 0)).to eq(1)
+    expect(counts.fetch('Account Load', 0)).to eq(2)
+  end
+
+  it 'keeps cached aliases, local routes, fragments and account suffixes distinct' do
+    status = remote_status(0)
+    url = 'https://other.example/@someone'
+    status.text = %(<a href="#{url}/following#top">profile</a><a href="#{url}/123/references">refs</a>)
+    cache = EntityCache.instance
+    keys = {
+      cache.resource_url_cache_key(:holding_account_v2, url) => status.account,
+      cache.resource_url_cache_key(:holding_status_v2, "#{url}/123") => status,
+    }
+    allow(Rails.cache).to receive(:read_multi).and_return(keys)
+    TimelineLinkLookups.for_page([status]) do
+      content = Formatter.instance.format(status, rest: true)
+      expect(content).to include('data-path="/following"', 'data-path="/references"')
+      expect(TimelineLinkLookups.cached_entity(:holding_account_v2, 'https://local.test/unknown') { :fallback }).to eq(:fallback)
+    end
+  end
+
+  it 'preserves whitespace when removing an inline reference span' do
+    status = remote_status(0)
+    status.text = '<p>before</p><span class="reference-link-inline"><a href="https://other.example/item">ref</a></span>'
+    expected = Formatter.instance.format(status, rest: true)
+    actual = TimelineLinkLookups.for_page([status]) { Formatter.instance.format(status, rest: true) }
+    expect(actual).to eq(expected)
+    expect(actual).not_to include('reference-link-inline')
+  end
+
+  it 'limits profile reuse to the same object and rendering scope' do
+    status = remote_status(0)
+    account = status.account
+    second = Account.find(account.id)
+    TimelineLinkLookups.for_page([status]) do
+      expect(TimelineLinkLookups.profile(account, :note) { 'once' }).to eq('once')
+      expect(TimelineLinkLookups.profile(account, :note) { 'twice' }).to eq('once')
+      expect(TimelineLinkLookups.profile(second, :note) { 'other' }).to eq('other')
+      expect(TimelineLinkLookups.sanitizer).to be_present
+    end
+    expect(TimelineLinkLookups.profile(account, :note) { 'fresh' }).to eq('fresh')
+    expect(TimelineLinkLookups.sanitizer).to be_nil
+  end
+
   it 'ignores unsaved references but recognizes persisted references after preloading' do
     status = remote_status(0)
     target = remote_status(1)
@@ -108,6 +169,8 @@ RSpec.describe 'Public timeline rendering' do
         raise 'stop'
       end
     end.to raise_error('stop')
+    expect(TimelineLinkLookups.profiles).to be_nil
+    expect(TimelineLinkLookups.sanitizer).to be_nil
     expect(TimelineLinkLookups.entities).to be_nil
     expect(TimelineLinkLookups.emojis_by_uri).to be_nil
     expect(TimelineLinkLookups.redirects_by_url).to be_nil

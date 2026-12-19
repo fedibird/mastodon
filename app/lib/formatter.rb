@@ -56,7 +56,11 @@ class Formatter
       html = reformat(raw_content)
       html = strip_break_adjacent_newline(html)
       html = apply_inner_link(html, **options.merge(redirected_urls: redirected_urls(status)))
-      html = apply_reference_link(html, status)
+      # The legacy second parse can introduce significant whitespace around
+      # reference spans. Only bypass it for plain, unreferenced timeline HTML.
+      if !TimelineLinkLookups.parsed_links || html.include?('reference-link-inline') || status.persisted_references?
+        html = apply_reference_link(html, status)
+      end
       html = encode_custom_emojis(html, status.emojis, options[:autoplay]) if options[:custom_emojify]
       html = nyaize_html(html) if options[:nyaize]
       html = apply_emoji_compatibility(html, status.emojis) if options[:emoji_compatibility]
@@ -91,7 +95,8 @@ class Formatter
   end
 
   def reformat(html)
-    sanitize(html, Sanitize::Config::MASTODON_STRICT)
+    sanitizer = TimelineLinkLookups.sanitizer
+    sanitizer ? sanitizer.fragment(html) : sanitize(html, Sanitize::Config::MASTODON_STRICT)
   rescue ArgumentError
     ''
   end
@@ -839,9 +844,10 @@ class Formatter
 
   def apply_inner_link(html, **options)
     doc = Nokogiri::HTML.parse(html, nil, 'utf-8')
-    doc.css('a').each do |x|
+    doc.xpath('//a').each do |x|
       begin
-        href = Addressable::URI.parse(x['href']).normalize.to_s
+        parsed = TimelineLinkLookups.parse(x['href'])
+        href = parsed.to_s
       rescue ArgumentError, Addressable::URI::InvalidURIError, IDN::Idna::IdnaError
         next
       end
@@ -852,7 +858,7 @@ class Formatter
       account       = account.moved_to_account if account&.moved?
 
       emoji = nil
-      if TagManager.instance.local_url?(href)
+      if local_link?(parsed)
         (Rails.application.routes.recognize_path(href) rescue {}).tap do |recognized_params|
           if recognized_params[:action] == 'show' && recognized_params[:controller] == 'emojis'
             emoji = CustomEmoji.find_by(shortcode: recognized_params[:id], domain: nil)
@@ -883,18 +889,18 @@ class Formatter
       elsif (redirect_link = TimelineLinkLookups.redirect(href))
         x['href']    = redirect_link.redirected_url
         x.inner_html = link_html(href) if x.text.start_with?('https://')
-      elsif (
-        begin 
-          options[:rest] && FetchLinkCardService.redirect_target_host?(Addressable::URI.parse(href).host)
-        rescue Addressable::URI::InvalidURIError
-          true
-        end
-        )
+      elsif options[:rest] && FetchLinkCardService.redirect_target_host?(parsed.host)
         x.replace(x.children)
       end
     end
-    html = doc.css('body')[0]&.inner_html || ''
+    html = doc.at_xpath('/html/body')&.inner_html || ''
     html.html_safe # rubocop:disable Rails/OutputSafety
+  end
+
+  def local_link?(parsed)
+    return false if parsed.host.blank?
+
+    TagManager.instance.web_domain?(parsed.host + (parsed.port ? ":#{parsed.port}" : ''))
   end
 
   def remove_reference_link(html)
@@ -916,38 +922,19 @@ class Formatter
     html.html_safe # rubocop:disable Rails/OutputSafety
   end
 
-  def normalize_url_without_fragment(url)
-    return if url.nil?
-
-    uri = Addressable::URI.parse(url).normalize
-    uri.fragment = nil
-    uri.to_s
-  rescue
-    nil
-  end
-
+  # Both callers have already normalized the URL. Keep the original href
+  # intact for exact emoji and redirect lookups.
   def url_to_holding_account(url)
-    url = normalize_url_without_fragment(url)
-
-    return if url.nil?
-
-    account_url, path = url.match(%r{^(.+)(/tagged/[^/]+|/with_replies|/media|/following|/followers).*$}).to_a.values_at(1,2)
-
-    url  = account_url if account_url.present?
+    url = url.partition('#').first if url.include?('#')
+    url, path = TimelineLinkLookups.account_path(url)
     path = "/posts#{path.delete_prefix('/tagged')}" if path&.start_with?('/tagged')
 
     [TimelineLinkLookups.cached_entity(:holding_account_v2, url) { EntityCache.instance.holding_account(url) }, path]
   end
 
   def url_to_holding_status(url)
-    url = normalize_url_without_fragment(url)
-
-    return if url.nil?
-
-    if url.end_with?('/references')
-      path = '/references'
-      url.delete_suffix!(path)
-    end
+    url = url.partition('#').first if url.include?('#')
+    url, path = TimelineLinkLookups.status_path(url)
 
     [TimelineLinkLookups.cached_entity(:holding_status_v2, url) { EntityCache.instance.holding_status(url) }, path]
   end

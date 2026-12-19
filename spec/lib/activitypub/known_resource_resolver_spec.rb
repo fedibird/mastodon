@@ -6,6 +6,30 @@
 require 'rails_helper'
 
 RSpec.describe ActivityPub::KnownResourceResolver do
+  describe 'page lookups' do
+    it 'matches individual resolution for canonical, aliased and untrusted status URLs' do
+      account = Fabricate(:account, domain: 'remote.test', username: 'bob')
+      public_url = 'https://remote.test/@bob/123'
+      status = Fabricate(:status, account: account, uri: 'https://remote.test/users/bob/statuses/123', url: public_url)
+      other = Fabricate(:status, account: account, uri: 'https://remote.test/users/bob/statuses/456', url: 'https://publisher.test/news')
+      urls = [status.uri, public_url, other.url, other.uri, 'https://remote.test/@bob/456', "#{public_url}?extra", "#{public_url}#part"]
+      expect(described_class.statuses_for(urls)).to eq(urls.index_with { |url| described_class.new(url).status })
+
+      canonical = Fabricate(:status, account: account, uri: public_url)
+      expect(described_class.statuses_for([public_url])[public_url]).to eq(canonical)
+    end
+
+    it 'does not choose ambiguous profiles, third-party claims, or cross-port aliases' do
+      matched = Fabricate(:account, domain: 'remote.test', uri: 'https://remote.test/users/m', url: 'https://remote.test/@m')
+      urls = [matched.uri, matched.url, 'https://remote.test/@shared', 'https://other.test/profile', 'https://remote.test:8443/@a']
+      [urls[2], urls[2], urls[3], urls[4], matched.uri].each_with_index do |url, i|
+        Fabricate(:account, domain: 'remote.test', uri: "https://remote.test/users/u#{i}", url: url)
+      end
+
+      expect(described_class.accounts_for(urls)).to eq(urls.index_with { |url| described_class.new(url).account })
+    end
+  end
+
   describe '#status' do
     let(:account) { Fabricate(:account, domain: 'remote.test', username: 'bob') }
 
