@@ -8,6 +8,12 @@ class Api::V1::Timelines::HomeController < Api::BaseController
   def show
     @statuses = load_statuses
 
+    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?) { render_statuses }
+  end
+
+  private
+
+  def render_statuses
     if compact?
       render json: CompactStatusesPresenter.new(statuses: @statuses), serializer: REST::CompactStatusesSerializer, application_name: doorkeeper_token&.application&.name, status: account_home_feed.regenerating? ? 206 : 200
     else
@@ -16,8 +22,6 @@ class Api::V1::Timelines::HomeController < Api::BaseController
       render json: @statuses, each_serializer: REST::StatusSerializer, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(account_ids, current_user&.account_id), application_name: doorkeeper_token&.application&.name, status: account_home_feed.regenerating? ? 206 : 200
     end
   end
-
-  private
 
   def load_statuses
     cached_home_statuses
