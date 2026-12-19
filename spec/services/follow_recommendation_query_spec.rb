@@ -44,6 +44,7 @@ RSpec.describe FollowRecommendationQuery do
     expect(expected.map(&:first)).to contain_exactly(both.id, popular.id, reactions.id)
     expect(described_class.call.map { |row| row.values_at('account_id', 'rank', 'language') }).to match_array(expected)
   end
+
   it 'samples only the latest 20 non-deleted originals without changing the interaction window' do
     author = candidate
     base_id = Mastodon::Snowflake.id_at(2.days.ago, with_random: false)
