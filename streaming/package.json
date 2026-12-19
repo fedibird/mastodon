@@ -14,7 +14,7 @@
     "redis": "^3.1.2",
     "throng": "^4.0.0",
     "uuid": "^8.3.1",
-    "ws": "^8.12.1"
+    "ws": "^8.23.4"
   },
   "optionalDependencies": {
     "bufferutil": "^4.0.3",
