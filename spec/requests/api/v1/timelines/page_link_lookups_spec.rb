@@ -131,6 +131,42 @@ RSpec.describe 'Empty timeline pages', type: :request do
   end
 end
 
+RSpec.describe CustomFilter, 'timeline text preparation' do
+  let(:post) { Fabricate(:status) }
+
+  it 'does not parse text for empty, status-only or tag-only rules' do
+    expect(post).not_to receive(:filterable_text)
+    expect(described_class.apply_cached_filters([], post)).to eq([])
+    rules = [[nil, { status_ids: [post.id] }], [nil, { tag_names: ['unused'] }]]
+    expect(described_class.apply_cached_filters(rules, post).map(&:status_matches)).to eq([[post.id]])
+  end
+
+  it 'builds the selected target text once and keeps keyword matches separate' do
+    target = Fabricate(:status)
+    expect(post).not_to receive(:filterable_text)
+    expect(target).to receive(:filterable_text).once.and_return('one two')
+    rules = [[nil, { keywords: /one/ }], [nil, { status_ids: [post.id] }], [nil, { keywords: /two/ }]]
+    results = described_class.apply_cached_filters(rules, post, filterable_status: target)
+    expect(results.map(&:keyword_matches)).to eq([['one'], nil, ['two']])
+  end
+end
+
+RSpec.describe REST::AccountSerializer, 'timeline image URLs' do
+  it 'keeps the source and original extension distinct and releases the page cache' do
+    serializer = described_class.new(Fabricate(:account))
+    source = '/avatars/sample.webp'
+    expected = [nil, 'photo.gif', 'photo.png'].map { |name| serializer.full_asset_url(source, ext: name) }
+    expect(serializer).to receive(:full_asset_url).exactly(3).times.and_call_original
+    TimelineLinkLookups.for_page([]) do
+      2.times do
+        urls = [nil, 'photo.gif', 'photo.png'].map { |name| serializer.send(:profile_asset_url, source, ext: name) }
+        expect(urls).to eq(expected)
+      end
+    end
+    expect(TimelineLinkLookups.profile_asset_urls).to be_nil
+  end
+end
+
 # Temporary measurements in disposable Rails CI. No production data.
 if RUBY_VERSION.start_with?('4.') && ENV['GITHUB_ACTIONS'] == 'true'
   RSpec.describe 'Timeline render probe', type: :request do
@@ -178,42 +214,34 @@ if RUBY_VERSION.start_with?('4.') && ENV['GITHUB_ACTIONS'] == 'true'
       [[response.body, response.headers['Link'].to_s], [(cpu * 1000).round(1), (elapsed * 1000).round(1), allocated, sql]]
     end
 
-    def profile_page(kind)
-      costs = Hash.new { |h, k| h[k] = [0, 0, 0] }
-      { Formatter.instance => %i(format simplified_format format_field reformat apply_inner_link),
-        TimelineLinkLookups => %i(candidates lookups),
-        EmojiMutes::ReactionProjection => [:for],
-        ActivityPub::TagManager.instance => %i(url_for uri_for) }.each do |target, methods|
-        methods.each do |name|
-          allow(target).to receive(name).and_wrap_original do |original, *args, **opts, &block|
-            start = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
-            before = GC.stat(:total_allocated_objects)
-            result = original.call(*args, **opts, &block)
-            cost = costs[name]
-            cost[0] += 1
-            cost[1] += Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) - start
-            cost[2] += GC.stat(:total_allocated_objects) - before
-            result
-          end
-        end
-      end
-      measure_page(false)
-      puts "TLPROFILE #{kind} #{costs.transform_values { |n, s, a| [n, (s * 1000).round(1), a] }.to_json}"
-    end
-
     %i(plain links repeat local).each do |kind|
       it "measures #{kind}" do
         fill(kind)
+        legacy = true
+        allow(TimelineLinkLookups).to receive(:for_page).and_wrap_original do |method, *args, **kwargs, &block|
+          method.call(*args, **kwargs) do
+            TimelineLinkLookups.profile_asset_urls = nil if legacy
+            block.call
+          end
+        end
+        allow(CustomFilter).to receive(:apply_cached_filters).and_wrap_original do |method, filters, post, **opts|
+          opts.fetch(:filterable_status, post.proper).filterable_text if legacy
+          method.call(filters, post, **opts)
+        end
         [false, true].each do |compact|
+          legacy = true
           expected = measure_page(compact).first
-          rows = Array.new(3) do
+          legacy = false
+          expect(measure_page(compact).first == expected).to be(true)
+          rows = { before: [], after: [] }
+          [true, false, false, true, true, false].each do |mode|
+            legacy = mode
             actual, row = measure_page(compact)
             expect(actual == expected).to be(true)
-            row
+            rows[mode ? :before : :after] << row
           end
-          puts "TLPROBE #{kind} compact=#{compact} #{rows.to_json}"
+          puts "TLPAIR #{kind} compact=#{compact} #{rows.to_json}"
         end
-        profile_page(kind)
       end
     end
   end
