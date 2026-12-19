@@ -104,11 +104,15 @@ def self.cached_filters_for(account_id)
   end
 
   def self.apply_cached_filters(cached_filters, status, filterable_status: status.proper)
-    filterable_text = filterable_status.filterable_text
+    # Building text also parses links, poll options and media descriptions.
+    filterable_text = nil
     tag_names = tag_names_for_rules(cached_filters, status, filterable_status)
 
     cached_filters.filter_map do |filter, rules|
-      match = rules[:keywords].match(filterable_text) if rules[:keywords].present?
+      if rules[:keywords].present?
+        filterable_text ||= filterable_status.filterable_text
+        match = rules[:keywords].match(filterable_text)
+      end
       keyword_matches = [match.to_s] unless match.nil?
 
       status_matches = [status.id, status.reblog_of_id].compact & rules[:status_ids] if rules[:status_ids].present?

@@ -93,50 +93,50 @@ class REST::AccountSerializer < ActiveModel::Serializer
 
   def avatar
     if low_resolution_thumbnails?
-      full_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_tiny_url, ext: object.avatar_file_name)
+      profile_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_tiny_url, ext: object.avatar_file_name)
     else
-      full_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_original_url)
+      profile_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_original_url)
     end
   end
 
   def avatar_static
     if low_resolution_thumbnails?
-      full_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_tiny_static_url, ext: object.avatar_file_name)
+      profile_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_tiny_static_url, ext: object.avatar_file_name)
     else
-      full_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_static_url, ext: object.avatar_file_name)
+      profile_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_static_url, ext: object.avatar_file_name)
     end
   end
 
   def avatar_full
-    full_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_original_url)
+    profile_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_original_url)
   end
 
   def avatar_full_static
-    full_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_static_url)
+    profile_asset_url(object.suspended? ? object.avatar.default_url : object.avatar_static_url)
   end
 
   def header
     if low_resolution_thumbnails?
-      full_asset_url(object.suspended? ? object.header.default_url : object.header_tiny_url, ext: object.header_file_name)
+      profile_asset_url(object.suspended? ? object.header.default_url : object.header_tiny_url, ext: object.header_file_name)
     else
-      full_asset_url(object.suspended? ? object.header.default_url : object.header_original_url)
+      profile_asset_url(object.suspended? ? object.header.default_url : object.header_original_url)
     end
   end
 
   def header_static
     if low_resolution_thumbnails?
-      full_asset_url(object.suspended? ? object.header.default_url : object.header_tiny_static_url, ext: object.header_file_name)
+      profile_asset_url(object.suspended? ? object.header.default_url : object.header_tiny_static_url, ext: object.header_file_name)
     else
-      full_asset_url(object.suspended? ? object.header.default_url : object.header_static_url, ext: object.header_file_name)
+      profile_asset_url(object.suspended? ? object.header.default_url : object.header_static_url, ext: object.header_file_name)
     end
   end
 
   def header_full
-    full_asset_url(object.suspended? ? object.header.default_url : object.header_original_url)
+    profile_asset_url(object.suspended? ? object.header.default_url : object.header_original_url)
   end
 
   def header_full_static
-    full_asset_url(object.suspended? ? object.header.default_url : object.header_static_url)
+    profile_asset_url(object.suspended? ? object.header.default_url : object.header_static_url)
   end
 
   def created_at
@@ -244,18 +244,42 @@ class REST::AccountSerializer < ActiveModel::Serializer
   def low_resolution_thumbnails?
     return @low_resolution_thumbnails if defined?(@low_resolution_thumbnails)
 
-    @low_resolution_thumbnails = respond_to?(:current_user) && current_user&.setting_use_low_resolution_thumbnails
+    @low_resolution_thumbnails = respond_to?(:current_user) && thumbnail_preference(:setting_use_low_resolution_thumbnails)
   end
 
   def with_fullsize_avatar?
-    low_resolution_thumbnails? && current_user&.setting_use_fullsize_avatar_on_detail
+    low_resolution_thumbnails? && thumbnail_preference(:setting_use_fullsize_avatar_on_detail)
   end
 
   def with_fullsize_header?
-    low_resolution_thumbnails? && current_user&.setting_use_fullsize_header_on_detail
+    low_resolution_thumbnails? && thumbnail_preference(:setting_use_fullsize_header_on_detail)
   end
 
   def following?
     respond_to?(:current_user) && object.followed_message.present? && (current_user&.account&.following?(object) || current_user&.account&.id == object.id)
+  end
+
+  private
+
+  # These preferences belong to the viewer, not the serialized account.
+  # Cache false and nil too, but never outlive this page or share viewers.
+  def thumbnail_preference(key)
+    viewer = current_user
+    return if viewer.nil?
+
+    page = TimelineLinkLookups.thumbnail_preferences
+    return viewer.public_send(key) unless page
+
+    preferences = page[viewer] ||= {}
+    preferences.fetch(key) { preferences[key] = viewer.public_send(key) }
+  end
+
+  # Resolve the model's source (including the suspended fallback) before
+  # reuse. A static rendition can carry a different original extension.
+  def profile_asset_url(source, ext: nil)
+    urls = TimelineLinkLookups.profile_asset_urls
+    return full_asset_url(source, ext: ext) unless urls
+
+    urls[[source, ext]] ||= full_asset_url(source, ext: ext)
   end
 end

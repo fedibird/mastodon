@@ -130,3 +130,64 @@ RSpec.describe 'Empty timeline pages', type: :request do
     end
   end
 end
+
+RSpec.describe CustomFilter, 'timeline text preparation' do
+  let(:post) { Fabricate(:status) }
+
+  it 'does not parse text for empty, status-only or tag-only rules' do
+    expect(post).not_to receive(:filterable_text)
+    expect(described_class.apply_cached_filters([], post)).to eq([])
+    rules = [[nil, { status_ids: [post.id] }], [nil, { tag_names: ['unused'] }]]
+    expect(described_class.apply_cached_filters(rules, post).map(&:status_matches)).to eq([[post.id]])
+  end
+
+  it 'builds the selected target text once and keeps keyword matches separate' do
+    target = Fabricate(:status)
+    expect(post).not_to receive(:filterable_text)
+    expect(target).to receive(:filterable_text).once.and_return('one two')
+    rules = [[nil, { keywords: /one/ }], [nil, { status_ids: [post.id] }], [nil, { keywords: /two/ }]]
+    results = described_class.apply_cached_filters(rules, post, filterable_status: target)
+    expect(results.map(&:keyword_matches)).to eq([['one'], nil, ['two']])
+  end
+end
+
+RSpec.describe REST::AccountSerializer, 'timeline image URLs' do
+  it 'keeps the source and original extension distinct and releases the page cache' do
+    serializer = described_class.new(Fabricate(:account))
+    source = '/avatars/sample.webp'
+    expected = [nil, 'photo.gif', 'photo.png'].map { |name| serializer.full_asset_url(source, ext: name) }
+    expect(serializer).to receive(:full_asset_url).exactly(3).times.and_call_original
+    TimelineLinkLookups.for_page([]) do
+      2.times do
+        urls = [nil, 'photo.gif', 'photo.png'].map { |name| serializer.send(:profile_asset_url, source, ext: name) }
+        expect(urls).to eq(expected)
+      end
+    end
+    expect(TimelineLinkLookups.profile_asset_urls).to be_nil
+  end
+end
+
+RSpec.describe REST::AccountSerializer, 'timeline thumbnail preferences' do
+  it 'reads only needed settings once per viewer and refreshes them on the next page' do
+    author = Fabricate(:account)
+    first = double('default viewer')
+    second = double('low resolution viewer')
+    expect(first).to receive(:setting_use_low_resolution_thumbnails).twice.and_return(false, true)
+    expect(second).to receive(:setting_use_low_resolution_thumbnails).once.and_return(true)
+    expect(second).to receive(:setting_use_fullsize_avatar_on_detail).once.and_return(false)
+    expect(second).to receive(:setting_use_fullsize_header_on_detail).once.and_return(true)
+    build = lambda do |viewer|
+      described_class.new(author, scope: viewer, scope_name: :current_user)
+    end
+
+    TimelineLinkLookups.for_page([]) do
+      2.times do
+        expect(build.call(first).with_fullsize_avatar?).to be(false)
+        expect(build.call(second).with_fullsize_avatar?).to be(false)
+        expect(build.call(second).with_fullsize_header?).to be(true)
+      end
+    end
+    expect(TimelineLinkLookups.thumbnail_preferences).to be_nil
+    TimelineLinkLookups.for_page([]) { expect(build.call(first).low_resolution_thumbnails?).to be(true) }
+  end
+end
