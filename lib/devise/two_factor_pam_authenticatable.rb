@@ -1,18 +1,18 @@
 # frozen_string_literal: true
 
-require 'devise/strategies/base'
+require 'devise/strategies/authenticatable'
 
 module Devise
   module Strategies
-    class TwoFactorPamAuthenticatable < Base
+    class TwoFactorPamAuthenticatable < Authenticatable
       def valid?
-        valid_params? && mapping.to.respond_to?(:authenticate_with_pam)
+        valid_for_params_auth? && mapping.to.respond_to?(:authenticate_with_pam)
       end
 
       def authenticate!
         resource = mapping.to.authenticate_with_pam(params[scope])
 
-        if resource && !resource.otp_required_for_login?
+        if resource && !resource.two_factor_enabled?
           success!(resource)
         else
           fail(:invalid)
@@ -22,7 +22,7 @@ module Devise
       protected
 
       def valid_params?
-        params[scope] && params[scope][:password].present?
+        super && params[scope][:password].present?
       end
     end
   end
