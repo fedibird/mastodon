@@ -155,12 +155,14 @@ class Tag < ApplicationRecord
     def find_or_create_by_names(name_or_names)
       names = Array(name_or_names).map { |str| [normalize(str), str] }.uniq(&:first)
 
+      seen_ids = Set.new
       names.filter_map do |(normalized_name, _display_name)|
         next if normalized_name.length > HASHTAG_LENGTH_LIMIT
 
-
         # tag = matching_name(normalized_name).first || create(name: normalized_name, display_name: display_name.gsub(/[^[:alnum:]#{HASHTAG_SEPARATORS}]/, ''))
         tag = matching_name(normalized_name).first || create(name: normalized_name)
+
+        next if tag.persisted? && !seen_ids.add?(tag.id)
 
         yield tag if block_given?
 
