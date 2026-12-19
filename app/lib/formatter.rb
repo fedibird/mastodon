@@ -43,6 +43,38 @@ class Formatter
 
   PROFILE_FRAGMENTS = ProfileFragments.new
 
+  # Keys are the immutable strings returned by ProfileFragments. Only retain
+  # the original parser output, never a DOM or a resolved link decision.
+  class ProfileBodies
+    Body = Data.define(:html, :hrefs)
+    MAX_ENTRIES = 512
+    MAX_LINKS = 32
+
+    def initialize
+      @entries = {}.compare_by_identity
+      @lock = Mutex.new
+    end
+
+    def [](source)
+      @lock.synchronize { @entries[source] }
+    end
+
+    def remember(source, html, anchors)
+      return if anchors.size > MAX_LINKS || html.bytesize > ProfileFragments::MAX_BYTES
+
+      hrefs = anchors.map { |node| node['href']&.freeze }.freeze
+      body = Body.new(html.freeze, hrefs)
+      @lock.synchronize do
+        @entries.fetch(source) do
+          @entries.shift if @entries.size >= MAX_ENTRIES
+          @entries[source] = body
+        end
+      end
+    end
+  end
+
+  PROFILE_BODIES = ProfileBodies.new
+
   NEWLINE_TAGS_RE = %r{(<br />|<br>|</p>)+}
   CLOSING_PARAGRAPH_RE = %r{</p>\z}
   # One logical newline at the start of a text node. PHP nl2br() leaves
@@ -146,7 +178,7 @@ class Formatter
   end
 
   def simplified_format(account, **options)
-    html = account.local? ? linkify(account.note, **options) : apply_inner_link(reformat_profile(account.note), **options)
+    html = account.local? ? linkify(account.note, **options) : apply_profile_links(reformat_profile(account.note), **options)
     html = encode_custom_emojis(html, account.emojis, options[:autoplay]) if options[:custom_emojify]
     html = apply_emoji_compatibility(html, account.emojis) if options[:emoji_compatibility]
     html.html_safe # rubocop:disable Rails/OutputSafety
@@ -182,7 +214,7 @@ class Formatter
   end
 
   def format_field(account, str, **options)
-    html = account.local? ? encode_and_link_urls(str, **options.merge(me: true, with_domain: true)) : apply_inner_link(reformat_profile(str), **options)
+    html = account.local? ? encode_and_link_urls(str, **options.merge(me: true, with_domain: true)) : apply_profile_links(reformat_profile(str), **options)
     html = encode_custom_emojis(html, account.emojis, options[:autoplay]) if options[:custom_emojify]
     html = apply_emoji_compatibility(html, account.emojis) if options[:emoji_compatibility]
     html.html_safe # rubocop:disable Rails/OutputSafety
@@ -887,59 +919,96 @@ class Formatter
     encode(entity[:url])
   end
 
-  def apply_inner_link(html, **options)
-    doc = Nokogiri::HTML.parse(html, nil, 'utf-8')
-    doc.xpath('//a').each do |x|
-      begin
-        parsed = TimelineLinkLookups.parse(x['href'])
-        href = parsed.to_s
-      rescue ArgumentError, Addressable::URI::InvalidURIError, IDN::Idna::IdnaError
-        next
-      end
+  def apply_profile_links(html, **options)
+    cache = PROFILE_BODIES if TimelineLinkLookups.sanitizer && html.frozen? && html.bytesize.between?(1, ProfileFragments::MAX_BYTES)
+    apply_inner_link(html, profile_cache: cache, **options)
+  end
 
-      status, path  = url_to_holding_status(href)
-      account       = status&.account
-      account, path = url_to_holding_account(href) if status.nil?
-      account       = account.moved_to_account if account&.moved?
-
-      emoji = nil
-      if local_link?(parsed)
-        (Rails.application.routes.recognize_path(href) rescue {}).tap do |recognized_params|
-          if recognized_params[:action] == 'show' && recognized_params[:controller] == 'emojis'
-            emoji = CustomEmoji.find_by(shortcode: recognized_params[:id], domain: nil)
-          end
+  def apply_inner_link(html, profile_cache: nil, **options)
+    cached = profile_cache&.[](html)
+    if cached
+      # A redirect or entity can appear between requests. Materialize a
+      # private document on the first edit, continuing at the same anchor.
+      doc = anchors = nil
+      cached.hrefs.each_with_index do |href, index|
+        rewrite_inner_link(href, options) do
+          doc ||= Nokogiri::HTML.parse(html, nil, 'utf-8')
+          anchors ||= doc.xpath('//a')
+          anchors[index]
         end
-      else
-        emoji = TimelineLinkLookups.emoji(href) if status.nil? && account.nil?
       end
-
-      if emoji.present?
-        x.add_class('custom-emoji-url-link')
-        x['data-shortcode']      = emoji.shortcode
-        x['data-domain']         = emoji.domain if emoji.domain.present?
-      elsif status.present? && account.present?
-        x.add_class('status-url-link')
-        x['data-status-id']           = status.id
-        x['data-status-account-acct'] = account.acct
-        x['data-path']                = path
-      elsif account.present?
-        x.add_class('account-url-link')
-        x['data-account-id']         = account.id
-        x['data-account-actor-type'] = account.actor_type
-        x['data-account-acct']       = account.acct
-        x['data-path']               = path
-      elsif options[:redirected_urls]&.key?(href)
-        x['href']    = options[:redirected_urls][href]
-        x.inner_html = link_html(href) if x.text.start_with?('https://')
-      elsif (redirect_link = TimelineLinkLookups.redirect(href))
-        x['href']    = redirect_link.redirected_url
-        x.inner_html = link_html(href) if x.text.start_with?('https://')
-      elsif options[:rest] && FetchLinkCardService.redirect_target_host?(parsed.host)
-        x.replace(x.children)
+      return cached.html.html_safe unless doc # rubocop:disable Rails/OutputSafety
+    else
+      doc = Nokogiri::HTML.parse(html, nil, 'utf-8')
+      anchors = doc.xpath('//a')
+      edited = false
+      anchors.each do |node|
+        rewrite_inner_link(node['href'], options) do
+          edited = true
+          node
+        end
       end
     end
-    html = doc.at_xpath('/html/body')&.inner_html || ''
-    html.html_safe # rubocop:disable Rails/OutputSafety
+
+    body = doc.at_xpath('/html/body')&.inner_html || ''
+    profile_cache.remember(html, body, anchors) if profile_cache && !cached && !edited
+    body.html_safe # rubocop:disable Rails/OutputSafety
+  end
+
+  def rewrite_inner_link(raw_href, options)
+    begin
+      parsed = TimelineLinkLookups.parse(raw_href)
+      href = parsed.to_s
+    rescue ArgumentError, Addressable::URI::InvalidURIError, IDN::Idna::IdnaError
+      return
+    end
+
+    status, path  = url_to_holding_status(href)
+    account       = status&.account
+    account, path = url_to_holding_account(href) if status.nil?
+    account       = account.moved_to_account if account&.moved?
+
+    emoji = nil
+    if local_link?(parsed)
+      (Rails.application.routes.recognize_path(href) rescue {}).tap do |recognized_params|
+        if recognized_params[:action] == 'show' && recognized_params[:controller] == 'emojis'
+          emoji = CustomEmoji.find_by(shortcode: recognized_params[:id], domain: nil)
+        end
+      end
+    else
+      emoji = TimelineLinkLookups.emoji(href) if status.nil? && account.nil?
+    end
+
+    if emoji.present?
+      x = yield
+      x.add_class('custom-emoji-url-link')
+      x['data-shortcode']      = emoji.shortcode
+      x['data-domain']         = emoji.domain if emoji.domain.present?
+    elsif status.present? && account.present?
+      x = yield
+      x.add_class('status-url-link')
+      x['data-status-id']           = status.id
+      x['data-status-account-acct'] = account.acct
+      x['data-path']                = path
+    elsif account.present?
+      x = yield
+      x.add_class('account-url-link')
+      x['data-account-id']         = account.id
+      x['data-account-actor-type'] = account.actor_type
+      x['data-account-acct']       = account.acct
+      x['data-path']               = path
+    elsif options[:redirected_urls]&.key?(href)
+      x = yield
+      x['href']    = options[:redirected_urls][href]
+      x.inner_html = link_html(href) if x.text.start_with?('https://')
+    elsif (redirect_link = TimelineLinkLookups.redirect(href))
+      x = yield
+      x['href']    = redirect_link.redirected_url
+      x.inner_html = link_html(href) if x.text.start_with?('https://')
+    elsif options[:rest] && FetchLinkCardService.redirect_target_host?(parsed.host)
+      x = yield
+      x.replace(x.children)
+    end
   end
 
   def local_link?(parsed)
