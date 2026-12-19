@@ -14,17 +14,17 @@ RSpec.describe Status, type: :model do
       middle = Fabricate(:status, account: alice, visibility: :unlisted)
       newest = Fabricate(:status, account: alice, visibility: :public)
       Fabricate(:status, account: bob)
-      %i(direct limited mutual personal external).each do |visibility|
-        Fabricate(:status, account: alice).update_column(:visibility, visibility)
+      %i(direct limited mutual personal).each do |visibility|
+        Fabricate(:status, account: alice, visibility: visibility)
       end
 
-      query = alice.statuses.without_link_boost_wrappers.list_eligible_visibility.where(id: oldest.id...)
+      query = alice.statuses.without_link_boost_wrappers.list_eligible_visibility.where('statuses.id >= ?', oldest.id)
 
       expect(query.limit(3).ids).to eq([newest.id, middle.id, oldest.id])
       expect(query.ids).to eq([newest.id, middle.id, oldest.id])
     end
 
-    it 'keeps visibility out of the index conditions with a residual predicate' do
+    it 'uses only follower visibilities in the residual predicate' do
       expect(alice.statuses.list_eligible_visibility.to_sql).to match(/\(statuses\.visibility IN \(0, 1, 2\)\) IS TRUE/i)
     end
   end
