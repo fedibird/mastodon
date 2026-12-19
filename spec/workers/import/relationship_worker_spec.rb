@@ -177,10 +177,31 @@ describe Import::RelationshipWorker do
       expect(import_target.reload.state).to eq 'queued'
     end
 
+    it 'does not drop the new claim while the old cycle is still unwinding' do
+      transitions = FollowImport::TargetTransitionService.new
+      calls = 0
+      service = instance_double(FollowService)
+      allow(FollowService).to receive(:new).and_return(service)
+      allow(service).to receive(:call) do
+        calls += 1
+        if calls == 1
+          transitions.release_queued_claim(import_target)
+          transitions.mark_queued(import_target, at: 1.second.from_now)
+          described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+          raise FollowService::MovedAccountCycleError
+        end
+
+        transitions.mark_accepted(import_target)
+      end
+
+      described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+      expect(import_target.reload.state).to eq 'accepted'
+    end
+
     it 'does not consume retries when a duplicate already owns execution' do
       worker = described_class.new
       expect(FollowService).not_to receive(:new)
-      worker.with_redis_lock("follow_import:execute:#{import_target.id}") do
+      worker.with_redis_lock("follow_import:execute:#{import_target.id}:#{import_target.reload.queued_at.iso8601(6)}") do
         worker.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
       end
       expect(import_target.reload.state).to eq 'queued'

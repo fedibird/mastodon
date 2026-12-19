@@ -38,6 +38,10 @@ class Import::RelationshipWorker
   end
 
   def perform(account_id, target_account_uri, relationship, options)
+    target_id = follow_import_target_id(relationship, options)
+    claim = FollowImportTarget.find_by(id: target_id) if target_id.present?
+    return if target_id.present? && !claim&.state_queued?
+
     from_account   = Account.find(account_id)
     target_domain  = domain(target_account_uri)
     target_account = resolve_target_account(target_account_uri, target_domain, relationship, options)
@@ -54,7 +58,7 @@ class Import::RelationshipWorker
     case relationship
     when 'follow'
       begin
-        perform_follow(from_account, target_account, options)
+        perform_follow(from_account, target_account, options, claim)
       rescue ActiveRecord::RecordInvalid
         raise if FollowLimitValidator.limit_for_account(from_account) < from_account.following_count
 
@@ -102,11 +106,10 @@ class Import::RelationshipWorker
 
   private
 
-  def perform_follow(from_account, target_account, options)
-    target_id = options[:follow_import_target_id]
+  def perform_follow(from_account, target_account, options, claim)
     follow = -> { FollowService.new.call(from_account, target_account, **options.merge(tracking_moved_account: true)) }
 
-    if target_id.blank?
+    if claim.nil?
       begin
         return follow.call
       rescue FollowService::MovedAccountCycleError
@@ -116,9 +119,12 @@ class Import::RelationshipWorker
 
     # Serialize duplicate jobs after remote resolution, without holding a DB
     # transaction during FollowService. Recheck ownership before any Follow.
-    with_redis_lock("follow_import:execute:#{target_id}", raise_on_failure: false) do
-      target = FollowImportTarget.find_by(id: target_id)
-      next unless target&.state_queued?
+    # A released claim can be re-enqueued while its former worker unwinds.
+    # Only duplicates of the same claim may coalesce.
+    claimed_at = claim.queued_at
+    with_redis_lock("follow_import:execute:#{claim.id}:#{claimed_at&.iso8601(6)}", raise_on_failure: false) do
+      target = FollowImportTarget.find_by(id: claim.id)
+      next unless target&.state_queued? && target.queued_at == claimed_at
       next if options[:import_batch_id].present? && target.batch_id != options[:import_batch_id].to_i
 
       # A saved URI alone does not prove delivery. Give an interrupted
