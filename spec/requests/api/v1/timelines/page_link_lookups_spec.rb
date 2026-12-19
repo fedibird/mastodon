@@ -296,3 +296,58 @@ RSpec.describe TimelineLinkLookups::ProfileLinks do
     expect(render.call.first).to eq(['https://other.example/'])
   end
 end
+
+RSpec.describe REST::StatusSerializer, 'timeline tag links' do
+  let(:author) { Fabricate(:account, username: 'alice', domain: 'remote.example', url: 'https://remote.example/@alice') }
+  let(:post) { Fabricate(:status, account: author) }
+  let(:pages) { AccountTagPage::Pages.new('remote.example' => { name: 'mastodon', version: '4.5.4' }) }
+  let(:serializer) { described_class.new(post, account_tag_pages: pages) }
+
+  def payload(name, instance = serializer)
+    instance.send(:tag_payload, Tag.new(name: name))
+  end
+
+  it 'shares exact spellings only within a page, and validates the same profile once' do
+    expect(pages).to receive(:url_for).exactly(4).times.and_call_original
+    allow(Addressable::URI).to receive(:parse).and_call_original
+    profile = author.url
+    expect(Addressable::URI).to receive(:parse).with(profile).twice.and_call_original
+    TimelineLinkLookups.for_page([]) do
+      first = payload('Ruby')
+      expect(first[:account_url]).to eq('https://remote.example/@alice/tagged/Ruby')
+      expect(payload('Ruby')).to eq(first)
+      expect(payload('ruby')[:url]).to end_with('/tags/ruby')
+      expect(payload('猫')[:account_url]).to end_with('/tagged/%E7%8C%AB')
+    end
+    TimelineLinkLookups.for_page([]) { expect(payload('Ruby')[:url]).to end_with('/tags/Ruby') }
+  end
+
+  it 'isolates software snapshots, nested pages, and changes to the profile even after a miss' do
+    unknown = described_class.new(post, account_tag_pages: AccountTagPage::Pages.empty)
+    TimelineLinkLookups.for_page([]) do
+      expect(payload('tag', unknown)).not_to have_key(:account_url)
+      expect(payload('tag')[:account_url]).to end_with('/@alice/tagged/tag')
+      author.url = 'https://other.example/@alice'
+      expect(payload('tag')).not_to have_key(:account_url)
+      author.url = 'https://remote.example/@alice'
+      author.username = 'bob'
+      expect(payload('tag')).not_to have_key(:account_url)
+      author.url = 'https://remote.example/@bob'
+      expect(payload('tag')[:account_url]).to end_with('/@bob/tagged/tag')
+      TimelineLinkLookups.for_page([]) { expect(TimelineLinkLookups.tag_urls).to be_empty }
+      expect(TimelineLinkLookups.tag_urls.keys).to eq(['tag'])
+    end
+    expect(TimelineLinkLookups.tag_urls).to be_nil
+  end
+
+  it 'falls back to generating uncached links at capacity and outside a page' do
+    stub_const('TimelineLinkLookups::MAX_URLS', 1)
+    TimelineLinkLookups.for_page([]) do
+      expect(TimelineLinkLookups.tag_url_for('a') { 'first' }).to eq('first')
+      expect(TimelineLinkLookups.tag_url_for('b') { 'second' }).to eq('second')
+      expect(TimelineLinkLookups.tag_url_for('b') { 'again' }).to eq('again')
+      expect(TimelineLinkLookups.tag_url_for('a') { raise 'unexpected miss' }).to eq('first')
+    end
+    expect(TimelineLinkLookups.tag_url_for('a') { 'new' }).to eq('new')
+  end
+end

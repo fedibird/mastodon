@@ -7,6 +7,8 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
 
   attribute :processing_ids, :processing_flags, :profile_asset_urls, :thumbnail_preferences
 
+  attribute :tag_urls, :tag_profile_hosts, :account_tag_urls
+
   MAX_URLS = 512
 
   # Process-local, bounded memoization of syntax only. Never retain models,
@@ -58,7 +60,8 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
       end
       links = candidates(page, memo)
       ids = (page.map(&:id) + page.filter_map(&:reblog_of_id)).compact.uniq
-      set(profile_asset_urls: {}, thumbnail_preferences: {}.compare_by_identity,
+      set(tag_urls: {}, tag_profile_hosts: {}, account_tag_urls: {},
+          profile_asset_urls: {}, thumbnail_preferences: {}.compare_by_identity,
           processing_ids: ids, processing_flags: nil, sanitizer: Sanitize.new(Sanitize::Config::MASTODON_STRICT), profiles: memo,
           parsed_links: links, **lookups(links), &block)
     end
@@ -76,6 +79,29 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
       return processing_flags[id] if processing_flags&.key?(id)
 
       redis.exists?("statuses/#{id}/processing")
+    end
+
+    # Tag#to_param is the exact tag name. Keep case and Unicode intact.
+    def tag_url_for(name)
+      return yield unless tag_urls && name.is_a?(String)
+
+      memoize_tag(tag_urls, name) { yield }
+    end
+
+    # A tag can be shared by many authors. Never share an author's page
+    # solely by tag name, or trust an account id in lieu of profile inputs.
+    def account_tag_url_for(pages, account, tag)
+      return yield unless account_tag_urls && account && tag.name.is_a?(String)
+
+      key = [pages, account.local?, -account.username.to_s, -account.domain.to_s, -account.url.to_s, -tag.name.to_s]
+      memoize_tag(account_tag_urls, key) { yield }
+    end
+
+    def tag_profile_host(account)
+      return yield unless tag_profile_hosts
+
+      key = [-account.username.to_s, -account.domain.to_s, -account.url.to_s]
+      memoize_tag(tag_profile_hosts, key) { yield }
     end
 
     def profile(account, field)
@@ -119,6 +145,14 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
     end
 
     private
+
+    def memoize_tag(cache, key)
+      cache.fetch(key) do
+        value = yield
+        cache[key] = value if cache.size < MAX_URLS
+        value
+      end
+    end
 
     def with_quotes(statuses)
       sources = statuses + statuses.filter_map(&:reblog)
