@@ -1013,7 +1013,8 @@ class Formatter
   end
 
   def hashtag_html(tag)
-    "<a href=\"#{encode(tag_url(tag))}\" class=\"mention hashtag\" rel=\"tag\">#<span>#{encode(tag)}</span></a>"
+    url = TimelineLinkLookups.tag_url_for(tag) { tag_url(tag) }
+    "<a href=\"#{encode(url)}\" class=\"mention hashtag\" rel=\"tag\">#<span>#{encode(tag)}</span></a>"
   end
 
   def mention_html(account, with_domain: false)

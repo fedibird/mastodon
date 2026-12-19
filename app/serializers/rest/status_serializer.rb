@@ -427,8 +427,10 @@ class REST::StatusSerializer < ActiveModel::Serializer
   private
 
   def tag_payload(tag)
-    payload = { name: tag.name, url: tag_url(tag) }
-    account_url = account_tag_pages.url_for(object.account, tag)
+    url = TimelineLinkLookups.tag_url_for(tag.name) { tag_url(tag) }
+    payload = { name: tag.name, url: url }
+    pages = account_tag_pages
+    account_url = TimelineLinkLookups.account_tag_url_for(pages, object.account, tag) { pages.url_for(object.account, tag) }
     payload[:account_url] = account_url if account_url.present?
     payload
   rescue StandardError => e
