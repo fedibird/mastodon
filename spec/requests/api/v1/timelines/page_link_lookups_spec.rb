@@ -40,6 +40,25 @@ RSpec.describe AccountRelationshipsPresenter, 'compact timeline caching' do
   end
 end
 
+RSpec.describe REST::CompactStatusesSerializer, 'viewer visibility' do
+  it 'shares both visibility preferences only within one compact response' do
+    accounts = Array.new(3) { Fabricate(:account) }
+    flags = accounts.index_with(true).transform_keys(&:id)
+    maps = double(following: flags, delivery_following: flags, followed_by: flags)
+    viewer = double('viewer')
+    expect(viewer).to receive(:setting_hide_following_from_yourself).twice.and_return(true, false)
+    expect(viewer).to receive(:setting_hide_followers_from_yourself).twice.and_return(false, true)
+
+    [[false, false, true], [true, true, false]].each do |expected|
+      serializer = described_class.new([], scope: viewer, scope_name: :current_user)
+      allow(serializer).to receive(:source_accounts).and_return(accounts)
+      allow(serializer).to receive(:account_relationships).and_return(maps)
+      rows = serializer.relationships.map { |row| [row.following, row.delivery_following, row.followed_by] }
+      expect(rows).to eq(Array.new(accounts.size, expected))
+    end
+  end
+end
+
 RSpec.describe 'Timeline page link lookups', type: :request do
   let(:user) { Fabricate(:user) }
   let(:list) { Fabricate(:list, account: user.account) }
