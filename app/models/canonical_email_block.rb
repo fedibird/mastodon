@@ -18,7 +18,7 @@ class CanonicalEmailBlock < ApplicationRecord
 
   validates :canonical_email_hash, presence: true, uniqueness: true
 
-  scope :matching_email, ->(email) { where(canonical_email_hash: email_to_canonical_email_hash(email)) }
+  scope :matching_email, ->(email) { where(canonical_email_hash: matching_email_hashes(email)) }
 
   def to_log_human_identifier
     canonical_email_hash
