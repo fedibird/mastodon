@@ -39,6 +39,23 @@ RSpec.describe Scheduler::FollowRecommendationsScheduler do
     expect(redis.zrevrange('follow_recommendations:ja', 0, -1)).to eq(%w(3 4))
   end
 
+  it 'does not apply a stale suppression to a newer publication after unsuppression' do
+    reads = 0
+    allow(FollowRecommendationSuppression).to receive(:pluck).with(:account_id) do
+      reads += 1
+      if reads == 2
+        described_class.new.perform
+        [2]
+      else
+        []
+      end
+    end
+
+    refresh
+
+    expect(redis.zrevrange('follow_recommendations:ja', 0, -1)).to eq(%w(1 2 4))
+  end
+
   it 'reads suppressions twice from the database with the executor query cache enabled' do
     reads = 0
     count_reads = lambda do |*args|

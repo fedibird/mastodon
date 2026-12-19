@@ -11,6 +11,8 @@ class Scheduler::FollowRecommendationsScheduler
   # leaves some room for accounts being filtered during live access
   SET_SIZE = 100
 
+  GENERATION_KEY = 'follow_recommendations:generation'
+
   def perform
     # Keep the materialized views available for rollback. Build the full
     # replacement before touching Redis, including languages with no matches.
@@ -26,7 +28,9 @@ class Scheduler::FollowRecommendationsScheduler
       [key(locale), selected.map { |row| [row.fetch('rank').to_f, row.fetch('account_id')] }]
     end
 
+    generation = SecureRandom.hex(16)
     redis.multi do |transaction|
+      transaction.set(GENERATION_KEY, generation)
       feeds.each do |name, entries|
         transaction.del(name)
         transaction.zadd(name, entries) unless entries.empty?
@@ -38,8 +42,16 @@ class Scheduler::FollowRecommendationsScheduler
     newly_suppressed = suppressed_ids - suppressed.to_a
     return if newly_suppressed.empty?
 
-    redis.multi do |transaction|
-      feeds.each_key { |name| transaction.zrem(name, newly_suppressed) }
+    # A later publication owns its own suppression check. WATCH also
+    # protects the interval between comparing the generation and EXEC.
+    redis.watch(GENERATION_KEY) do
+      if redis.get(GENERATION_KEY) == generation
+        redis.multi do |transaction|
+          feeds.each_key { |name| transaction.zrem(name, newly_suppressed) }
+        end
+      else
+        redis.unwatch
+      end
     end
   end
 
