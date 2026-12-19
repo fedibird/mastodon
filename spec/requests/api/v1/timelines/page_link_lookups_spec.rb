@@ -248,3 +248,51 @@ RSpec.describe REST::AccountSerializer, 'timeline thumbnail preferences' do
     TimelineLinkLookups.for_page([]) { expect(build.call(first).low_resolution_thumbnails?).to be(true) }
   end
 end
+
+RSpec.describe TimelineLinkLookups::ProfileLinks do
+  subject(:cache) { described_class.new }
+
+  def parse(url)
+    cache.fetch(url) { Addressable::URI.parse(url).normalize }
+  end
+
+  it 'reuses immutable syntax for exact URLs and preserves ports, query and fragment' do
+    url = 'https://EXAMPLE.org:8443/a/../b?q=1#part'
+    first = parse(url)
+    expect(cache.fetch(url.dup) { raise 'unexpected miss' }).to equal(first)
+    expect(first.to_s).to eq('https://example.org:8443/b?q=1#part')
+    expect([first.host, first.port, first.fragment]).to eq(['example.org', 8443, 'part'])
+    expect([first, first.to_s, first.host, first.fragment]).to all(be_frozen)
+    expect(parse(url.sub('q=1', 'q=2')).to_s).to end_with('?q=2#part')
+  end
+
+  it 'bounds retained entries and skips oversized URLs and userinfo' do
+    stub_const('TimelineLinkLookups::ProfileLinks::MAX_ENTRIES', 2)
+    first = parse('https://one.example/')
+    parse('https://two.example/')
+    parse('https://three.example/')
+    expect(parse('https://one.example/')).not_to equal(first)
+
+    ['https://user@example.org/', "https://example.org/#{'x' * 1024}"].each do |url|
+      expect(parse(url)).not_to equal(parse(url))
+    end
+  end
+
+  it 'resolves redirects again across pages and honors profile edits' do
+    url = 'https://profile.example/link'
+    author = Fabricate(:account, domain: 'remote.example', note: %(<a href="#{url}">profile</a>))
+    post = Fabricate(:status, account: author, text: '<p>post</p>')
+    stub_const('TimelineLinkLookups::PROFILE_LINKS', cache)
+    render = lambda do
+      TimelineLinkLookups.for_page([post]) do
+        [TimelineLinkLookups.parsed_links.keys, TimelineLinkLookups.redirect(url)&.redirected_url]
+      end
+    end
+
+    expect(render.call).to eq([[url], nil])
+    RedirectLink.create!(url: url, redirected_url: 'https://target.example/new')
+    expect(render.call).to eq([[url], 'https://target.example/new'])
+    post.account.note = '<a href="https://other.example/">other</a>'
+    expect(render.call.first).to eq(['https://other.example/'])
+  end
+end
