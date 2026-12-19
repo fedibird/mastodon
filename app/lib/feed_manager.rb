@@ -172,11 +172,19 @@ class FeedManager
     query        = from_account.statuses.without_link_boost_wrappers.list_eligible_visibility(public_only: options[:public_only])
 
     if options[:show_reblogs] && options[:media_only]
-      query = begin
-        Status
-          .union(query.where(reblog_of_id: nil).joins(:media_attachments))
-          .union(query.where.not(reblog_of_id: nil).joins({:reblog => :media_attachments}))
-      end
+      # Test membership before LIMIT without sorting a UNION of complete posts.
+      # Keep the kept/not_expired constraints from the former reblog join.
+      query = query.where(<<~SQL.squish)
+        EXISTS (
+          SELECT 1 FROM media_attachments ma
+          WHERE ma.status_id = COALESCE(statuses.reblog_of_id, statuses.id)
+        ) IS TRUE
+        AND (statuses.reblog_of_id IS NULL OR EXISTS (
+          SELECT 1 FROM statuses original
+          WHERE original.id = statuses.reblog_of_id
+            AND original.deleted_at IS NULL AND original.expired_at IS NULL
+        ))
+      SQL
     else
       query      = query.joins(:media_attachments) if options[:media_only]
       query      = query.where(reblog_of_id: nil) if options[:show_reblogs] == false

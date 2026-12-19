@@ -133,6 +133,30 @@ RSpec.describe FeedManager, '#merge_into_home' do
   let(:author) { Fabricate(:account) }
   let(:recipient) { Fabricate(:account) }
 
+  it 'keeps public media only and excludes boosts of deleted or expired originals' do
+    viewer = Fabricate(:user, current_sign_in_at: Time.current).account
+    viewer.follow!(author)
+    manager = described_class.instance
+    allow(manager).to receive(:add_to_feed)
+
+    %i(deleted_at expired_at).each do |field|
+      source = Fabricate(:status, account: recipient)
+      Fabricate(:media_attachment, account: recipient, status: source)
+      Fabricate(:status, account: author, reblog: source)
+      source.update_column(field, Time.current)
+    end
+    hidden = Fabricate(:status, account: author, visibility: :unlisted)
+    Fabricate(:media_attachment, account: author, status: hidden)
+    visible = Fabricate(:status, account: author, visibility: :public)
+    Fabricate(:media_attachment, account: author, status: visible)
+    Fabricate(:status, account: author, reblog: Fabricate(:status, account: recipient))
+
+    manager.merge_into_home(author, viewer, media_only: true, show_reblogs: true, public_only: true)
+
+    expect(manager).to have_received(:add_to_feed).with(:home, viewer.id, visible, anything).once
+    expect(manager).to have_received(:add_to_feed).once
+  end
+
   it 'adds only original media posts and boosts of media posts, once each' do
     viewer = Fabricate(:user).account
     viewer.follow!(author)
