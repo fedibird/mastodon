@@ -68,6 +68,6 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   end
 
   def account_relationships
-    @account_relationships ||= AccountRelationshipsPresenter.new(source_accounts_ids, current_user&.account_id)
+    @account_relationships ||= AccountRelationshipsPresenter.new(source_accounts_ids, current_user&.account_id, batch_cache: true)
   end
 end
