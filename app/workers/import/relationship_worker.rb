@@ -42,6 +42,9 @@ class Import::RelationshipWorker
     claim = FollowImportTarget.find_by(id: target_id) if target_id.present?
     return if target_id.present? && !claim&.state_queued?
 
+    expected_claim = options.delete('follow_import_claimed_at')
+    return if expected_claim && expected_claim != claim&.queued_at&.iso8601(6)
+
     from_account   = Account.find(account_id)
     target_domain  = domain(target_account_uri)
     target_account = resolve_target_account(target_account_uri, target_domain, relationship, options)
@@ -58,7 +61,11 @@ class Import::RelationshipWorker
     case relationship
     when 'follow'
       begin
-        perform_follow(from_account, target_account, options, claim)
+        perform_follow(from_account, target_account, options, claim) do
+          # Shutdown may requeue the only copy before releasing its old lock.
+          retry_options = options.stringify_keys.merge('follow_import_claimed_at' => claim.queued_at&.iso8601(6))
+          self.class.perform_in(30.seconds, account_id, target_account_uri, relationship, retry_options)
+        end
       rescue ActiveRecord::RecordInvalid
         raise if FollowLimitValidator.limit_for_account(from_account) < from_account.following_count
 
@@ -122,7 +129,9 @@ class Import::RelationshipWorker
     # A released claim can be re-enqueued while its former worker unwinds.
     # Only duplicates of the same claim may coalesce.
     claimed_at = claim.queued_at
-    with_redis_lock("follow_import:execute:#{claim.id}:#{claimed_at&.iso8601(6)}", raise_on_failure: false) do
+    acquired = false
+    result = with_redis_lock("follow_import:execute:#{claim.id}:#{claimed_at&.iso8601(6)}", raise_on_failure: false) do
+      acquired = true
       target = FollowImportTarget.find_by(id: claim.id)
       next unless target&.state_queued? && target.queued_at == claimed_at
       next if options[:import_batch_id].present? && target.batch_id != options[:import_batch_id].to_i
@@ -141,6 +150,8 @@ class Import::RelationshipWorker
         true
       end
     end
+
+    acquired ? result : yield
   end
 
   # Keep persistence errors out of the outer follow-specific rescue clauses.

@@ -198,12 +198,31 @@ describe Import::RelationshipWorker do
       expect(import_target.reload.state).to eq 'accepted'
     end
 
-    it 'does not consume retries when a duplicate already owns execution' do
+    def requeue_under_lock
       worker = described_class.new
-      expect(FollowService).not_to receive(:new)
+      scheduled = nil
+      expect(described_class).to receive(:perform_in) { |_delay, *args| scheduled = args }
       worker.with_redis_lock("follow_import:execute:#{import_target.id}:#{import_target.reload.queued_at.iso8601(6)}") do
         worker.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
       end
+      expect(import_target.reload.state).to eq 'queued'
+      scheduled
+    end
+
+    it 'recovers the only requeued copy after its former owner stops' do
+      target.update_column(:moved_to_account_id, target.id)
+      args = requeue_under_lock
+      described_class.new.perform(*args)
+      expect(import_target.reload.failure_code).to eq 'moved_account_cycle'
+    end
+
+    it 'discards a delayed retry for a superseded claim' do
+      args = requeue_under_lock
+      transitions = FollowImport::TargetTransitionService.new
+      transitions.release_queued_claim(import_target)
+      transitions.mark_queued(import_target, at: 1.second.from_now)
+      expect(FollowService).not_to receive(:new)
+      described_class.new.perform(*args)
       expect(import_target.reload.state).to eq 'queued'
     end
 
