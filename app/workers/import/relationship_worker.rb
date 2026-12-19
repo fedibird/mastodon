@@ -53,6 +53,13 @@ class Import::RelationshipWorker
     when 'follow'
       begin
         FollowService.new.call(from_account, target_account, **options.merge(tracking_moved_account: true))
+      rescue FollowService::MovedAccountCycleError
+        # A cycle has no final destination. Retry only if recording the outcome fails.
+        return true if follow_import_target_id(relationship, options).blank?
+
+        raise unless terminalize_tracked_follow_import(relationship, options, 'moved_account_cycle')
+
+        true
       rescue ActiveRecord::RecordInvalid
         raise if FollowLimitValidator.limit_for_account(from_account) < from_account.following_count
 

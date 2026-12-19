@@ -23,6 +23,42 @@ describe Import::RelationshipWorker do
     end
   end
 
+  describe 'tracking moved accounts' do
+    let(:destination) { Fabricate(:account) }
+
+    before do
+      target.update_column(:moved_to_account_id, destination.id)
+    end
+
+    it 'ends a two-account cycle without following either account or retrying' do
+      destination.update_column(:moved_to_account_id, target.id)
+      batch = FollowImportBatch.create!(subject: Fabricate(:moderation_subject), imported_at: Time.now.utc, mode: :merge,
+                                        target_count: 0, resolved_target_count: 0, unresolved_target_count: 0)
+      row = batch.targets.create!(target_key_hash: 'cycle-key', destination_domain: 'example.org', position: 0)
+      FollowImport::TargetTransitionService.new.mark_queued(row)
+
+      account
+      expect do
+        Timeout.timeout(5) do
+          2.times { described_class.new.perform(account.id, 'import_target', 'follow', { 'follow_import_target_id' => row.id }) }
+        end
+      end.not_to change { [Follow.count, FollowRequest.count] }
+
+      expect(row.reload.state).to eq 'delivery_failed'
+      expect(row.failure_code).to eq 'moved_account_cycle'
+    end
+
+    it 'stops an untracked self-loop' do
+      target.update_column(:moved_to_account_id, target.id)
+      expect(Timeout.timeout(5) { described_class.new.perform(account.id, 'import_target', 'follow', {}) }).to be true
+    end
+
+    it 'still follows a non-cyclic destination' do
+      described_class.new.perform(account.id, 'import_target', 'follow', {})
+      expect(account.following?(destination)).to be true
+    end
+  end
+
   describe 'ordinary follows (no import context)' do
     it 'does not pass an import_batch_id to FollowService' do
       follow_service = instance_double(FollowService, call: nil)
