@@ -7,6 +7,28 @@ RSpec.describe Status, type: :model do
 
   subject { Fabricate(:status, account: alice) }
 
+  describe '.list_eligible_visibility' do
+    it 'filters before the home regeneration limit and includes the lower bound' do
+      Fabricate(:status, account: alice)
+      oldest = Fabricate(:status, account: alice, visibility: :private)
+      middle = Fabricate(:status, account: alice, visibility: :unlisted)
+      newest = Fabricate(:status, account: alice, visibility: :public)
+      Fabricate(:status, account: bob)
+      %i(direct limited mutual personal external).each do |visibility|
+        Fabricate(:status, account: alice).update_column(:visibility, visibility)
+      end
+
+      query = alice.statuses.without_link_boost_wrappers.list_eligible_visibility.where(id: oldest.id...)
+
+      expect(query.limit(3).ids).to eq([newest.id, middle.id, oldest.id])
+      expect(query.ids).to eq([newest.id, middle.id, oldest.id])
+    end
+
+    it 'keeps visibility out of the index conditions with a residual predicate' do
+      expect(alice.statuses.list_eligible_visibility.to_sql).to match(/\(statuses\.visibility IN \(0, 1, 2\)\) IS TRUE/i)
+    end
+  end
+
   describe '#local?' do
     it 'returns true when no remote URI is set' do
       expect(subject.local?).to be true
