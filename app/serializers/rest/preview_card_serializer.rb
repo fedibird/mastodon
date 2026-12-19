@@ -18,9 +18,10 @@ class REST::PreviewCardSerializer < ActiveModel::Serializer
 
     return if object.nil?
 
-    @status  = EntityCache.instance.holding_status(object.url.delete_suffix('/references'))
+    status_url = object.url.delete_suffix('/references')
+    @status  = TimelineLinkLookups.cached_entity(:holding_status_v2, status_url) { EntityCache.instance.holding_status(status_url) }
     @account = @status&.account
-    @account = EntityCache.instance.holding_account(object.url) if @status.nil?
+    @account = TimelineLinkLookups.cached_entity(:holding_account_v2, object.url) { EntityCache.instance.holding_account(object.url) } if @status.nil?
   end
 
   def status_id
