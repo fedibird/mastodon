@@ -76,7 +76,8 @@ class InstancePresenter < ActiveModelSerializers::Model
   end
 
   def sample_accounts
-    Rails.cache.fetch('sample_accounts', expires_in: 12.hours) { Account.local.discoverable.popular.limit(3) }
+    # Do not serialize a version-specific ActiveRecord query tree.
+    Rails.cache.fetch('sample_accounts/v2', expires_in: 12.hours) { Account.local.discoverable.popular.limit(3).to_a }
   end
 
   def version

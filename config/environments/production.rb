@@ -1,3 +1,5 @@
+require_relative '../smtp_starttls'
+
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
 
@@ -119,7 +121,7 @@ Rails.application.configure do
     :authentication       => ENV['SMTP_AUTH_METHOD'] == 'none' ? nil : ENV['SMTP_AUTH_METHOD'] || :plain,
     :ca_file              => ENV['SMTP_CA_FILE'].presence,
     :openssl_verify_mode  => ENV['SMTP_OPENSSL_VERIFY_MODE'],
-    :enable_starttls_auto => ENV['SMTP_ENABLE_STARTTLS_AUTO'] || true,
+    :enable_starttls_auto => SmtpStarttls.enabled?('SMTP_ENABLE_STARTTLS_AUTO'),
     :tls                  => ENV['SMTP_TLS'].presence,
     :ssl                  => ENV['SMTP_SSL'].presence,
   }
@@ -133,7 +135,7 @@ Rails.application.configure do
     :authentication       => ENV['SECOND_SMTP_AUTH_METHOD'] == 'none' ? nil : ENV['SMTP_AUTH_METHOD'] || :plain,
     :ca_file              => ENV['SECOND_SMTP_CA_FILE'].presence,
     :openssl_verify_mode  => ENV['SECOND_SMTP_OPENSSL_VERIFY_MODE'],
-    :enable_starttls_auto => ENV['SECOND_SMTP_ENABLE_STARTTLS_AUTO'] || true,
+    :enable_starttls_auto => SmtpStarttls.enabled?('SECOND_SMTP_ENABLE_STARTTLS_AUTO'),
     :tls                  => ENV['SECOND_SMTP_TLS'].presence,
     :ssl                  => ENV['SECOND_SMTP_SSL'].presence,
   }

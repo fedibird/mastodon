@@ -5,6 +5,19 @@ require 'rails_helper'
 RSpec.describe InstancePresenter do
   let(:instance_presenter) { described_class.new }
 
+  describe '#sample_accounts' do
+    it 'ignores the legacy key and caches a materialized list' do
+      cache = ActiveSupport::Cache::MemoryStore.new
+      allow(Rails).to receive(:cache).and_return(cache)
+      cache.write('sample_accounts', :legacy_query)
+      expected = Account.local.discoverable.popular.limit(3).to_a
+
+      expect(instance_presenter.sample_accounts).to eq(expected)
+      expect(cache.read('sample_accounts/v2')).to be_an(Array)
+      expect(described_class.new.sample_accounts).to eq(expected)
+    end
+  end
+
   describe '#description' do
     it 'delegates site_description to Setting' do
       Setting.site_short_description = 'Site desc'
