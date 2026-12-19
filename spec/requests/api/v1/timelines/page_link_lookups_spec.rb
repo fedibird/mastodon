@@ -130,3 +130,91 @@ RSpec.describe 'Empty timeline pages', type: :request do
     end
   end
 end
+
+# Temporary measurements in disposable Rails CI. No production data.
+if RUBY_VERSION.start_with?('4.') && ENV['GITHUB_ACTIONS'] == 'true'
+  RSpec.describe 'Timeline render probe', type: :request do
+    let(:viewer) { Fabricate(:user) }
+    let(:feed_list) { Fabricate(:list, account: viewer.account) }
+    let(:api_token) { Fabricate(:accessible_access_token, resource_owner_id: viewer.id, scopes: 'read') }
+    let(:auth) { { 'Authorization' => "Bearer #{api_token.token}" } }
+
+    def fill(kind)
+      authors = Array.new(kind == :repeat ? 4 : 40) do |i|
+        if kind == :local
+          Fabricate(:user).account
+        else
+          fields = kind == :plain ? [] : [{ 'name' => 'site', 'value' => %(<a href="https://field.example/#{i}">Site</a>) }]
+          note = kind == :plain ? '' : %(<p>Profile <a href="https://bio.example/#{i}">サイト</a></p>)
+          Fabricate(:account, domain: "author#{i}.example", fields: fields, note: note)
+        end
+      end
+      40.times do |i|
+        text = case kind
+               when :local then "テスト #{i} https://link.example/#{i}"
+               when :plain then "<p>テスト #{i} の投稿です。</p>"
+               else %(<p>テスト #{i} <a href="https://link.example/#{i}">Link</a></p>)
+               end
+        status = Fabricate(:status, account: authors[i % authors.size], text: text)
+        redis.zadd(FeedManager.instance.key(:list, feed_list.id), status.id, status.id)
+      end
+    end
+
+    def measure_page(compact)
+      sql = 0
+      listener = ->(*args) { sql += 1 unless args.last[:cached] }
+      GC.start
+      before = GC.stat(:total_allocated_objects)
+      start = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
+      wall = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      ActiveSupport::Notifications.subscribed(listener, 'sql.active_record') do
+        get "/api/v1/timelines/list/#{feed_list.id}", params: { limit: 40, compact: compact }, headers: auth
+      end
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - wall
+      cpu = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) - start
+      allocated = GC.stat(:total_allocated_objects) - before
+      expect(response).to have_http_status(:ok)
+      expect((compact ? body_as_json[:statuses] : body_as_json).size).to eq(40)
+      [[response.body, response.headers['Link'].to_s], [(cpu * 1000).round(1), (elapsed * 1000).round(1), allocated, sql]]
+    end
+
+    def profile_page(kind)
+      costs = Hash.new { |h, k| h[k] = [0, 0, 0] }
+      { Formatter.instance => %i(format simplified_format format_field reformat apply_inner_link),
+        TimelineLinkLookups => %i(candidates lookups),
+        EmojiMutes::ReactionProjection => [:for],
+        ActivityPub::TagManager.instance => %i(url_for uri_for) }.each do |target, methods|
+        methods.each do |name|
+          allow(target).to receive(name).and_wrap_original do |original, *args, **opts, &block|
+            start = Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID)
+            before = GC.stat(:total_allocated_objects)
+            result = original.call(*args, **opts, &block)
+            cost = costs[name]
+            cost[0] += 1
+            cost[1] += Process.clock_gettime(Process::CLOCK_THREAD_CPUTIME_ID) - start
+            cost[2] += GC.stat(:total_allocated_objects) - before
+            result
+          end
+        end
+      end
+      measure_page(false)
+      puts "TLPROFILE #{kind} #{costs.transform_values { |n, s, a| [n, (s * 1000).round(1), a] }.to_json}"
+    end
+
+    %i(plain links repeat local).each do |kind|
+      it "measures #{kind}" do
+        fill(kind)
+        [false, true].each do |compact|
+          expected = measure_page(compact).first
+          rows = Array.new(3) do
+            actual, row = measure_page(compact)
+            expect(actual == expected).to be(true)
+            row
+          end
+          puts "TLPROBE #{kind} compact=#{compact} #{rows.to_json}"
+        end
+        profile_page(kind)
+      end
+    end
+  end
+end
