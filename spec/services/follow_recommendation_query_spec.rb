@@ -45,6 +45,20 @@ RSpec.describe FollowRecommendationQuery do
     expect(described_class.call.map { |row| row.values_at('account_id', 'rank', 'language') }).to match_array(expected)
   end
 
+  it 'reflects late reactions and reversals on existing posts without relying on stat timestamps' do
+    author = candidate
+    post = create_post(author, 0, id: Mastodon::Snowflake.id_at(29.days.ago, with_random: false))
+    create_post(author, 0)
+    stat = StatusStat.find_by!(status_id: post.id)
+    account_ids = -> { described_class.call.pluck('account_id') }
+
+    expect(account_ids.call).to be_empty
+    stat.update_columns(reblogs_count: 2, favourites_count: 2, emoji_reactions_count: 1)
+    expect(account_ids.call).to eq([author.id])
+    stat.update_columns(favourites_count: 1)
+    expect(account_ids.call).to be_empty
+  end
+
   it 'samples only the latest 20 non-deleted originals without changing the interaction window' do
     author = candidate
     base_id = Mastodon::Snowflake.id_at(2.days.ago, with_random: false)

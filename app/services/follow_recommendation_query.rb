@@ -4,22 +4,27 @@ class FollowRecommendationQuery
   # Equivalent to account_summaries_v02 and follow_recommendations_v03.
   # Apply account-level exclusions after computing both thresholds so we
   # only read the last 20 original posts for potential recommendations.
+  # Bound the stats scan by the same post ID before looking up authors.
+  # Keep negative corrections and reactions on older posts within the window.
+  # Materialize the two contributions independently of the final grouping
+  # so a Merge Append need not keep both sets of workers waiting on readers.
   SQL = <<~SQL.freeze
-    WITH scores AS MATERIALIZED (
+    WITH contributions AS MATERIALIZED (
+      SELECT f.target_account_id AS account_id,
+             count(f.id) / (1.0 + count(f.id)) AS points, 'most_followed' AS reason
+      FROM follows f JOIN users u ON u.account_id = f.account_id
+      WHERE u.current_sign_in_at >= now() - interval '30 days'
+      GROUP BY f.target_account_id HAVING count(f.id) >= 5
+      UNION ALL
+      SELECT s.account_id, sum(t.reblogs_count + t.favourites_count + t.emoji_reactions_count) /
+             (1.0 + sum(t.reblogs_count + t.favourites_count + t.emoji_reactions_count)), 'most_interactions'
+      FROM status_stats t JOIN statuses s ON s.id = t.status_id
+      WHERE (t.reblogs_count <> 0 OR t.favourites_count <> 0 OR t.emoji_reactions_count <> 0)
+        AND t.status_id >= ((date_part('epoch', now() - interval '30 days') * 1000)::bigint << 16)
+      GROUP BY s.account_id HAVING sum(t.reblogs_count + t.favourites_count + t.emoji_reactions_count) >= 5
+    ), scores AS MATERIALIZED (
       SELECT account_id, sum(points) AS rank, array_agg(reason) AS reason
-      FROM (
-        SELECT f.target_account_id AS account_id,
-               count(f.id) / (1.0 + count(f.id)) AS points, 'most_followed' AS reason
-        FROM follows f JOIN users u ON u.account_id = f.account_id
-        WHERE u.current_sign_in_at >= now() - interval '30 days'
-        GROUP BY f.target_account_id HAVING count(f.id) >= 5
-        UNION ALL
-        SELECT s.account_id, sum(t.reblogs_count + t.favourites_count + t.emoji_reactions_count) /
-               (1.0 + sum(t.reblogs_count + t.favourites_count + t.emoji_reactions_count)), 'most_interactions'
-        FROM statuses s JOIN status_stats t ON t.status_id = s.id
-        WHERE s.id >= ((date_part('epoch', now() - interval '30 days') * 1000)::bigint << 16)
-        GROUP BY s.account_id HAVING sum(t.reblogs_count + t.favourites_count + t.emoji_reactions_count) >= 5
-      ) contributions
+      FROM contributions
       GROUP BY account_id
     ), eligible AS MATERIALIZED (
       SELECT scores.* FROM scores JOIN accounts a ON a.id = scores.account_id
