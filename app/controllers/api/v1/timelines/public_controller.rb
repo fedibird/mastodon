@@ -6,7 +6,6 @@ class Api::V1::Timelines::PublicController < Api::BaseController
   after_action :insert_pagination_headers, unless: -> { @statuses.empty? }
 
   def show
-    cache_if_unauthenticated!
     @statuses = load_statuses
 
     if compact?
@@ -16,9 +15,32 @@ class Api::V1::Timelines::PublicController < Api::BaseController
 
       render json: @statuses, each_serializer: REST::StatusSerializer, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(account_ids, current_user&.account_id), application_name: doorkeeper_token&.application&.name
     end
+    set_timeline_cache_policy
   end
 
   private
+
+  def set_timeline_cache_policy
+    return cache_if_unauthenticated! unless ENV['PUBLIC_TIMELINE_MICROCACHE'] == 'true'
+    return unless anonymous_first_page?
+    return if @statuses.any? { |status| expiring?(status) || expiring?(status.reblog) }
+
+    # Keep a one-second margin for the proxy's whole-second cache clock.
+    request.session_options[:skip] = true
+    response.headers['Vary'] = 'Accept, Accept-Language, Authorization, Cookie, Origin, Signature'
+    response.headers['Cache-Control'] = 'public, max-age=4, must-revalidate'
+  end
+
+  def anonymous_first_page?
+    request.get? && request.query_string == 'limit=40' &&
+      request.content_length.zero? && request.headers['Transfer-Encoding'].blank? &&
+      %w(Authorization Cookie Signature).none? { |header| request.headers[header].present? } &&
+      !whitelist_mode? && !doorkeeper_token && !user_signed_in? && !current_account
+  end
+
+  def expiring?(status)
+    status && (status.expires? || status.expired?)
+  end
 
   def require_auth?
     !Setting.timeline_preview
