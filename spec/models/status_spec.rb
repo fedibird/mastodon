@@ -9,13 +9,14 @@ RSpec.describe Status, type: :model do
 
   describe '.list_eligible_visibility' do
     it 'filters before the home regeneration limit and includes the lower bound' do
-      Fabricate(:status, account: alice)
-      oldest = Fabricate(:status, account: alice, visibility: :private)
-      middle = Fabricate(:status, account: alice, visibility: :unlisted)
-      newest = Fabricate(:status, account: alice, visibility: :public)
-      Fabricate(:status, account: bob)
-      %i(direct limited mutual personal).each do |visibility|
-        Fabricate(:status, account: alice, visibility: visibility)
+      base_id = Mastodon::Snowflake.id_at(1.day.ago, with_random: false)
+      Fabricate(:status, account: alice, id: base_id)
+      oldest = Fabricate(:status, account: alice, visibility: :private, id: base_id + 1)
+      middle = Fabricate(:status, account: alice, visibility: :unlisted, id: base_id + 2)
+      newest = Fabricate(:status, account: alice, visibility: :public, id: base_id + 3)
+      Fabricate(:status, account: bob, id: base_id + 4)
+      %i(direct limited mutual personal).each_with_index do |visibility, index|
+        Fabricate(:status, account: alice, visibility: visibility, id: base_id + 5 + index)
       end
 
       query = alice.statuses.without_link_boost_wrappers.list_eligible_visibility.where('statuses.id >= ?', oldest.id)
