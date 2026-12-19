@@ -478,6 +478,42 @@ RSpec.describe FeedManager do
   end
 
   describe '#merge_into_home' do
+    context 'when merging into a populated feed' do
+      let(:viewer) { Fabricate(:user, current_sign_in_at: Time.current).account }
+      let(:author) { Fabricate(:account) }
+      let(:manager) { described_class.instance }
+      let(:base_id) { Mastodon::Snowflake.id_at(1.day.ago, with_random: false) }
+
+      before do
+        viewer.follow!(author)
+        %i(public public unlisted private direct).each_with_index do |visibility, index|
+          Fabricate(:status, account: author, visibility: visibility, id: base_id + (index.zero? ? 0 : index + 1))
+        end
+      end
+
+      it 'preloads tags and keeps the newest two eligible posts for home' do
+        key = manager.key(:home, viewer.id)
+        redis.zadd(key, [[base_id + 1, (base_id + 1).to_s], [base_id + 6, (base_id + 6).to_s]])
+        expect(manager).to receive(:build_crutches).once.and_wrap_original do |method, receiver_id, statuses, list_id|
+          expect(statuses.map(&:id)).to eq([base_id + 4, base_id + 3])
+          expect(statuses.map { |status| status.association(:tags).loaded? }).to all(be(true))
+          method.call(receiver_id, statuses, list_id)
+        end
+
+        manager.merge_into_home(author, viewer)
+      end
+
+      it 'limits a public-only list to public posts at or above its lower bound' do
+        list = Fabricate(:list, account: viewer)
+        key = manager.key(:list, list.id)
+        redis.zadd(key, [[base_id + 1, (base_id + 1).to_s], [base_id + 6, (base_id + 6).to_s]])
+
+        manager.merge_into_list(author, list, public_only: true)
+
+        expect(redis.zrange(key, 0, -1)).to eq([base_id + 1, base_id + 2, base_id + 6].map(&:to_s))
+      end
+    end
+
     it "does not push source account's statuses whose reblogs are already inserted" do
       account = Fabricate(:account, id: 0)
       reblog = Fabricate(:status)

@@ -169,8 +169,7 @@ class FeedManager
     timeline_key = key(type, id)
     aggregate    = into_account.user&.aggregates_reblogs?
 
-    query        = from_account.statuses.without_link_boost_wrappers
-    query        = query.where(visibility: options[:public_only] ? :public : [:public, :unlisted, :private])
+    query        = from_account.statuses.without_link_boost_wrappers.list_eligible_visibility(public_only: options[:public_only])
 
     if options[:show_reblogs] && options[:media_only]
       query = begin
@@ -183,7 +182,7 @@ class FeedManager
       query      = query.where(reblog_of_id: nil) if options[:show_reblogs] == false
     end
 
-    query        = query.includes(reblog: :account).limit(FeedManager::MAX_ITEMS / 4)
+    query        = query.includes(:tags, reblog: :account).limit(FeedManager::MAX_ITEMS / 4)
 
     if redis.zcard(timeline_key) >= FeedManager::MAX_ITEMS / 4
       oldest_home_score = redis.zrange(timeline_key, 0, 0).first.to_i
