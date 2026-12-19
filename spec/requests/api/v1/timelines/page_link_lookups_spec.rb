@@ -166,3 +166,28 @@ RSpec.describe REST::AccountSerializer, 'timeline image URLs' do
     expect(TimelineLinkLookups.profile_asset_urls).to be_nil
   end
 end
+
+RSpec.describe REST::AccountSerializer, 'timeline thumbnail preferences' do
+  it 'reads only needed settings once per viewer and refreshes them on the next page' do
+    author = Fabricate(:account)
+    first = double('default viewer')
+    second = double('low resolution viewer')
+    expect(first).to receive(:setting_use_low_resolution_thumbnails).twice.and_return(false, true)
+    expect(second).to receive(:setting_use_low_resolution_thumbnails).once.and_return(true)
+    expect(second).to receive(:setting_use_fullsize_avatar_on_detail).once.and_return(false)
+    expect(second).to receive(:setting_use_fullsize_header_on_detail).once.and_return(true)
+    build = lambda do |viewer|
+      described_class.new(author, scope: viewer, scope_name: :current_user)
+    end
+
+    TimelineLinkLookups.for_page([]) do
+      2.times do
+        expect(build.call(first).with_fullsize_avatar?).to be(false)
+        expect(build.call(second).with_fullsize_avatar?).to be(false)
+        expect(build.call(second).with_fullsize_header?).to be(true)
+      end
+    end
+    expect(TimelineLinkLookups.thumbnail_preferences).to be_nil
+    TimelineLinkLookups.for_page([]) { expect(build.call(first).low_resolution_thumbnails?).to be(true) }
+  end
+end

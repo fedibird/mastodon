@@ -5,7 +5,7 @@
 class TimelineLinkLookups < ActiveSupport::CurrentAttributes
   attribute :emojis_by_uri, :redirects_by_url, :entities, :parsed_links, :sanitizer, :profiles
 
-  attribute :processing_ids, :processing_flags, :profile_asset_urls
+  attribute :processing_ids, :processing_flags, :profile_asset_urls, :thumbnail_preferences
 
   MAX_URLS = 512
 
@@ -22,7 +22,8 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
       end
       links = candidates(page, memo)
       ids = (page.map(&:id) + page.filter_map(&:reblog_of_id)).compact.uniq
-      set(profile_asset_urls: {}, processing_ids: ids, processing_flags: nil, sanitizer: Sanitize.new(Sanitize::Config::MASTODON_STRICT), profiles: memo,
+      set(profile_asset_urls: {}, thumbnail_preferences: {}.compare_by_identity,
+          processing_ids: ids, processing_flags: nil, sanitizer: Sanitize.new(Sanitize::Config::MASTODON_STRICT), profiles: memo,
           parsed_links: links, **lookups(links), &block)
     end
 
