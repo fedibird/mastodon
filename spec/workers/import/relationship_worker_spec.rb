@@ -157,6 +157,35 @@ describe Import::RelationshipWorker do
       described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
     end
 
+    it 'resumes a saved request with a deadline without claiming delivery or resending' do
+      request = FollowRequest.create!(account: account, target_account: target)
+      import_target.update!(follow_request_uri: request.uri)
+      expect(FollowService).not_to receive(:new)
+      described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+      expect(import_target.reload.state).to eq 'awaiting_response'
+      expect(import_target.response_deadline_at).to be_future
+      expect(import_target.delivered_at).to be_nil
+      expect(import_target.follow_request_uri).to eq request.uri
+    end
+
+    it 'does not apply an old observation after release and re-claim' do
+      stale = FollowImportTarget.find(import_target.id)
+      transitions = FollowImport::TargetTransitionService.new
+      transitions.release_queued_claim(import_target)
+      transitions.mark_queued(import_target, at: stale.queued_at + 1.second)
+      transitions.mark_moved_account_cycle(stale)
+      expect(import_target.reload.state).to eq 'queued'
+    end
+
+    it 'does not consume retries when a duplicate already owns execution' do
+      worker = described_class.new
+      expect(FollowService).not_to receive(:new)
+      worker.with_redis_lock("follow_import:execute:#{import_target.id}") do
+        worker.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+      end
+      expect(import_target.reload.state).to eq 'queued'
+    end
+
     it 'allows acceptance after a late cycle observation' do
       transitions = FollowImport::TargetTransitionService.new
       transitions.mark_awaiting_response(import_target, follow_request_uri: 'https://example.com/follow/2', response_deadline_at: 1.day.from_now)

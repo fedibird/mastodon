@@ -116,10 +116,17 @@ class Import::RelationshipWorker
 
     # Serialize duplicate jobs after remote resolution, without holding a DB
     # transaction during FollowService. Recheck ownership before any Follow.
-    with_redis_lock("follow_import:execute:#{target_id}") do
+    with_redis_lock("follow_import:execute:#{target_id}", raise_on_failure: false) do
       target = FollowImportTarget.find_by(id: target_id)
-      next unless target && target.state == 'queued' && target.follow_request_uri.blank?
+      next unless target&.state_queued?
       next if options[:import_batch_id].present? && target.batch_id != options[:import_batch_id].to_i
+
+      # A saved URI alone does not prove delivery. Give an interrupted
+      # request a response deadline without sending another Follow.
+      if target.follow_request_uri.present?
+        FollowImport::TargetTransitionService.new.resume_queued_request(target)
+        next
+      end
 
       begin
         follow.call

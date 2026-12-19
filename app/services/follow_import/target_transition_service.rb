@@ -69,8 +69,18 @@ module FollowImport
     end
 
     def mark_moved_account_cycle(target, at: Time.now.utc)
+      claimed_at = target.queued_at
       transition(target, 'delivery_failed', attributes: { 'failure_code' => 'moved_account_cycle' }, timestamps: { 'completed_at' => at }) do
-        target.state == 'queued' && target.follow_request_uri.blank?
+        target.state_queued? && target.queued_at == claimed_at && target.follow_request_uri.blank?
+      end
+    end
+
+    # Do not set delivered_at: persisted correlation is not a delivery receipt.
+    def resume_queued_request(target)
+      claimed_at = target.queued_at
+      uri = target.follow_request_uri
+      transition(target, 'awaiting_response', timestamps: { 'response_deadline_at' => ExecutionPolicy.response_deadline_at }) do
+        target.state_queued? && target.queued_at == claimed_at && uri.present? && target.follow_request_uri == uri
       end
     end
 
