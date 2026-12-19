@@ -5,6 +5,8 @@
 class TimelineLinkLookups < ActiveSupport::CurrentAttributes
   attribute :emojis_by_uri, :redirects_by_url, :entities, :parsed_links, :sanitizer, :profiles
 
+  attribute :processing_ids, :processing_flags
+
   MAX_URLS = 512
 
   class << self
@@ -19,8 +21,24 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
         preload(remote, mentions: :account)
       end
       links = candidates(page, memo)
-      set(sanitizer: Sanitize.new(Sanitize::Config::MASTODON_STRICT), profiles: memo,
+      ids = (page.map(&:id) + page.filter_map(&:reblog_of_id)).compact.uniq
+      set(processing_ids: ids, processing_flags: nil, sanitizer: Sanitize.new(Sanitize::Config::MASTODON_STRICT), profiles: memo,
           parsed_links: links, **lookups(links), &block)
+    end
+
+    # Preserve EXISTS semantics (including non-string keys) and only snapshot
+    # flags when a status is actually serialized. Never cache across pages.
+    def processing(id, redis)
+      if processing_flags.nil? && processing_ids&.many? && processing_ids.include?(id)
+        results = redis.pipelined do |pipeline|
+          processing_ids.each { |key| pipeline.exists?("statuses/#{key}/processing") }
+        end
+        self.processing_flags = processing_ids.zip(results).to_h
+      end
+
+      return processing_flags[id] if processing_flags&.key?(id)
+
+      redis.exists?("statuses/#{id}/processing")
     end
 
     def profile(account, field)
