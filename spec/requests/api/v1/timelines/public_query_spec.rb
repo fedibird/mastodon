@@ -124,10 +124,64 @@ RSpec.describe 'Public timeline rendering' do
     expect(status.persisted_references?).to be(false)
 
     Fabricate(:status_reference, status: status, target_status: target)
-    status.reload
     expect(status.persisted_references?).to be(true)
-    status.references.load
-    expect(queries { expect(status.persisted_references?).to be(true) }).to be_empty
+    status.reload.references.load
+    TimelineLinkLookups.for_page([status]) do
+      expect(queries { expect(status.persisted_references?).to be(true) }).to be_empty
+    end
+    StatusReference.where(status_id: status.id).delete_all
+    expect(status.persisted_references?).to be(false)
+  end
+
+  it 'only checks follows for messages and does not expose them to non-followers' do
+    user = Fabricate(:user)
+    token = Fabricate(:accessible_access_token, resource_owner_id: user.id, scopes: 'read:statuses')
+    posts = Array.new(8) { |i| remote_status(i) }
+    posts.take(2).each { |post| post.account.update!(followed_message: 'followers only') }
+    Fabricate(:follow, account: user.account, target_account: posts.first.account)
+
+    counts = queries do
+      get '/api/v1/timelines/public', params: { limit: 40 }, headers: { 'Authorization' => "Bearer #{token.token}" }
+    end
+    expect(response).to have_http_status(:ok)
+    accounts = body_as_json.map { |entry| entry[:account] }
+    expect(accounts.select { |account| account.key?(:followed_message) }.pluck(:id)).to eq([posts.first.account_id.to_s])
+    expect(counts.fetch('Follow Exists?', 0)).to be <= 2
+    expect(counts.fetch('Mention Load', 0)).to be <= 2
+  end
+
+  it 'loads the authors of cached statuses in one query' do
+    posts = Array.new(8) { |i| remote_status(i) }
+    cached = posts.each_with_index.to_h do |post, i|
+      [EntityCache.instance.resource_url_cache_key(:holding_status_v2, "https://short.example/#{i}"), Status.find(post.id)]
+    end
+    allow(Rails.cache).to receive(:read_multi).and_return(cached)
+    counts = queries do
+      TimelineLinkLookups.for_page(posts) do
+        posts.each do |post|
+          expect(Formatter.instance.format(post, rest: true)).to include('status-url-link', post.account.acct)
+        end
+      end
+    end
+    expect(counts.fetch('Account Load', 0)).to be <= 3
+  end
+
+  it 'batches quote targets and their links in both representations' do
+    originals = Array.new(8) { |i| remote_status(i) }
+    authors = Array.new(8) { |i| remote_status(i + 10).account }
+    originals.each_with_index do |original, i|
+      Fabricate(:status, account: authors[i], quote: original, text: '<p>Quote</p>')
+    end
+    [false, true].each do |compact|
+      counts = queries { get '/api/v1/timelines/public', params: { limit: 16, compact: compact } }
+      expect(response).to have_http_status(:ok)
+      data = body_as_json
+      targets = compact ? data[:referenced_statuses] : data.filter_map { |item| item[:quote] }
+      expect(targets.pluck(:id)).to match_array(originals.map { |post| post.id.to_s })
+      expect(counts.fetch('CustomEmoji Load', 0)).to eq(1)
+      expect(counts.fetch('UnresolveStatusReferenceParam Load', 0)).to be <= 2
+      expect(counts.fetch('Status Load', 0)).to be <= 6
+    end
   end
 
   it 'uses the same response and pagination with or without page lookups' do

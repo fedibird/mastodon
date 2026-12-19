@@ -8,11 +8,17 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
   MAX_URLS = 512
 
   class << self
-    def for_page(statuses, &block)
+    def for_page(statuses, authenticated: false, &block)
       # Sanitize keeps mutable transformer state. Never share an instance
       # between render blocks or put it on the Formatter singleton.
       memo = {}.compare_by_identity
-      links = candidates(statuses, memo)
+      page = with_quotes(statuses)
+      if authenticated
+        # Status#urls checks all mentions, including silent ones, for link filtering.
+        remote = page.map { |status| status.reblog || status }.uniq.reject(&:local?)
+        preload(remote, mentions: :account)
+      end
+      links = candidates(page, memo)
       set(sanitizer: Sanitize.new(Sanitize::Config::MASTODON_STRICT), profiles: memo,
           parsed_links: links, **lookups(links), &block)
     end
@@ -59,6 +65,21 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
 
     private
 
+    def with_quotes(statuses)
+      sources = statuses + statuses.filter_map(&:reblog)
+      quoting = sources.select(&:quote_id)
+      return statuses if quoting.empty?
+
+      preload(quoting, :quote)
+      quotes = quoting.filter_map(&:quote).uniq
+      Status.preload_cacheable_associations(quotes) if quotes.any?
+      statuses + quotes
+    end
+
+    def preload(records, associations)
+      ActiveRecord::Associations::Preloader.new(records: records, associations: associations).call if records.any?
+    end
+
     def lookups(links)
       return { emojis_by_uri: nil, redirects_by_url: nil, entities: nil } if links.empty?
 
@@ -96,6 +117,8 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
       return {} if keys.empty?
 
       cache = Rails.cache.read_multi(*keys)
+      preload(cache.values.grep(Status), account: :moved_to_account)
+      preload(cache.values.grep(Account), :moved_to_account)
       statuses.delete_if { |_, key| cache.key?(key) }
       accounts.delete_if { |_, key| cache.key?(key) }
       ActivityPub::KnownResourceResolver.statuses_for(statuses.keys).each { |url, record| cache[statuses.fetch(url)] = record }

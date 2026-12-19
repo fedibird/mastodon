@@ -9,7 +9,7 @@ class Api::V1::Timelines::PublicController < Api::BaseController
     cache_if_unauthenticated!
     @statuses = load_statuses
 
-    TimelineLinkLookups.for_page(@statuses) { render_statuses }
+    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?) { render_statuses }
   end
 
   private

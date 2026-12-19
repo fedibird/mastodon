@@ -497,7 +497,7 @@ class Status < ApplicationRecord
   end
 
   def persisted_references?
-    return references.exists? unless association(:references).loaded?
+    return references.exists? unless TimelineLinkLookups.parsed_links && association(:references).loaded?
 
     references.any?(&:persisted?)
   end

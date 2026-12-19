@@ -17,7 +17,10 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   end
 
   def referenced_statuses
-    Status.where(id: referenced_status_ids).map do |status|
+    records = Status.where(id: referenced_status_ids).to_a
+    Status.preload_cacheable_associations(records) if TimelineLinkLookups.parsed_links && records.any?
+
+    records.map do |status|
       REST::StatusSerializer.new(status, root: false, relationships: status_relationships, account_tag_pages: status_relationships.account_tag_pages, account_relationships: account_relationships, application_name: instance_options[:application_name], compact: true, scope: current_user, scope_name: :current_user)
     end || []
   end

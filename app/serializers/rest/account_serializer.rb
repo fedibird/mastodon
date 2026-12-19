@@ -252,6 +252,6 @@ class REST::AccountSerializer < ActiveModel::Serializer
   end
 
   def following?
-    respond_to?(:current_user) && (current_user&.account&.following?(object) || current_user&.account&.id == object.id) && object.followed_message.present?
+    respond_to?(:current_user) && object.followed_message.present? && (current_user&.account&.following?(object) || current_user&.account&.id == object.id)
   end
 end

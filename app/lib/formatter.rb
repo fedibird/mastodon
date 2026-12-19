@@ -58,7 +58,7 @@ class Formatter
       html = apply_inner_link(html, **options.merge(redirected_urls: redirected_urls(status)))
       # The legacy second parse can introduce significant whitespace around
       # reference spans. Only bypass it for plain, unreferenced timeline HTML.
-      if !TimelineLinkLookups.parsed_links || html.include?('reference-link-inline') || status.persisted_references?
+      if !TimelineLinkLookups.parsed_links || !status.association(:references).loaded? || html.include?('reference-link-inline') || status.persisted_references?
         html = apply_reference_link(html, status)
       end
       html = encode_custom_emojis(html, status.emojis, options[:autoplay]) if options[:custom_emojify]
@@ -444,7 +444,12 @@ class Formatter
 
   def attachment_and_reference_fragments(status)
     fragments = []
-    fragments << original_media_link_html(status) if status.media_attachments.count > 4
+    attachment_count = if TimelineLinkLookups.parsed_links && status.association(:media_attachments).loaded?
+                         status.media_attachments.count(&:persisted?)
+                       else
+                         status.media_attachments.count
+                       end
+    fragments << original_media_link_html(status) if attachment_count > 4
     fragments << compatible_reference_link_html(status) if status.persisted_references?
     fragments
   end
