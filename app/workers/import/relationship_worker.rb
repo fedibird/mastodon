@@ -2,6 +2,8 @@
 
 class Import::RelationshipWorker
   include Sidekiq::Worker
+  include Redisable
+  include Lockable
 
   sidekiq_options queue: 'pull', retry: 8, dead: false
 
@@ -52,14 +54,7 @@ class Import::RelationshipWorker
     case relationship
     when 'follow'
       begin
-        FollowService.new.call(from_account, target_account, **options.merge(tracking_moved_account: true))
-      rescue FollowService::MovedAccountCycleError
-        # A cycle has no final destination. Retry only if recording the outcome fails.
-        return true if follow_import_target_id(relationship, options).blank?
-
-        raise unless terminalize_tracked_follow_import(relationship, options, 'moved_account_cycle')
-
-        true
+        perform_follow(from_account, target_account, options)
       rescue ActiveRecord::RecordInvalid
         raise if FollowLimitValidator.limit_for_account(from_account) < from_account.following_count
 
@@ -103,6 +98,43 @@ class Import::RelationshipWorker
     raise if tracked && !terminalized
 
     true
+  end
+
+  private
+
+  def perform_follow(from_account, target_account, options)
+    target_id = options[:follow_import_target_id]
+    follow = -> { FollowService.new.call(from_account, target_account, **options.merge(tracking_moved_account: true)) }
+
+    if target_id.blank?
+      begin
+        return follow.call
+      rescue FollowService::MovedAccountCycleError
+        return true
+      end
+    end
+
+    # Serialize duplicate jobs after remote resolution, without holding a DB
+    # transaction during FollowService. Recheck ownership before any Follow.
+    with_redis_lock("follow_import:execute:#{target_id}") do
+      target = FollowImportTarget.find_by(id: target_id)
+      next unless target && target.state == 'queued' && target.follow_request_uri.blank?
+      next if options[:import_batch_id].present? && target.batch_id != options[:import_batch_id].to_i
+
+      begin
+        follow.call
+      rescue FollowService::MovedAccountCycleError
+        record_moved_account_cycle!(target)
+        true
+      end
+    end
+  end
+
+  # Keep persistence errors out of the outer follow-specific rescue clauses.
+  def record_moved_account_cycle!(target)
+    FollowImport::TargetTransitionService.new.mark_moved_account_cycle(target)
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound
+    raise Mastodon::RaceConditionError, 'Could not record moved account cycle'
   end
 
   def resolve_target_account(target_account_uri, target_domain, relationship, options)

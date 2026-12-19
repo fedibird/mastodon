@@ -68,6 +68,12 @@ module FollowImport
       transition(target, 'completed_no_response', timestamps: { 'completed_at' => at })
     end
 
+    def mark_moved_account_cycle(target, at: Time.now.utc)
+      transition(target, 'delivery_failed', attributes: { 'failure_code' => 'moved_account_cycle' }, timestamps: { 'completed_at' => at }) do
+        target.state == 'queued' && target.follow_request_uri.blank?
+      end
+    end
+
     def mark_delivery_failed(target, failure_code: nil, at: Time.now.utc)
       transition(target, 'delivery_failed',
                  attributes: { 'failure_code' => failure_code }.compact,
@@ -107,6 +113,8 @@ module FollowImport
       applied = false
 
       target.with_lock do
+        return target if block_given? && !yield
+
         from = target.state
         return target if from == to
         return target unless Array(ALLOWED_TRANSITIONS[from]).include?(to)

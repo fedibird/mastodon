@@ -129,6 +129,43 @@ describe Import::RelationshipWorker do
       t
     end
 
+    it 'retries when recording a cycle fails without reclassifying the outcome' do
+      target.update_column(:moved_to_account_id, target.id)
+      row = import_target
+      transitions = instance_double(FollowImport::TargetTransitionService)
+      allow(FollowImport::TargetTransitionService).to receive(:new).and_return(transitions)
+      allow(transitions).to receive(:mark_moved_account_cycle).and_raise(ActiveRecord::RecordInvalid.new(row))
+
+      expect do
+        described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => row.id })
+      end.to raise_error(Mastodon::RaceConditionError)
+      expect(row.reload.state).to eq 'queued'
+    end
+
+    it 'skips a duplicate even when the cycle has since cleared' do
+      FollowImport::TargetTransitionService.new.mark_moved_account_cycle(import_target)
+      expect(FollowService).not_to receive(:new)
+      described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+    end
+
+    it 'protects a queued request even if a stale instance reports no URI' do
+      stale = FollowImportTarget.find(import_target.id)
+      import_target.update!(follow_request_uri: 'https://example.com/follow/1')
+      FollowImport::TargetTransitionService.new.mark_moved_account_cycle(stale)
+      expect(stale.reload.state).to eq 'queued'
+      expect(FollowService).not_to receive(:new)
+      described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+    end
+
+    it 'allows acceptance after a late cycle observation' do
+      transitions = FollowImport::TargetTransitionService.new
+      transitions.mark_awaiting_response(import_target, follow_request_uri: 'https://example.com/follow/2', response_deadline_at: 1.day.from_now)
+      transitions.mark_moved_account_cycle(import_target)
+      expect(import_target.reload.state).to eq 'awaiting_response'
+      transitions.mark_accepted(import_target)
+      expect(import_target.reload.state).to eq 'accepted'
+    end
+
     it 'records a resolved observation when the follow-import target resolves' do
       follow_service = instance_double(FollowService, call: nil)
       allow(FollowService).to receive(:new).and_return(follow_service)
