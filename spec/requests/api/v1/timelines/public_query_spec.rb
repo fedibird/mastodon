@@ -1,0 +1,115 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe 'Public timeline rendering' do
+  def queries
+    names = []
+    callback = lambda do |*, payload|
+      names << payload[:name] unless payload[:cached]
+    end
+    ActiveRecord::Base.uncached do
+      ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') { yield }
+    end
+    names.tally
+  end
+
+  def remote_status(index)
+    link = %(<a href="https://short.example/#{index}">short</a>)
+    note = %(<a href="https://profile.example/#{index}">profile</a>)
+    account = Fabricate(:account, domain: "server#{index}.example", note: note,
+                                  fields: [{ 'name' => 'URL', 'value' => %(<a href="https://field.example/#{index}">field</a>) }])
+    Fabricate(:status, account: account, text: "<p>#{link}</p>")
+  end
+
+  it 'batches missing and present links across posts and profiles and preserves reference state' do
+    records = Array.new(5) { |i| remote_status(i) }
+    Fabricate(:unresolve_status_reference_param, status: records.first)
+    RedirectLink.create!(url: 'https://short.example/0', redirected_url: 'https://target.example/page')
+    RedirectLink.create!(url: 'https://field.example/1', redirected_url: 'https://target.example/field')
+    Fabricate(:custom_emoji, domain: 'profile.example', uri: 'https://profile.example/2')
+
+    counts = queries { get '/api/v1/timelines/public', params: { limit: 40 } }
+    expect(response).to have_http_status(:ok)
+    results = body_as_json.index_by { |entry| entry[:id] }
+    first, second, third = records.take(3).map { |status| results.fetch(status.id.to_s) }
+
+    expect(first[:content]).to include('https://target.example/page')
+    expect(first[:needs_fetch]).to be(true)
+    expect(second).not_to have_key(:needs_fetch)
+    expect(second[:account][:fields].first[:value]).to include('https://target.example/field')
+    expect(third[:account][:note]).to include('custom-emoji-url-link')
+    expect(counts.fetch('CustomEmoji Load', 0)).to eq(1)
+    expect(counts.fetch('RedirectLink Load', 0)).to eq(1)
+    expect(counts.fetch('UnresolveStatusReferenceParam Load', 0)).to eq(1)
+    expect(counts.fetch('Status Exists?', 0)).to eq(0)
+    expect(counts.fetch('Node Load', 0)).to eq(0)
+  end
+
+  it 'preloads author statistics in the compact response' do
+    records = Array.new(5) { |i| remote_status(i) }
+    counts = queries { get '/api/v1/timelines/public', params: { limit: 40, compact: true } }
+
+    expect(response).to have_http_status(:ok)
+    expect(body_as_json[:accounts].pluck(:id)).to match_array(records.map { |status| status.account_id.to_s })
+    expect(counts.fetch('AccountStat Load', 0)).to be_between(1, 2)
+  end
+
+  it 'ignores unsaved references but recognizes persisted references after preloading' do
+    status = remote_status(0)
+    target = remote_status(1)
+    status.references.load
+    status.references.build
+    expect(status.persisted_references?).to be(false)
+
+    Fabricate(:status_reference, status: status, target_status: target)
+    status.reload
+    expect(status.persisted_references?).to be(true)
+    status.references.load
+    expect(queries { expect(status.persisted_references?).to be(true) }).to be_empty
+  end
+
+  it 'uses the same response and pagination with or without page lookups' do
+    remote_status(0)
+    remote_status(1)
+    RedirectLink.create!(url: 'https://short.example/0', redirected_url: 'https://target.example/page')
+    Fabricate(:custom_emoji, domain: 'profile.example', uri: 'https://profile.example/1')
+    get '/api/v1/timelines/public', params: { limit: 40 }
+    expected = [body_as_json, response.headers['Link'].to_s]
+
+    allow(TimelineLinkLookups).to receive(:for_page).and_yield
+    get '/api/v1/timelines/public', params: { limit: 40 }
+    expect([body_as_json, response.headers['Link'].to_s]).to eq(expected)
+  end
+
+  it 'distinguishes cached misses, unseen paths and ambiguous emoji URIs' do
+    status = remote_status(0)
+    url = 'https://short.example/0'
+    key = EntityCache.instance.resource_url_cache_key(:holding_status_v2, url)
+    allow(Rails.cache).to receive(:read_multi).with(any_args).and_return({ key => nil })
+    Fabricate(:custom_emoji, shortcode: 'first', domain: 'short.example', uri: url)
+    Fabricate(:custom_emoji, shortcode: 'second', domain: 'short.example', uri: url)
+
+    TimelineLinkLookups.for_page([status]) do
+      expect(TimelineLinkLookups.cached_entity(:holding_status_v2, url) { :not_cached }).to be_nil
+      expect(TimelineLinkLookups.cached_entity(:holding_status_v2, 'https://short.example/Other') { :not_cached }).to eq(:not_cached)
+      expect(TimelineLinkLookups.emojis_by_uri).not_to have_key(url)
+      expect(TimelineLinkLookups.emoji(url)).to eq(CustomEmoji.find_by(uri: url))
+    end
+  end
+
+  it 'isolates misses, falls back for unseen links, and releases state on exceptions' do
+    status = remote_status(0)
+    other = RedirectLink.create!(url: 'https://outside.example/a', redirected_url: 'https://target.example/page')
+    expect do
+      TimelineLinkLookups.for_page([status]) do
+        expect(TimelineLinkLookups.redirect(other.url)).to eq(other)
+        expect(TimelineLinkLookups.redirect('https://short.example/0')).to be_nil
+        raise 'stop'
+      end
+    end.to raise_error('stop')
+    expect(TimelineLinkLookups.entities).to be_nil
+    expect(TimelineLinkLookups.emojis_by_uri).to be_nil
+    expect(TimelineLinkLookups.redirects_by_url).to be_nil
+  end
+end

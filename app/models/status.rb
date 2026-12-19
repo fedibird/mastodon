@@ -197,6 +197,7 @@ class Status < ApplicationRecord
                    :conversation,
                    :status_stat,
                    :status_expire,
+                   :unresolve_status_reference_param,
                    :preview_cards,
                    :preloadable_poll,
                    :generator,
@@ -212,6 +213,7 @@ class Status < ApplicationRecord
                      :conversation,
                      :status_stat,
                      :status_expire,
+                     :unresolve_status_reference_param,
                      :preloadable_poll,
                      tags: [:tag_account_mute_relationships],
                      external_status_projection: ExternalBridge::Presentation::PRELOAD,
@@ -337,7 +339,7 @@ class Status < ApplicationRecord
   end
 
   def compatible_visibility
-    account.node&.info&.fetch('upstream_name', '') == 'misskey' && unlisted_visibility? ? 'public' : visibility
+    unlisted_visibility? && account.node&.info&.fetch('upstream_name', '') == 'misskey' ? 'public' : visibility
   end
 
   def reply?
@@ -492,6 +494,12 @@ class Status < ApplicationRecord
 
   def reported?
     @reported ||= Report.where(target_account: account).unresolved.where('? = ANY(status_ids)', id).exists?
+  end
+
+  def persisted_references?
+    return references.exists? unless association(:references).loaded?
+
+    references.any?(&:persisted?)
   end
 
   def needs_fetch?

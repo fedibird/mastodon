@@ -41,7 +41,7 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   end
 
   def source_accounts
-    @source_accounts ||= Account.where(id: source_accounts_ids)
+    @source_accounts ||= Account.where(id: source_accounts_ids).preload(:account_stat)
   end
 
   def source_accounts_ids

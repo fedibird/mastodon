@@ -440,7 +440,7 @@ class Formatter
   def attachment_and_reference_fragments(status)
     fragments = []
     fragments << original_media_link_html(status) if status.media_attachments.count > 4
-    fragments << compatible_reference_link_html(status) if status.references.exists?
+    fragments << compatible_reference_link_html(status) if status.persisted_references?
     fragments
   end
 
@@ -806,7 +806,7 @@ class Formatter
         end
       end
     else
-      emoji = CustomEmoji.find_by(uri: url)
+      emoji = TimelineLinkLookups.emoji(url)
     end
 
     if emoji.present?
@@ -826,7 +826,7 @@ class Formatter
       html_attrs[:'data-path']               = path
     elsif options[:redirected_urls]&.key?(url)
       entity_url = url = options[:redirected_urls][url]
-    elsif (redirect_link = RedirectLink.find_by(url: url))
+    elsif (redirect_link = TimelineLinkLookups.redirect(url))
       entity_url = url = redirect_link.redirected_url
     elsif (options[:rest] && FetchLinkCardService.redirect_target_host?(Addressable::URI.parse(url).host))
       return encode(entity[:url])
@@ -859,7 +859,7 @@ class Formatter
           end
         end
       else
-        emoji = CustomEmoji.find_by(uri: href) if status.nil? && account.nil?
+        emoji = TimelineLinkLookups.emoji(href) if status.nil? && account.nil?
       end
 
       if emoji.present?
@@ -880,7 +880,7 @@ class Formatter
       elsif options[:redirected_urls]&.key?(href)
         x['href']    = options[:redirected_urls][href]
         x.inner_html = link_html(href) if x.text.start_with?('https://')
-      elsif (redirect_link = RedirectLink.find_by(url: href))
+      elsif (redirect_link = TimelineLinkLookups.redirect(href))
         x['href']    = redirect_link.redirected_url
         x.inner_html = link_html(href) if x.text.start_with?('https://')
       elsif (
@@ -908,7 +908,7 @@ class Formatter
     doc = Nokogiri::HTML.parse(html, nil, 'utf-8')
     reference_link_url = detach_reference_link(doc)
 
-    if status.references.exists?
+    if status.persisted_references?
       insert_remote_reference_link(doc, reference_link_url || status.url, status)
     end
 
@@ -936,7 +936,7 @@ class Formatter
     url  = account_url if account_url.present?
     path = "/posts#{path.delete_prefix('/tagged')}" if path&.start_with?('/tagged')
 
-    [EntityCache.instance.holding_account(url), path]
+    [TimelineLinkLookups.cached_entity(:holding_account_v2, url) { EntityCache.instance.holding_account(url) }, path]
   end
 
   def url_to_holding_status(url)
@@ -949,7 +949,7 @@ class Formatter
       url.delete_suffix!(path)
     end
 
-    [EntityCache.instance.holding_status(url), path]
+    [TimelineLinkLookups.cached_entity(:holding_status_v2, url) { EntityCache.instance.holding_status(url) }, path]
   end
 
   def link_to_mention(entity, linkable_accounts, **options)
