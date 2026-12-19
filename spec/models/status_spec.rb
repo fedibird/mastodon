@@ -25,9 +25,9 @@ RSpec.describe Status, type: :model do
   end
 
   describe '#reblog?' do
-    it 'returns true when the status reblogs another status' do
+    it 'identifies the status being reblogged' do
       subject.reblog = other
-      expect(subject.reblog?).to be true
+      expect(subject.reblog?).to eq(other)
     end
 
     it 'returns false if the status is self-contained' do
