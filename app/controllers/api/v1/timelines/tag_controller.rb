@@ -10,6 +10,8 @@ class Api::V1::Timelines::TagController < Api::BaseController
     cache_if_unauthenticated!
     @statuses = load_statuses
 
+    return render_statuses if @statuses.empty?
+
     TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?) { render_statuses }
   end
 
@@ -18,6 +20,8 @@ class Api::V1::Timelines::TagController < Api::BaseController
   def render_statuses
     if compact?
       render json: CompactStatusesPresenter.new(statuses: @statuses), serializer: REST::CompactStatusesSerializer, application_name: doorkeeper_token&.application&.name
+    elsif @statuses.empty?
+      render json: []
     else
       account_ids = @statuses.filter(&:quote?).map { |status| status.quote.account_id }.uniq
 

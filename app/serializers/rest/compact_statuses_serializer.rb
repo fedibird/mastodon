@@ -17,6 +17,8 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   end
 
   def referenced_statuses
+    return [] if referenced_status_ids.empty?
+
     records = Status.where(id: referenced_status_ids).to_a
     Status.preload_cacheable_associations(records) if TimelineLinkLookups.parsed_links && records.any?
 
@@ -44,6 +46,8 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   end
 
   def source_accounts
+    return [] if source_accounts_ids.empty?
+
     @source_accounts ||= begin
       accounts = Account.where(id: source_accounts_ids).preload(:account_stat)
       if TimelineLinkLookups.profiles

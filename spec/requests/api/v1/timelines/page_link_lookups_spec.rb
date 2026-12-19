@@ -100,3 +100,33 @@ RSpec.describe TimelineLinkLookups do
     end
   end
 end
+
+RSpec.describe 'Empty timeline pages', type: :request do
+  let(:user) { Fabricate(:user) }
+  let(:list) { Fabricate(:list, account: user.account) }
+  let(:token) { Fabricate(:accessible_access_token, resource_owner_id: user.id, scopes: 'read') }
+  let(:headers) { { 'Authorization' => "Bearer #{token.token}" } }
+
+  [false, true].each do |compact|
+    it "skips link and relationship work without changing empty responses (compact=#{compact})" do
+      expected = compact ? { statuses: [], referenced_statuses: [], accounts: [], relationships: [] } : []
+      paths = ['home', "list/#{list.id}", 'tag/unusedpagelinks']
+      expect(TimelineLinkLookups).not_to receive(:for_page)
+      expect(StatusRelationshipsPresenter).not_to receive(:new)
+      expect(AccountRelationshipsPresenter).not_to receive(:new)
+
+      paths.each do |path|
+        get "/api/v1/timelines/#{path}", params: { compact: compact }, headers: headers
+        expect(response).to have_http_status(:ok)
+        expect(body_as_json).to eq(expected)
+        expect(response.headers['Link']).to be_nil
+      end
+
+      redis.set("account:#{user.account_id}:regeneration", '1', ex: 300)
+      get '/api/v1/timelines/home', params: { compact: compact }, headers: headers
+      expect(response).to have_http_status(:partial_content)
+      expect(body_as_json).to eq(expected)
+      expect(response.headers['Link']).to be_nil
+    end
+  end
+end
