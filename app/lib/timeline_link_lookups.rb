@@ -9,6 +9,42 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
 
   MAX_URLS = 512
 
+  # Process-local, bounded memoization of syntax only. Never retain models,
+  # resolved targets, viewer state or a mutable Addressable::URI.
+  class ProfileLinks
+    MAX_ENTRIES = 1024
+    MAX_BYTES = 1024
+
+    Link = Data.define(:url, :host, :port, :fragment) do
+      def to_s
+        url
+      end
+    end
+
+    def initialize
+      @entries = {}
+      @lock = Mutex.new
+    end
+
+    def fetch(url)
+      return yield if url.bytesize > MAX_BYTES
+
+      cached = @lock.synchronize { @entries[url] }
+      return cached if cached
+
+      uri = yield
+      return uri if uri.userinfo || uri.to_s.bytesize > MAX_BYTES
+
+      link = Link.new(uri.to_s.freeze, uri.host&.freeze, uri.port, uri.fragment&.freeze)
+      @lock.synchronize do
+        @entries.shift if @entries.size >= MAX_ENTRIES
+        @entries[url] = link
+      end
+    end
+  end
+
+  PROFILE_LINKS = ProfileLinks.new
+
   class << self
     def for_page(statuses, authenticated: false, &block)
       # Sanitize keeps mutable transformer state. Never share an instance
@@ -164,27 +200,31 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
         break if urls.size >= MAX_URLS
         next if account.local? || account.suspended?
 
-        collect(urls, account.note)
+        collect(urls, account.note, profile: true)
         fields = account.fields
         memo[account] = { fields: fields }
-        fields.each { |field| collect(urls, field.value) }
+        fields.each { |field| collect(urls, field.value, profile: true) }
       end
       urls
     end
 
-    def collect(urls, html)
+    def collect(urls, html, profile: false)
       return if urls.size >= MAX_URLS || html.blank?
 
       html.scan(/\bhref\s*=\s*["']([^"']+)["']/i) do |(href)|
-        add_url(urls, CGI.unescapeHTML(href))
+        add_url(urls, CGI.unescapeHTML(href), profile: profile)
         break if urls.size >= MAX_URLS
       end
     end
 
-    def add_url(urls, url)
+    def add_url(urls, url, profile: false)
       return if urls.size >= MAX_URLS || url.nil? || !url.start_with?('https://', 'http://') || url.bytesize > 4096 || url.include?("\0")
 
-      urls[url] ||= Addressable::URI.parse(url).normalize
+      urls[url] ||= if profile
+                      PROFILE_LINKS.fetch(url) { Addressable::URI.parse(url).normalize }
+                    else
+                      Addressable::URI.parse(url).normalize
+                    end
     rescue ArgumentError, Addressable::URI::InvalidURIError, IDN::Idna::IdnaError
       nil
     end
