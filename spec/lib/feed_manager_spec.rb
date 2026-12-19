@@ -12,6 +12,28 @@ RSpec.describe FeedManager do
     expect(FeedManager::REBLOG_FALLOFF).to be <= FeedManager::MAX_ITEMS
   end
 
+  describe '#populate_home' do
+    it 'loads tags for the whole followee batch before building filters' do
+      viewer = Fabricate(:user).account
+      author = Fabricate(:account)
+      viewer.follow!(author)
+      tagged = Fabricate(:status, account: author)
+      tagged.tags << Fabricate(:tag)
+      untagged = Fabricate(:status, account: author)
+      manager = FeedManager.instance
+
+      expect(manager).to receive(:build_crutches).once.and_wrap_original do |method, receiver_id, statuses|
+        expect(statuses.map(&:id)).to contain_exactly(tagged.id, untagged.id)
+        expect(statuses.map { |status| status.association(:tags).loaded? }).to all(be(true))
+        method.call(receiver_id, statuses)
+      end
+
+      manager.populate_home(viewer)
+
+      expect(redis.zrange(manager.key(:home, viewer.id), 0, -1)).to contain_exactly(tagged.id.to_s, untagged.id.to_s)
+    end
+  end
+
   describe '#key' do
     subject { FeedManager.instance.key(:home, 1) }
 

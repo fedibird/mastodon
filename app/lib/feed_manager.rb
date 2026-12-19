@@ -303,7 +303,7 @@ class FeedManager
     end
 
     account.delivery_following.includes(:account_stat).find_each do |target_account|
-      query = target_account.statuses.without_link_boost_wrappers.list_eligible_visibility.includes(reblog: :account).limit(limit)
+      query = target_account.statuses.without_link_boost_wrappers.list_eligible_visibility.includes(:tags, reblog: :account).limit(limit)
 
       over_limit ||= redis.zcard(timeline_key) >= limit
       if over_limit
