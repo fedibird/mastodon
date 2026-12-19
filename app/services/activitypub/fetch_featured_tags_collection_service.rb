@@ -109,6 +109,7 @@ class ActivityPub::FetchFeaturedTagsCollectionService < BaseService
 
     names.each do |name|
       tag = tags_by_name[name]
+      next if tag.nil?
 
       FeaturedTag.create!(
         account: @account,
