@@ -26,6 +26,7 @@ RSpec.describe Scheduler::FollowRecommendationsScheduler do
     expect(FollowRecommendation).not_to receive(:refresh)
     refresh
 
+    expect(FollowRecommendationFilter.new('language' => 'generation').results).to be_empty
     expect(redis.zrevrange('follow_recommendations:en', 0, -1)).to eq(%w(1 5 6))
     expect(redis.zrevrange('follow_recommendations:ja', 0, -1, with_scores: true)).to eq([['1', 1.9], ['2', 1.8], ['4', 1.6]])
     expect(redis.zrevrange('follow_recommendations:fr', 0, -1)).to eq(%w(1 2 3))

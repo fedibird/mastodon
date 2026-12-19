@@ -11,7 +11,7 @@ class Scheduler::FollowRecommendationsScheduler
   # leaves some room for accounts being filtered during live access
   SET_SIZE = 100
 
-  GENERATION_KEY = 'follow_recommendations:generation'
+  GENERATION_KEY = 'follow_recommendations_generation'
 
   def perform
     # Keep the materialized views available for rollback. Build the full
