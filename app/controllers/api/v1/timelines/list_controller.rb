@@ -9,6 +9,12 @@ class Api::V1::Timelines::ListController < Api::BaseController
   after_action :insert_pagination_headers, unless: -> { @statuses.empty? }
 
   def show
+    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?) { render_statuses }
+  end
+
+  private
+
+  def render_statuses
     if compact?
       render json: CompactStatusesPresenter.new(statuses: @statuses), serializer: REST::CompactStatusesSerializer, application_name: doorkeeper_token&.application&.name
     else
@@ -17,8 +23,6 @@ class Api::V1::Timelines::ListController < Api::BaseController
       render json: @statuses, each_serializer: REST::StatusSerializer, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(account_ids, current_user&.account_id), application_name: doorkeeper_token&.application&.name
     end
   end
-
-  private
 
   def set_list
     @list = List.where(account: current_account).find(params[:id])
