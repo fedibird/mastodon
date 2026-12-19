@@ -18,15 +18,14 @@ class FollowRecommendationQuery
                (1.0 + sum(t.reblogs_count + t.favourites_count + t.emoji_reactions_count)), 'most_interactions'
         FROM statuses s JOIN status_stats t ON t.status_id = s.id
         WHERE s.id >= ((date_part('epoch', now() - interval '30 days') * 1000)::bigint << 16)
-          AND t.status_id >= ((date_part('epoch', now() - interval '30 days') * 1000)::bigint << 16)
         GROUP BY s.account_id HAVING sum(t.reblogs_count + t.favourites_count + t.emoji_reactions_count) >= 5
       ) contributions
       GROUP BY account_id
     ), eligible AS MATERIALIZED (
-      SELECT scores.* FROM scores JOIN accounts a ON a.id=scores.account_id
+      SELECT scores.* FROM scores JOIN accounts a ON a.id = scores.account_id
       WHERE a.suspended_at IS NULL AND a.silenced_at IS NULL AND a.moved_to_account_id IS NULL
         AND a.discoverable AND NOT a.locked
-        AND NOT EXISTS (SELECT FROM follow_recommendation_suppressions x WHERE x.account_id=a.id)
+        AND NOT EXISTS (SELECT FROM follow_recommendation_suppressions x WHERE x.account_id = a.id)
     )
     SELECT e.account_id, e.rank, e.reason, summary.language
     FROM eligible e
@@ -34,7 +33,7 @@ class FollowRecommendationQuery
       SELECT mode() WITHIN GROUP (ORDER BY recent.language) AS language
       FROM (
         SELECT language, sensitive FROM statuses
-        WHERE account_id=e.account_id AND deleted_at IS NULL AND reblog_of_id IS NULL
+        WHERE account_id = e.account_id AND deleted_at IS NULL AND reblog_of_id IS NULL
         ORDER BY id DESC LIMIT 20
       ) recent
       HAVING mode() WITHIN GROUP (ORDER BY recent.sensitive) = false
@@ -44,9 +43,11 @@ class FollowRecommendationQuery
 
   def self.call
     FollowRecommendation.connection_pool.with_connection do |connection|
+      # SET LOCAL must not alter a transaction owned by the caller.
+      next connection.select_all(SQL, name).to_a if connection.transaction_open?
+
       connection.transaction do
-        connection.execute('SET LOCAL max_parallel_workers_per_gather = 0')
-        connection.execute("SET LOCAL work_mem = '64MB'")
+        connection.execute("SET LOCAL work_mem = '32MB'")
         connection.execute('SET LOCAL jit = off')
         connection.select_all(SQL, name).to_a
       end
