@@ -11,7 +11,9 @@ RSpec.describe 'Timeline page link lookups', type: :request do
   before do
     4.times do |i|
       author = Fabricate(:account, domain: "server#{i}.example", note: %(<a href="https://note.example/#{i}">note</a>))
+      author.update!(fields: [{ 'name' => 'Web', 'value' => %(<a href="https://field.example/#{i}">field</a>) }])
       post = Fabricate(:status, account: author, text: %(<p><a href="https://short.example/#{i}">url</a></p>), tags: [tag])
+      redis.set("statuses/#{post.id}/processing", '1', ex: 300) if i == 1
       redis.zadd(FeedManager.instance.key(:home, user.account_id), post.id, post.id)
       redis.zadd(FeedManager.instance.key(:list, list.id), post.id, post.id)
     end
@@ -21,7 +23,8 @@ RSpec.describe 'Timeline page link lookups', type: :request do
   def fetch_page(path, compact, headers)
     get "/api/v1/timelines/#{path}", params: { limit: 4, compact: compact }, headers: headers
     expect(response).to have_http_status(:ok)
-    expect((compact ? body_as_json[:statuses] : body_as_json).size).to eq(4)
+    statuses = compact ? body_as_json[:statuses] : body_as_json
+    expect(statuses.pluck(:processing)).to contain_exactly(true, false, false, false)
     [response.body, response.headers['Link'].to_s]
   end
 
@@ -46,7 +49,53 @@ RSpec.describe 'Timeline page link lookups', type: :request do
         end
 
         expect(names.count('RedirectLink Load')).to eq(1)
+        expect(TimelineLinkLookups.processing_flags).to be_nil
         expect(TimelineLinkLookups.profiles).to be_nil
+      end
+    end
+  end
+end
+
+RSpec.describe TimelineLinkLookups do
+  it 'pipelines unique status and boost flags once, then falls back for other IDs' do
+    connection = double('Redis')
+    pipeline = double('pipeline')
+    expect(connection).to receive(:pipelined).once.and_yield(pipeline).and_return([false, true])
+    expect(pipeline).to receive(:exists?).with('statuses/11/processing').ordered
+    expect(pipeline).to receive(:exists?).with('statuses/12/processing').ordered
+    expect(connection).to receive(:exists?).with('statuses/13/processing').and_return(true)
+
+    described_class.set(processing_ids: [11, 12], processing_flags: nil) do
+      expect(described_class.processing(11, connection)).to be(false)
+      expect(described_class.processing(12, connection)).to be(true)
+      expect(described_class.processing(11, connection)).to be(false)
+      expect(described_class.processing(13, connection)).to be(true)
+    end
+  end
+
+  it 'reuses field objects only within the page and still hides suspended fields' do
+    account = Fabricate(:account, fields: [{ 'name' => 'Web', 'value' => 'test' }])
+    serializer = REST::AccountSerializer.new(account)
+    described_class.set(profiles: {}.compare_by_identity) do
+      fields = serializer.fields
+      expect(fields.map(&:name)).to eq(['Web'])
+      expect(serializer.fields).to equal(fields)
+      allow(account).to receive(:suspended?).and_return(true)
+      expect(serializer.fields).to be_empty
+    end
+    expect(described_class.profiles).to be_nil
+  end
+
+  it 'preloads local users and their roles on compact pages' do
+    role = UserRole.create!(name: 'Timeline role')
+    posts = Array.new(3) { Fabricate(:status, account: Fabricate(:user, role: role).account) }
+    presenter = CompactStatusesPresenter.new(statuses: posts)
+    described_class.for_page(posts) do
+      authors = REST::CompactStatusesSerializer.new(presenter).source_accounts
+      expect(authors.size).to eq(3)
+      authors.each do |author|
+        expect(author.association(:user)).to be_loaded
+        expect(author.user.association(:role)).to be_loaded
       end
     end
   end

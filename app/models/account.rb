@@ -787,7 +787,8 @@ class Account < ApplicationRecord
   end
 
   def emojifiable_text
-    [note, display_name, followed_message, fields.map(&:name), fields.map(&:value)].join(' ')
+    profile_fields = TimelineLinkLookups.profile(self, :fields) { fields }
+    [note, display_name, followed_message, profile_fields.map(&:name), profile_fields.map(&:value)].join(' ')
   end
 
   def clean_feed_manager

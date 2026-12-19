@@ -82,7 +82,7 @@ class REST::StatusSerializer < ActiveModel::Serializer
   end
 
   def processing
-    redis.exists?("statuses/#{object.id}/processing")
+    TimelineLinkLookups.processing(object.id, redis)
   end
 
   def in_reply_to_id
