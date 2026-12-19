@@ -187,10 +187,13 @@ class Status < ApplicationRecord
   }
   scope :unset_searchability, -> { where(searchability: nil, reblog_of_id: nil) }
   scope :indexable, -> { without_reblogs.where(visibility: :public).joins(:account).where(account: { indexable: true }) }
-  # Keep visibility as a filter during home regeneration. With a plain IN,
-  # PostgreSQL 18 can scan statuses_pkey across all authors for an ID range
-  # instead of using the (account_id, id, ...) index for the followed author.
-  scope :list_eligible_visibility, -> { where('(statuses.visibility IN (?)) IS TRUE', visibilities.values_at(*FOLLOWER_VISIBILITY)) }
+  # Keep visibility as a filter during feed regeneration and merges. With a
+  # plain IN or equality, PostgreSQL 18 can scan statuses_pkey across all
+  # authors for an ID range instead of using the (account_id, id, ...) index.
+  scope :list_eligible_visibility, ->(public_only: false) {
+    allowed = public_only ? %w(public) : FOLLOWER_VISIBILITY
+    where('(statuses.visibility IN (?)) IS TRUE', visibilities.values_at(*allowed))
+  }
   # One residual predicate. It is not part of default_scope, so note queries
   # keep their existing indexes and only drop a stored page at the call site.
   scope :without_unreleased_pages, -> { where("#{table_name}.ap_object_type IS DISTINCT FROM 'page'") }
