@@ -8,7 +8,7 @@ class FollowRecommendationQuery
   # Keep negative corrections and reactions on older posts within the window.
   # Materialize the two contributions independently of the final grouping
   # so a Merge Append need not keep both sets of workers waiting on readers.
-  SQL = <<~SQL.freeze
+  ELIGIBLE_SQL = <<~SQL.freeze
     WITH contributions AS MATERIALIZED (
       SELECT f.target_account_id AS account_id,
              count(f.id) / (1.0 + count(f.id)) AS points, 'most_followed' AS reason
@@ -32,8 +32,9 @@ class FollowRecommendationQuery
         AND a.discoverable AND NOT a.locked
         AND NOT EXISTS (SELECT FROM follow_recommendation_suppressions x WHERE x.account_id = a.id)
     )
-    SELECT e.account_id, e.rank, e.reason, summary.language
-    FROM eligible e
+  SQL
+
+  SUMMARY_SQL = <<~SQL.freeze
     CROSS JOIN LATERAL (
       SELECT mode() WITHIN GROUP (ORDER BY recent.language) AS language
       FROM (
@@ -43,19 +44,96 @@ class FollowRecommendationQuery
       ) recent
       HAVING mode() WITHIN GROUP (ORDER BY recent.sensitive) = false
     ) summary
+  SQL
+
+  SQL = <<~SQL.freeze
+    #{ELIGIBLE_SQL}
+    SELECT e.account_id, e.rank, e.reason, summary.language
+    FROM eligible e
+    #{SUMMARY_SQL}
     ORDER BY e.rank DESC
   SQL
 
+  CANDIDATES_SQL = "#{ELIGIBLE_SQL} SELECT * FROM eligible ORDER BY rank DESC".freeze
+  PARALLEL_THRESHOLD = 1_000
+
   def self.call
     FollowRecommendation.connection_pool.with_connection do |connection|
-      # SET LOCAL must not alter a transaction owned by the caller.
+      # A caller's transaction may contain uncommitted changes.
       next connection.select_all(SQL, name).to_a if connection.transaction_open?
 
-      connection.transaction do
+      connection.transaction(isolation: :repeatable_read) do
         connection.execute("SET LOCAL work_mem = '32MB'")
         connection.execute('SET LOCAL jit = off')
-        connection.select_all(SQL, name).to_a
+        candidates = connection.select_all(CANDIDATES_SQL, name).to_a
+        new(connection).filter(candidates)
       end
     end
+  end
+
+  def initialize(connection)
+    @connection = connection
+  end
+
+  def filter(candidates)
+    return [] if candidates.empty?
+
+    ids = candidates.map { |row| row.fetch('account_id') }
+    languages = if ids.size < PARALLEL_THRESHOLD
+                  summaries(@connection, ids)
+                else
+                  parallel_summaries(ids)
+                end
+
+    candidates.filter_map do |row|
+      id = row.fetch('account_id')
+      row.merge('language' => languages[id]) if languages.key?(id)
+    end
+  end
+
+  private
+
+  # Hold the exporting transaction open until both readers finish. Never
+  # publish partial results if either reader fails.
+  def parallel_summaries(ids)
+    snapshot = @connection.select_value('SELECT pg_export_snapshot()')
+    left, right = ids.each_slice((ids.size + 1) / 2).to_a
+    helper = Thread.new do
+      Thread.current.report_on_exception = false
+      Rails.application.executor.wrap { read_snapshot(snapshot, right) }
+    end
+    begin
+      first = summaries(@connection, left)
+    ensure
+      ActiveSupport::Dependencies.interlock.permit_concurrent_loads { helper.join }
+    end
+    first.merge!(helper.value || summaries(@connection, right))
+  end
+
+  def read_snapshot(snapshot, ids)
+    pool = FollowRecommendation.connection_pool
+    begin
+      connection = pool.checkout(0)
+    rescue ActiveRecord::ConnectionTimeoutError
+      return nil
+    end
+
+    connection.transaction(isolation: :repeatable_read) do
+      connection.execute("SET TRANSACTION SNAPSHOT #{connection.quote(snapshot)}")
+      connection.execute('SET LOCAL jit = off')
+      summaries(connection, ids)
+    end
+  ensure
+    pool.checkin(connection) if connection
+  end
+
+  def summaries(connection, ids)
+    sql = <<~SQL
+      SELECT e.account_id, summary.language
+      FROM unnest($1::bigint[]) AS e(account_id)
+      #{SUMMARY_SQL}
+    SQL
+    bind = ActiveRecord::Relation::QueryAttribute.new('account_ids', "{#{ids.join(',')}}", ActiveRecord::Type::String.new)
+    connection.select_rows(sql, self.class.name, [bind]).to_h
   end
 end
