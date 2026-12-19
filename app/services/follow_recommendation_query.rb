@@ -62,18 +62,26 @@ class FollowRecommendationQuery
       # A caller's transaction may contain uncommitted changes.
       next connection.select_all(SQL, name).to_a if connection.transaction_open?
 
-      connection.transaction(isolation: :repeatable_read) do
-        connection.execute("SET LOCAL work_mem = '32MB'")
-        connection.execute('SET LOCAL jit = off')
-        candidates = connection.select_all(CANDIDATES_SQL, name).to_a
-        new(connection).filter(candidates)
-      end
+      new(connection).call
     end
   end
 
   def initialize(connection)
     @connection = connection
   end
+
+  def call
+    @connection.transaction(isolation: :repeatable_read) do
+      @connection.execute("SET LOCAL work_mem = '32MB'")
+      @connection.execute('SET LOCAL jit = off')
+      filter(@connection.select_all(CANDIDATES_SQL, self.class.name).to_a)
+    end
+  ensure
+    # Release our backend before joining a reader still waiting on PgBouncer.
+    ActiveSupport::Dependencies.interlock.permit_concurrent_loads { @helper&.join }
+  end
+
+  private
 
   def filter(candidates)
     return [] if candidates.empty?
@@ -91,38 +99,50 @@ class FollowRecommendationQuery
     end
   end
 
-  private
-
-  # Hold the exporting transaction open until both readers finish. Never
-  # publish partial results if either reader fails.
+  # Checking out a client does not guarantee a server slot in transaction
+  # pooling. Only delegate after the reader has pinned its own backend.
   def parallel_summaries(ids)
     snapshot = @connection.select_value('SELECT pg_export_snapshot()')
+    ready = Queue.new
+    proceed = Queue.new
     left, right = ids.each_slice((ids.size + 1) / 2).to_a
-    helper = Thread.new do
+    @helper = Thread.new do
       Thread.current.report_on_exception = false
-      Rails.application.executor.wrap { read_snapshot(snapshot, right) }
-    end
-    begin
-      first = summaries(@connection, left)
+      Rails.application.executor.wrap { read_snapshot(snapshot, right, ready, proceed) }
     ensure
-      ActiveSupport::Dependencies.interlock.permit_concurrent_loads { helper.join }
+      ready.close
     end
-    first.merge!(helper.value || summaries(@connection, right))
+
+    available = ActiveSupport::Dependencies.interlock.permit_concurrent_loads { ready.pop(timeout: 2) }
+    unless available
+      proceed.close
+      return summaries(@connection, ids)
+    end
+
+    proceed << true
+    first = summaries(@connection, left)
+    second = ActiveSupport::Dependencies.interlock.permit_concurrent_loads { @helper.value }
+    first.merge!(second)
+  ensure
+    proceed&.close
   end
 
-  def read_snapshot(snapshot, ids)
+  def read_snapshot(snapshot, ids, ready, proceed)
     pool = FollowRecommendation.connection_pool
-    begin
-      connection = pool.checkout(0)
-    rescue ActiveRecord::ConnectionTimeoutError
-      return nil
-    end
-
+    delegated = false
+    connection = pool.checkout(0)
     connection.transaction(isolation: :repeatable_read) do
+      connection.execute('SET TRANSACTION READ ONLY')
+      ready << true
+      next unless proceed.pop
+
+      delegated = true
       connection.execute("SET TRANSACTION SNAPSHOT #{connection.quote(snapshot)}")
       connection.execute('SET LOCAL jit = off')
       summaries(connection, ids)
     end
+  rescue ActiveRecord::ConnectionNotEstablished, ActiveRecord::StatementInvalid, ActiveRecord::ConnectionTimeoutError
+    raise if delegated
   ensure
     pool.checkin(connection) if connection
   end

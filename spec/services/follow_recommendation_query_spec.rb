@@ -138,6 +138,31 @@ RSpec.describe FollowRecommendationQuery do
       expect { result }.to raise_error(ActiveRecord::StatementInvalid)
     end
 
+    it 'releases the exporting transaction before joining a client that cannot obtain a server slot' do
+      pool = FollowRecommendation.connection_pool
+      released = Queue.new
+      leader = Thread.current
+      listener = lambda do |*args|
+        released << true if Thread.current == leader && args.last[:sql] == 'COMMIT'
+      end
+
+      allow(pool).to receive(:checkout).and_call_original
+      expect(pool).to receive(:checkout).with(0).and_wrap_original do |checkout, timeout|
+        checkout.call(timeout).tap do |connection|
+          allow(connection).to receive(:execute).and_wrap_original do |execute, sql, *args|
+            raise 'still holding the exporting transaction' unless released.pop(timeout: 8)
+
+            execute.call(sql, *args)
+          end
+          expect(connection).not_to receive(:select_rows)
+        end
+      end
+
+      ActiveSupport::Notifications.subscribed(listener, 'sql.active_record') do
+        expect(result).to eq(expected)
+      end
+    end
+
     it 'finishes on the original connection when no second connection is available' do
       pool = FollowRecommendation.connection_pool
       allow(pool).to receive(:checkout).and_call_original
