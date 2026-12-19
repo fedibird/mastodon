@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'digest/sha2'
 require 'singleton'
 
 class Formatter
@@ -8,6 +9,39 @@ class Formatter
 
   include ActionView::Helpers::TextHelper
   include StatusesHelper
+
+  # Only the strict sanitizer's output is independent of the viewer and
+  # current link targets. Keep it local to this process and code version.
+  class ProfileFragments
+    MAX_ENTRIES = 1024
+    MAX_BYTES = 4096
+
+    def initialize
+      @entries = {}
+      @lock = Mutex.new
+    end
+
+    def fetch(html)
+      return yield(html) unless html.is_a?(String) && html.bytesize.between?(1, MAX_BYTES) && html.encoding == Encoding::UTF_8 && html.valid_encoding?
+
+      source = html.frozen? ? html : html.dup.freeze
+      key = Digest::SHA256.digest(source)
+      cached = @lock.synchronize { @entries[key] }
+      return cached if cached
+
+      clean = yield(source)
+      return clean if clean.empty? || clean.bytesize > MAX_BYTES
+
+      @lock.synchronize do
+        @entries.fetch(key) do
+          @entries.shift if @entries.size >= MAX_ENTRIES
+          @entries[key] = clean.dup.freeze
+        end
+      end
+    end
+  end
+
+  PROFILE_FRAGMENTS = ProfileFragments.new
 
   NEWLINE_TAGS_RE = %r{(<br />|<br>|</p>)+}
   CLOSING_PARAGRAPH_RE = %r{</p>\z}
@@ -112,7 +146,7 @@ class Formatter
   end
 
   def simplified_format(account, **options)
-    html = account.local? ? linkify(account.note, **options) : apply_inner_link(reformat(account.note), **options)
+    html = account.local? ? linkify(account.note, **options) : apply_inner_link(reformat_profile(account.note), **options)
     html = encode_custom_emojis(html, account.emojis, options[:autoplay]) if options[:custom_emojify]
     html = apply_emoji_compatibility(html, account.emojis) if options[:emoji_compatibility]
     html.html_safe # rubocop:disable Rails/OutputSafety
@@ -148,7 +182,7 @@ class Formatter
   end
 
   def format_field(account, str, **options)
-    html = account.local? ? encode_and_link_urls(str, **options.merge(me: true, with_domain: true)) : apply_inner_link(reformat(str), **options)
+    html = account.local? ? encode_and_link_urls(str, **options.merge(me: true, with_domain: true)) : apply_inner_link(reformat_profile(str), **options)
     html = encode_custom_emojis(html, account.emojis, options[:autoplay]) if options[:custom_emojify]
     html = apply_emoji_compatibility(html, account.emojis) if options[:emoji_compatibility]
     html.html_safe # rubocop:disable Rails/OutputSafety
@@ -284,6 +318,12 @@ class Formatter
   end
 
   private
+
+  def reformat_profile(html)
+    return reformat(html) unless TimelineLinkLookups.sanitizer
+
+    PROFILE_FRAGMENTS.fetch(html) { |source| reformat(source) }
+  end
 
   def strip_break_adjacent_newline(html)
     return html if html.blank? || !html.include?('<br')

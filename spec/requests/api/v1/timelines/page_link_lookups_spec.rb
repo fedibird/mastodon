@@ -249,6 +249,63 @@ RSpec.describe REST::AccountSerializer, 'timeline thumbnail preferences' do
   end
 end
 
+RSpec.describe Formatter::ProfileFragments do
+  subject(:cache) { described_class.new }
+
+  it 'bounds immutable entries and bypasses large inputs, large results and empty results' do
+    stub_const('Formatter::ProfileFragments::MAX_ENTRIES', 2)
+    input = +'first'
+    expect(cache.fetch(input, &:itself)).to be_frozen
+    input.replace('second')
+    expect(cache.fetch('first') { raise 'miss' }).to eq('first')
+    cache.fetch(input, &:itself)
+    cache.fetch('third', &:itself)
+    expect(cache.fetch('first') { 'recomputed' }).to eq('recomputed')
+
+    long = 'x' * 4097
+    cache.fetch(long) { 'short' }
+    cache.fetch('large result') { long }
+    cache.fetch('failed') { '' }
+    [long, 'large result', 'failed'].each do |value|
+      expect(cache.fetch(value) { 'fresh' }).to eq('fresh')
+    end
+  end
+
+  it 'shares only sanitized remote HTML and rechecks redirects and edits on subsequent pages' do
+    stub_const('Formatter::PROFILE_FRAGMENTS', cache)
+    formatter = Formatter.instance
+    url = 'https://profile.example/link'
+    note = %(<p onclick="bad()"><script>bad()</script><a href="#{url}">profile</a></p>)
+    author = Fabricate(:account, domain: 'remote.example')
+    author.note = note
+    first = TimelineLinkLookups.for_page([]) { formatter.simplified_format(author, rest: true) }
+    expect(first).to include(url)
+    expect(first).not_to match(/onclick|script|bad\(\)/)
+
+    RedirectLink.create!(url: url, redirected_url: 'https://target.example/updated')
+    TimelineLinkLookups.for_page([]) do
+      expect(TimelineLinkLookups.sanitizer).not_to receive(:fragment)
+      field = formatter.format_field(author, note.dup, rest: true)
+      expect(field).to include('https://target.example/updated')
+      expect(field).not_to match(/onclick|script|bad\(\)/)
+    end
+
+    author.note = '<p>changed</p>'
+    expect(TimelineLinkLookups.for_page([]) { formatter.simplified_format(author, rest: true) }).to include('changed')
+  end
+
+  it 'does not share local profiles, posts or rendering outside timeline pages' do
+    stub_const('Formatter::PROFILE_FRAGMENTS', cache)
+    expect(cache).not_to receive(:fetch)
+    formatter = Formatter.instance
+    formatter.simplified_format(Fabricate(:account, domain: 'remote.example', note: 'outside'))
+    TimelineLinkLookups.for_page([]) do
+      formatter.simplified_format(Fabricate(:account, note: 'local'))
+      formatter.reformat('<p>post</p>')
+    end
+  end
+end
+
 RSpec.describe TimelineLinkLookups::ProfileLinks do
   subject(:cache) { described_class.new }
 
