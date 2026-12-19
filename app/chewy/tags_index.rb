@@ -53,7 +53,7 @@ class TagsIndex < Chewy::Index
     },
   }
 
-  index_scope ::Tag.listable, delete_if: ->(tag) { tag.destroyed? || !tag.listable? }
+  index_scope ::Tag.listable.within_index_length, delete_if: ->(tag) { tag.destroyed? || !tag.listable? || tag.name.length > Tag::HASHTAG_LENGTH_LIMIT }
 
   root date_detection: false do
     field :name, type: 'text', analyzer: 'content' do

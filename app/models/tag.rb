@@ -40,10 +40,15 @@ class Tag < ApplicationRecord
   HASHTAG_LAST_SEQUENCE = '([[:word:]_]*[[:alpha:]][[:word:]_]*)'
   HASHTAG_NAME_PAT = "#{HASHTAG_FIRST_SEQUENCE}|#{HASHTAG_LAST_SEQUENCE}"
 
+  HASHTAG_LENGTH_LIMIT = 512
+
   HASHTAG_RE = %r{(?:^|[^/)\w])[#＃](#{HASHTAG_NAME_PAT})}i
   HASHTAG_NAME_RE = /\A(#{HASHTAG_NAME_PAT})\z/i
   HASHTAG_INVALID_CHARS_RE = /[^[:alnum:]#{HASHTAG_SEPARATORS}]/
 
+  # Existing long tags must remain editable for moderation.
+  validates :name, length: { maximum: HASHTAG_LENGTH_LIMIT }, if: :will_save_change_to_name?
+  validates :display_name, length: { maximum: HASHTAG_LENGTH_LIMIT }, if: :will_save_change_to_display_name?
   validates :name, presence: true, format: { with: HASHTAG_NAME_RE }
   validates :display_name, format: { with: HASHTAG_NAME_RE }
   # validate :validate_name_change, if: -> { !new_record? && name_changed? }
@@ -53,6 +58,7 @@ class Tag < ApplicationRecord
   scope :unreviewed, -> { where(reviewed_at: nil) }
   scope :pending_review, -> { unreviewed.where.not(requested_review_at: nil) }
   scope :usable, -> { where(usable: [true, nil]) }
+  scope :within_index_length, -> { where('char_length(tags.name) <= ?', HASHTAG_LENGTH_LIMIT) }
   scope :listable, -> { where(listable: [true, nil]) }
   scope :trendable, -> { Setting.trendable_by_default ? where(trendable: [true, nil]) : where(trendable: true) }
   scope :not_trendable, -> { where(trendable: false) }
@@ -65,6 +71,10 @@ class Tag < ApplicationRecord
 
   def to_param
     name
+  end
+
+  def within_index_length?
+    name.length <= HASHTAG_LENGTH_LIMIT && display_name.length <= HASHTAG_LENGTH_LIMIT
   end
 
   def display_name
@@ -145,7 +155,10 @@ class Tag < ApplicationRecord
     def find_or_create_by_names(name_or_names)
       names = Array(name_or_names).map { |str| [normalize(str), str] }.uniq(&:first)
 
-      names.map do |(normalized_name, _display_name)|
+      names.filter_map do |(normalized_name, _display_name)|
+        next if normalized_name.length > HASHTAG_LENGTH_LIMIT
+
+
         # tag = matching_name(normalized_name).first || create(name: normalized_name, display_name: display_name.gsub(/[^[:alnum:]#{HASHTAG_SEPARATORS}]/, ''))
         tag = matching_name(normalized_name).first || create(name: normalized_name)
 

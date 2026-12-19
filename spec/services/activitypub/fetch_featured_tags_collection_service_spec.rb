@@ -5,6 +5,11 @@ RSpec.describe ActivityPub::FetchFeaturedTagsCollectionService, type: :service d
   let(:service) { described_class.new }
 
   describe '#process_items' do
+    it 'skips an oversized featured tag and retains its valid sibling' do
+      service.send(:process_items, [{ 'type' => 'Hashtag', 'name' => '#' + ('a' * 513) }, { 'type' => 'Hashtag', 'name' => '#kept' }])
+      expect(account.featured_tags.reload.map(&:name)).to eq(['kept'])
+    end
+
     let(:alpha) { Fabricate(:tag, name: 'alpha') }
     let(:beta) { Fabricate(:tag, name: 'beta') }
     let(:kept_tag) { Fabricate(:tag, name: 'kept') }
