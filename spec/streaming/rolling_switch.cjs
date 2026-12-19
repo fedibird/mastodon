@@ -124,7 +124,7 @@ async function route(target) {
 
 function connect(type, slot) {
   return new Promise((resolve, reject) => {
-    const stream = { data: '', type, slot };
+    const stream = { data: '', expected: [], type, slot };
     const closed = () => { stream.closed = true; if (!closing && !stream.retiring) lost++; };
     const ready = res => {
       if (res.headers['x-slot'] !== String(slot)) {
@@ -166,14 +166,21 @@ async function add(slot, n) {
   await delay(400);
 }
 
+function verifyDelivery(stream) {
+  for (const marker of stream.expected) {
+    assert.equal(stream.data.split(marker).length, 2, 'duplicate or missing ' + marker);
+  }
+}
+
 async function publish(marker) {
+  for (const c of connections) c.expected.push(marker);
   const listeners = Number(execFileSync('redis-cli', ['-p', String(redisPort), 'publish',
     'timeline:hashtag:rolltest', JSON.stringify({ event: 'delete', payload: marker })]));
   assert.ok(listeners > 0);
   await until(() => connections.every(c => c.data.includes(marker)), marker);
   await delay(100);
   assert.equal(lost, 0);
-  for (const c of connections) assert.equal(c.data.split(marker).length, 2, 'duplicate or missing delivery');
+  connections.forEach(verifyDelivery);
   console.log(marker, connections.length, 'listeners', listeners, 'lost', lost);
 }
 
@@ -226,6 +233,7 @@ async function main() {
     c.close();
   }
   await until(() => draining.every(c => c.closed) && established(green) === 0, 'drain');
+  draining.forEach(verifyDelivery);
   for (const c of draining) connections.splice(connections.indexOf(c), 1);
   candidate.kill('SIGTERM');
   await until(() => candidate.exitCode !== null || candidate.signalCode !== null, 'candidate exit');
@@ -234,6 +242,7 @@ async function main() {
   closing = true;
   connections.forEach(c => c.close());
   await until(() => connections.every(c => c.closed) && established(blue) === 0, 'client close');
+  connections.forEach(verifyDelivery);
   await delay(300);
   const lines = fs.readFileSync(path.join(dir, 'counts.log'), 'utf8').trim().split('\n');
   assert.ok(!lines.some(s => /^5/.test(s)), 'proxy 5xx');
