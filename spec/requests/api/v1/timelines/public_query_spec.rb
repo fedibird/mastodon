@@ -150,6 +150,25 @@ RSpec.describe 'Public timeline rendering' do
     expect(counts.fetch('Mention Load', 0)).to be <= 2
   end
 
+  it 'resolves cold preview cards in bulk and preserves exact card identity' do
+    posts = Array.new(8) { |i| remote_status(i) }
+    target = posts.first
+    target.update!(uri: 'https://remote.example/users/test/statuses/1')
+    target.account.update!(uri: 'https://remote.example/users/test')
+    urls = ["#{target.uri}/references", target.account.uri] + Array.new(6) { |i| "https://unseen.example/card/#{i}" }
+    posts.zip(urls).each { |post, url| post.preview_cards << Fabricate(:preview_card, url: url) }
+    allow(EntityCache.instance).to receive(:holding_status).and_call_original
+    allow(EntityCache.instance).to receive(:holding_account).and_call_original
+
+    get '/api/v1/timelines/public', params: { limit: 40 }
+    expect(response).to have_http_status(:ok)
+    cards = body_as_json.index_by { |item| item[:id] }
+    expect(cards.fetch(target.id.to_s)[:card][:status_id]).to eq(target.id.to_s)
+    expect(cards.fetch(posts.second.id.to_s)[:card][:account_id]).to eq(target.account_id.to_s)
+    expect(EntityCache.instance).not_to have_received(:holding_status)
+    expect(EntityCache.instance).not_to have_received(:holding_account)
+  end
+
   it 'loads the authors of cached statuses in one query' do
     posts = Array.new(8) { |i| remote_status(i) }
     cached = posts.each_with_index.to_h do |post, i|

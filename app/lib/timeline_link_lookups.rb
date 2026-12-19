@@ -133,6 +133,10 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
         status = item.reblog || item
 
         collect(urls, status.text) unless status.local?
+        if status.association(:preview_cards).loaded?
+          card = status.preview_card
+          add_url(urls, card.url) if card
+        end
         accounts << item.account << status.account
         break if urls.size >= MAX_URLS
       end
@@ -153,16 +157,17 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
       return if urls.size >= MAX_URLS || html.blank?
 
       html.scan(/\bhref\s*=\s*["']([^"']+)["']/i) do |(href)|
-        url = CGI.unescapeHTML(href)
-        next unless url.start_with?('https://', 'http://') && url.bytesize <= 4096 && !url.include?("\0")
-
-        begin
-          urls[url] ||= Addressable::URI.parse(url).normalize
-        rescue ArgumentError, Addressable::URI::InvalidURIError, IDN::Idna::IdnaError
-          next
-        end
+        add_url(urls, CGI.unescapeHTML(href))
         break if urls.size >= MAX_URLS
       end
+    end
+
+    def add_url(urls, url)
+      return if urls.size >= MAX_URLS || url.nil? || !url.start_with?('https://', 'http://') || url.bytesize > 4096 || url.include?("\0")
+
+      urls[url] ||= Addressable::URI.parse(url).normalize
+    rescue ArgumentError, Addressable::URI::InvalidURIError, IDN::Idna::IdnaError
+      nil
     end
   end
 end
