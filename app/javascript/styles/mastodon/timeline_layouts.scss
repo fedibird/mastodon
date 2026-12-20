@@ -23,6 +23,16 @@
   width: 100%;
   box-sizing: border-box;
 
+  // Only timeline lists have explicit tile-anchor management.
+  // Account galleries without callbacks retain native scroll anchoring.
+  // The property is not inherited. A none value on this element already
+  // excludes its descendants as candidates for the ancestor scroller, so
+  // tiles do not need their own declaration. Nested scrollers, such as a
+  // card body, keep anchoring inside themselves.
+  &--managed-anchor {
+    overflow-anchor: none;
+  }
+
   &__item,
   &__placeholder {
     box-sizing: border-box;
@@ -32,8 +42,15 @@
     min-width: 0;
   }
 
-  // Empty space is reserved for the next stream arrival, not an interactive
-  // loading skeleton. Keep it out of hit-testing and accessibility navigation.
+  // flow-root keeps the card's own margins inside the measured box. The item
+  // can then clip to its laid-out slot during momentum without the measurement
+  // collapsing to the article border box.
+  &__content {
+    display: flow-root;
+  }
+
+  // Headroom is structural, not a loading skeleton or hit target. New tiles
+  // consume it on the shortest column without moving unrelated older tiles.
   &__placeholder {
     pointer-events: none;
   }
@@ -173,8 +190,92 @@
   }
 
   &__body {
+    // Ten lines of text plus its 2px top padding; both the height guide and
+    // the actual scroll viewport use this same limit.
+    --timeline-card-body-max-height: calc(var(--content-font-size, 15px) * 13.3 + 2px);
+
+    position: relative;
     padding: 9px 10px;
     overflow-wrap: anywhere;
+  }
+
+  // Absolute positioning prevents the size guide from taking any card space.
+  // The 32px addition matches the expand button's 30px minimum height and
+  // 2px top margin. No button or scrolling CSS is added for minor overflows.
+  &__body-folded-height {
+    position: absolute;
+    width: 0;
+    height: calc(var(--timeline-card-body-max-height) + 32px);
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  &__body-scroll {
+    &:focus-visible {
+      outline: 2px solid $ui-highlight-color;
+      outline-offset: -2px;
+    }
+  }
+
+  // Preserve the clipped body's scrollTop between presses. overflow:hidden
+  // does not accept wheel/touch scrolling, so normal gestures scroll the feed.
+  // Unlike overflow:clip, it preserves a programmatically updated scrollTop.
+  &__body--scrollable &__body-scroll {
+    max-height: var(--timeline-card-body-max-height);
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  // Long-press/drag is handled by a non-passive touchmove listener. The CSS
+  // switch alone cannot retarget a touch gesture already in progress.
+  &__body--hold-active &__body-scroll,
+  &__body--scrollable &__body-scroll:focus-visible {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    outline: 2px solid $ui-highlight-color;
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 2px rgba($ui-highlight-color, 0.2);
+  }
+
+  &__body--hold-active &__body-scroll {
+    cursor: grabbing;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  &__body--expanded &__body-scroll,
+  &__body--natural &__body-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+
+  &__expand {
+    display: block;
+    margin: 2px auto 0;
+    min-width: 40px;
+    min-height: 30px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: $darker-text-color;
+    font-size: 14px;
+    line-height: 1;
+    text-align: center;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: lighten($ui-base-color, 8%);
+      color: $primary-text-color;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $ui-highlight-color;
+      outline-offset: 2px;
+    }
   }
 
   &__quote {
@@ -296,14 +397,59 @@
 
   &__reactions {
     display: flex;
-    gap: 4px;
-    align-items: center;
-    flex-wrap: wrap;
+    gap: 2px;
+    align-items: flex-start;
     padding: 2px 7px 8px;
     min-width: 0;
 
-    .reactions-bar { flex: 1; min-width: 0; }
-    .timeline-card__reaction-add { margin-inline-start: auto; }
+    .reactions-bar {
+      flex: 1 1 auto;
+      min-width: 0;
+      margin-top: 0;
+    }
+  }
+
+  &__reactions-scroll {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  &__reactions--single &__reactions-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+    touch-action: auto;
+
+    &:focus-visible {
+      outline: 2px solid $ui-highlight-color;
+      outline-offset: -2px;
+    }
+  }
+
+  &__reactions--single &__reactions-track {
+    width: max-content;
+  }
+
+  &__reactions--single .emoji-reactions-bar.reactions-bar {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    width: max-content;
+    max-width: none;
+    margin-top: 0;
+  }
+
+  &__reactions--wrapped .emoji-reactions-bar.reactions-bar {
+    flex-wrap: wrap;
+    width: auto;
+    margin-top: 0;
+  }
+
+  &__reactions-expand {
+    flex: 0 0 auto;
+    align-self: center;
+    margin: 0;
   }
 }
 

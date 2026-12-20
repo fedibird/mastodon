@@ -35,12 +35,14 @@ import user_posting_context_assignments from './user_posting_context_assignments
 import posting_identities from './posting_identities';
 import compose from './compose';
 import composers from './composers';
+import composerDraftRecovery from './composer_draft_recovery';
 import history from './history';
 import search from './search';
 import media_attachments from './media_attachments';
 import notifications from './notifications';
 import height_cache from './height_cache';
 import custom_emojis from './custom_emojis';
+import custom_emoji_catalog from './custom_emoji_catalog';
 import custom_emojis_detail from './custom_emojis_detail';
 import lists from './lists';
 import mix_timelines from './mix_timelines';
@@ -50,6 +52,7 @@ import circles from './circles';
 import circleEditor from './circle_editor';
 import circleAdder from './circle_adder';
 import filters from './filters';
+import filterClock from './filter_clock';
 import filterMatches from './filter_matches';
 import { maintainFilterMatchContent } from './filter_match_lifecycle';
 import { FILTERS_IMPORT } from '../actions/importer';
@@ -69,6 +72,7 @@ import server from './server';
 import accountContextViews from './account_context_views';
 import externalFeeds from './external_feeds';
 import externalBoosts from './external_boosts';
+import emojiMutes from './emoji_mutes';
 
 const reducers = {
   announcements,
@@ -108,12 +112,14 @@ const reducers = {
   postingIdentities: posting_identities,
   compose,
   composers,
+  composerDraftRecovery,
   history,
   search,
   media_attachments,
   notifications,
   height_cache,
   custom_emojis,
+  custom_emoji_catalog,
   custom_emojis_detail,
   identity_proofs,
   lists,
@@ -124,6 +130,7 @@ const reducers = {
   circleEditor,
   circleAdder,
   filters,
+  filterClock,
   filterMatches,
   conversations,
   suggestions,
@@ -139,6 +146,7 @@ const reducers = {
   accountContextViews,
   externalFeeds,
   externalBoosts,
+  emojiMutes,
 };
 
 const combined = combineReducers(reducers);

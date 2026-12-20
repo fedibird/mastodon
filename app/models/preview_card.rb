@@ -68,8 +68,8 @@ class PreviewCard < ApplicationRecord
 
   update_index('statuses') { statuses }
 
-  enum type: [:link, :photo, :video, :rich]
-  enum link_type: { unknown: 0, article: 1 }, _prefix: :link
+  enum :type, [:link, :photo, :video, :rich]
+  enum :link_type, { unknown: 0, article: 1 }, prefix: :link
 
   has_and_belongs_to_many :statuses
   has_one :trend, class_name: 'PreviewCardTrend', inverse_of: :preview_card, dependent: :destroy

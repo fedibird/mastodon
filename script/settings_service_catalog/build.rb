@@ -25,13 +25,14 @@ module SettingsServiceCatalog
     LEGACY_FORM_KEYS = %w(
       default_privacy default_sensitive default_language show_translation_bar
       translation_preferred_mode new_features_policy content_font_size info_font_size
-      reduce_motion
+      reduce_motion emoji_picker_prefer_personal emoji_picker_disable_personal emoji_picker_disable_standard emoji_picker_disable_actions emoji_actions_disable_personal_remove emoji_picker_lazy_load_standard
     ).freeze
     CREDENTIALS_KEYS = %w(
       default_privacy default_sensitive default_language
     ).freeze
     TRANSLATION = %w[show_translation_bar translation_preferred_mode].freeze
     LIVE_WEB_UI = %w[content_font_size info_font_size reduce_motion].freeze
+    RELOAD_ON_NEXT_PAGE = %w[emoji_picker_prefer_personal emoji_picker_disable_personal emoji_picker_disable_standard emoji_picker_disable_actions emoji_actions_disable_personal_remove emoji_picker_lazy_load_standard].freeze
     PRIVACY = %w[
       noindex hide_network hide_statuses_count hide_following_count hide_followers_count
       hide_statuses_count_from_yourself hide_following_count_from_yourself hide_followers_count_from_yourself
@@ -275,42 +276,36 @@ module SettingsServiceCatalog
     end
 
     def site_entries
-      admin = admin_keys
       consumed = user_vars + %w[notification_emails interactions]
       yaml_by_key.keys.reject { |key| consumed.include?(key) }.sort.map do |key|
         row = yaml_by_key[key]
         readers = site_reader_files(key)
-        admin_key = admin.include?(key) || readers.any? { |path| path.include?('admin') || path.include?('action_review') }
+        writer = site_writer_for(key, readers)
+        reviewed = reviewed_site(key)
         {
           'key' => "site.#{key}",
           'category' => 'site',
           'owner' => 'site',
-          'disposition' => readers.empty? && !admin_key ? 'retained_inactive' : 'site',
+          'disposition' => readers.empty? && writer.nil? ? 'retained_inactive' : 'site',
           'storage' => "unscoped settings row var=#{key}, default config/settings.yml. The same defaults hash is also the ScopedSettings fallback, so user.settings.#{key} would return this default if called.",
-          'legacy_keys' => { 'settings_var' => key, 'admin_form' => admin.include?(key) ? key : nil, 'readers' => readers }.compact,
+          'legacy_keys' => { 'settings_var' => key, 'admin_form' => writer && writer['admin_form'] ? key : nil, 'readers' => readers }.compact,
           'raw_type' => row['yaml_type'],
           'effective_type' => row['yaml_type'],
           'default_source' => "config/settings.yml defaults.#{key}",
           'read_sources' => readers.empty? ? ['no Setting.key or Setting["key"] reader found under app/'] : readers,
-          'write_sources' => if admin.include?(key)
-                               ['admin.settings Form::AdminSettings']
-                             elsif readers.any? { |path| path.include?('action_review_settings') }
-                               ['admin action review settings form']
-                             else
-                               ['no admin form in Form::AdminSettings::KEYS']
-                             end,
-          'normalization' => 'RailsSettings YAML column. Hash defaults are merged on unscoped read the same way as scoped reads.',
+          'write_sources' => [site_write_source(key, writer)],
+          'normalization' => reviewed['normalization'] || 'RailsSettings YAML column. Hash defaults are merged on unscoped read the same way as scoped reads.',
           'availability' => 'instance',
           'read_policy' => 'admin',
-          'write_policy' => admin_key ? 'admin' : 'not_writable',
-          'side_effects' => ['unscoped settings cache'],
+          'write_policy' => writer ? 'admin' : 'not_writable',
+          'side_effects' => reviewed['side_effects'] || ['unscoped settings cache'],
           'apply_hint' => readers.empty? ? 'unknown' : 'live',
           'client_reference' => ['none'],
-          'configured_vs_effective' => 'site_default_shared_with_scoped_fallback',
+          'configured_vs_effective' => reviewed['configured_vs_effective'] || 'site_default_shared_with_scoped_fallback',
           'form_status' => 'absent',
-          'source_refs' => ["config/settings.yml:#{row['line']}", admin.include?(key) ? 'app/models/form/admin_settings.rb:6' : nil].compact,
-          'audit_status' => readers.empty? && !admin.include?(key) ? 'inferred' : 'verified',
-          'notes' => site_note(key, admin.include?(key), readers),
+          'source_refs' => site_source_refs(key, row, writer),
+          'audit_status' => readers.empty? && (writer.nil? || !writer['admin_form']) ? 'inferred' : 'verified',
+          'notes' => site_note(key, writer, readers),
         }
       end
     end
@@ -455,7 +450,11 @@ module SettingsServiceCatalog
           'client_reference' => ['static_import'],
           'configured_vs_effective' => 'derived',
           'form_status' => 'absent',
-          'source_refs' => ['app/lib/translation_service.rb:70', 'app/serializers/initial_state_serializer.rb:96', 'app/javascript/mastodon/initial_state.js:17'],
+          'source_refs' => [
+            "app/lib/translation_service.rb:#{read_line('app/lib/translation_service.rb', 'def self.private_content_allowed_for')}",
+            "app/serializers/initial_state_serializer.rb:#{read_line('app/serializers/initial_state_serializer.rb', 'store[:translation_private_content_allowed]')}",
+            "app/javascript/mastodon/initial_state.js:#{read_line('app/javascript/mastodon/initial_state.js', 'export const translationPrivateContentAllowed')}",
+          ],
           'audit_status' => 'verified',
           'notes' => 'Capability flag, not a preference. Personal DeepL versus the instance backend can change it. Do not catalog it as translation_preferred_mode.',
         },
@@ -544,13 +543,14 @@ module SettingsServiceCatalog
 
     def extractor_limits
       [
-        'Haml inputs are detected with a line regex, not a Haml parser. Inputs built outside .input :name are invisible, including inputs rendered from a partial or a helper.',
+        'Haml inputs are detected with line regexes for .input :name and .range_field :name, not a Haml parser. Inputs built by other helpers or rendered from partials may be invisible.',
         'A form input is conditional while an indentation stack still holds a shallower "- if" or "- unless" line. The condition is not evaluated. The parser misses a condition in another file, a condition that is not written as "- if" or "- unless", and a commented parent whose child line is not itself a comment.',
         'Commented inputs are only those whose own line is a Haml comment. A commented parent block with an uncommented child would be counted as active.',
         'UserSettingsDecorator key lists are read from %w arrays only.',
         'JavaScript use is counted from static import { name } from an initial_state module. Re-exports, require, and string lookups are not followed. Import count zero means no such import was found, not that a runtime lookup is impossible.',
         'Redux meta hydrates the whole InitialState meta object, but preference keys are not read back from state.meta by the selectors found in this pass. dynamic_update_possible is therefore a structural observation.',
         'The checker does not boot Rails, connect to PostgreSQL, or connect to Redis.',
+        'A source_ref fails when the file is missing, the line is outside the file, or the line is blank. The checker does not compare that line to the statement it is supposed to name, so a different non-blank line still passes. The catalog test anchors NotifyService notification emails, each interactions key, translation_private_content_allowed, and Form::AdminSettings::KEYS.',
       ]
     end
 
@@ -559,6 +559,7 @@ module SettingsServiceCatalog
       return 'translation' if TRANSLATION.include?(var) || var == 'new_features_policy'
       return 'privacy' if PRIVACY.include?(var)
       return 'safety' if %w[disable_post disable_reactions emoji_reaction_fallback_policy disable_follow disable_unfollow disable_block disable_domain_block disable_report disable_clear_all_notifications disable_account_delete prohibited_visibilities prohibited_words confirm_domain_block confirm_follow_from_bot unlocked_for_official_app].include?(var)
+      return 'appearance' if var.start_with?('card_') || var.start_with?('media_display_') || var == 'crop_card_images'
       return 'timelines' if var.include?('timeline') || var == 'aggregate_reblogs' || var == 'hide_bot_on_public_timeline'
       return 'reactions' if var.include?('reaction') || var.include?('emoji')
       return 'notifications' if var.end_with?('_modal')
@@ -686,7 +687,13 @@ module SettingsServiceCatalog
       sources << 'GET /api/v1/preferences' if preferences_alias(var) && !var.start_with?('auto_play_')
       sources << 'GET /api/v1/preferences as part of reading:autoplay:gifs' if var.start_with?('auto_play_')
       sources << 'GET /api/v1/accounts/verify_credentials source' if credentials_alias(var)
-      sources << "static JS import #{js['export']} (#{js['importers']} importers)" if js && js['importers'].positive?
+      if js && js['importers'].positive?
+        sources << if var == 'crop_card_images'
+                     "static JS import cropCardImages (#{js['importers']} importers) for compact timeline cards only"
+                   else
+                     "static JS import #{js['export']} (#{js['importers']} importers)"
+                   end
+      end
       sources << 'static JS export with no import found' if js && js['importers'].zero?
       sources << 'server CSS variables in account_theme_valiables' if css
       sources << 'server HTML body class or theme stylesheet' if html.any? || var == 'theme'
@@ -699,7 +706,10 @@ module SettingsServiceCatalog
     def write_sources_for(var, forms)
       sources = []
       if @facts[:permit]['scalars'].include?(var)
-        pages = forms.reject { |field| field['commented'] }.map { |field| field['path'][%r{preferences/(\w+)/}, 1] || 'preferences' }.uniq
+        pages = forms.reject { |field| field['commented'] }.map do |field|
+          field['path'][%r{preferences/(\w+)/}, 1] ||
+            (field['path'].include?('custom_emojis/settings/') ? 'custom_emojis' : 'preferences')
+        end.uniq
         form_source = if LEGACY_FORM_KEYS.include?(var)
                         if pages.empty?
                           'permitted on preferences update and saved through LegacyWriter when the form passes one, but no active input submits it'
@@ -740,6 +750,10 @@ module SettingsServiceCatalog
         'Stored as submitted, including nil for the language-detection option. The getter does not cascade. preferred_posting_language does.'
       when 'emoji_reaction_fallback_policy'
         'The safety form stores allow or deny only, and stores ask only when the reaction picker can confirm it. Any other submitted value is rejected and not coerced. A missing row, nil, and a stored value other than allow, ask, or deny read as allow and are not rewritten. GET /api/v1/fedibird/preferences publishes the effective value. PATCH and reset reject the key because it is not in UserPreferences::WriteContract::KEYS. write_policy read_only on the definition does not itself block a write.'
+      when 'media_display_shape'
+        'MediaDisplayPreference.shape keeps square and original. Any other submitted value is stored as square, and InitialState applies the same fallback when a row already holds another value.'
+      when 'media_display_size'
+        'MediaDisplayPreference.size keeps small, medium, large, and max. Any other submitted value is stored as small, and InitialState applies the same fallback when a row already holds another value.'
       when 'prohibited_words'
         'Stored as a string. InitialState and post services split on comma, strip, and drop blanks. The split array is not what is stored.'
       when 'prohibited_visibilities'
@@ -747,6 +761,12 @@ module SettingsServiceCatalog
       else
         if NUMERIC_STRINGS.include?(var)
           'Listed in STRING_KEYS, so the decorator stores the form value without Integer() or Float(). YAML defaults are numeric. After a Rails save the stored YAML value can be a string. CSS interpolates either. max_frequently_used_emojis is also validated as a number on User and Number()-cast once in initial_state.js.'
+        elsif var == 'emoji_picker_disable_personal'
+          'LegacyWriter casts Simple Form 0 and 1 to boolean before Writer stores it. A missing row uses false from settings.yml, retaining personal mode. A stored true disables personal stock work. When the standard picker is also disabled, no picker appears and new emoji reactions are rejected. The saved set remains intact.'
+        elsif var == 'emoji_picker_disable_standard'
+          'LegacyWriter casts Simple Form 0 and 1 to boolean before Writer stores it. A missing row uses false from settings.yml. A stored true suppresses standard picker modules and catalog loading. With personal sets disabled too, the picker is hidden and new emoji reactions are rejected after the next full page load.'
+        elsif RELOAD_ON_NEXT_PAGE.include?(var)
+          'LegacyWriter casts Simple Form 0 and 1 with ActiveModel::Type::Boolean before Writer stores a boolean. The string 0 is not stored. A missing row uses the settings.yml default. A stored false stays false. The next full page load applies the value. Saving does not unload a standard picker module that has already been fetched.'
         elsif group == 'boolean'
           'ActiveModel::Type::Boolean on write. Simple Form sends 0 or 1. Read returns the stored YAML boolean or the YAML default. No integer cast; INTEGER_KEYS is empty.'
         elsif group == 'string'
@@ -792,7 +812,16 @@ module SettingsServiceCatalog
                   if CREDENTIALS_KEYS.include?(var)
                     form_effects << 'Credentials LegacyWriter: a real change advances revision and after COMMIT runs rewrite_cache, legacy cache delete, and preferences_changed; a same-value resubmit does not. ActivityPub distribution is enqueued after a successful save, including when every key is a no-op'
                   end
-                  form_effects << 'UserSettingsDecorator without a LegacyWriter refuses a non-nil nine-key write before saving anything'
+                  form_effects << 'UserSettingsDecorator without a LegacyWriter refuses a non-nil contract-key write before saving anything'
+                  if var == 'emoji_picker_disable_standard'
+                    form_effects << 'the next full page load stops standard picker module and catalog preloading; with personal sets also disabled, the emoji reaction API denies additions while still permitting removal'
+                  elsif var == 'emoji_picker_disable_personal'
+                    form_effects << 'the next full page load disables personal stock requests and subscriptions; saved personal sets remain intact'
+                  elsif var == 'emoji_actions_disable_personal_remove'
+                    form_effects << 'the next full page load stops the emoji action menu from removing a personal-set registration; adding to a set and the personal set editor stay available'
+                  elsif RELOAD_ON_NEXT_PAGE.include?(var)
+                    form_effects << 'saving does not unload an already fetched standard emoji picker module; the next full page load applies the effective value'
+                  end
                   form_effects
                 else
                   ['settings row update and Rails.cache.write in ScopedSettings#[]=']
@@ -829,6 +858,7 @@ module SettingsServiceCatalog
 
     def apply_hint_for(var, js, css, html, initial)
       return 'unknown' if var == 'enable_local_timeline'
+      return 'reload' if RELOAD_ON_NEXT_PAGE.include?(var)
       return 'live' if LIVE_WEB_UI.include?(var)
       return 'reload' if css || html.any? || var == 'theme' || var == 'system_font_ui'
       return 'live' if var == 'hide_personal_from_account'
@@ -912,6 +942,10 @@ module SettingsServiceCatalog
       refs << "app/controllers/application_controller.rb:#{@facts[:html_classes]['theme_line']}" if var == 'theme'
       refs << 'app/lib/translation_preferences.rb:11' if var == 'show_translation_bar'
       refs << 'app/lib/translation_preferences.rb:36' if var == 'translation_preferred_mode'
+      if var == 'crop_card_images'
+        refs << "app/javascript/mastodon/components/status.js:#{read_line('app/javascript/mastodon/components/status.js', 'cropImages: cropCardImages')}"
+        refs << "app/javascript/mastodon/components/media_gallery.js:#{read_line('app/javascript/mastodon/components/media_gallery.js', 'this.props.cropImages ?? cropImages')}"
+      end
       refs.compact.uniq
     end
 
@@ -933,6 +967,21 @@ module SettingsServiceCatalog
       end
       if var == 'default_search_searchability'
         parts << 'InitialState search.default_searchability uses this user setting. InitialState compose.default_searchability uses accounts.searchability. The composer reducer default before hydrate is private. These are different values.'
+      end
+      if var == 'crop_card_images'
+        parts << 'Independent of user.crop_images. Status passes cropCardImages as the cropImages prop for a compact timeline card. MediaGallery uses that prop before its own cropImages import, so the regular timeline crop setting stays unchanged. initial_state.js falls back to true when the meta value is missing, and the YAML default is true.'
+      end
+      if var.start_with?('card_') || var.start_with?('media_display_')
+        parts << 'Outside UserPreferences::Reader. The appearance form writes ScopedSettings through UserSettingsDecorator, and the WebUI reads InitialState after reload. Invalid media shape or size falls back to square or small. Toolbar changes on a media screen do not write these defaults.'
+      end
+      if var == 'emoji_picker_disable_standard'
+        parts << 'A stored true hides the standard mode, skips the standard picker module and custom picker catalog loading, and forces personal-only mode. If the personal picker is also disabled, all picker triggers disappear and new emoji reactions are rejected at the API. Existing reactions can still be viewed and removed.'
+      elsif var == 'emoji_picker_disable_personal'
+        parts << 'A stored true hides the personal mode and its management link, skips stock preload, requests, cache reads and listeners, and keeps saved sets intact. It overrides the prefer-personal setting until disabled again and the page is reloaded.'
+      elsif var == 'emoji_actions_disable_personal_remove'
+        parts << 'Reader distinguishes a missing row from a stored false. Both read as false. Form value 0 is stored as boolean false. A stored true disables removal from the emoji action menu, including keyboard and slide selection, and does not block adding to a personal set or editing it on the personal set page. The open WebUI keeps the previous value until the next full page load.'
+      elsif RELOAD_ON_NEXT_PAGE.include?(var)
+        parts << 'Reader distinguishes a missing row from a stored false. Form value 0 is stored as boolean false, not the string 0. emoji_picker_prefer_personal and emoji_picker_lazy_load_standard default off. An empty personal set does not fall through to the standard picker. Leaving lazy load off preloads on the next page load without changing the visible mode. A stored true still defers loading.'
       end
       if var == 'emoji_reaction_fallback_policy'
         parts << 'High-risk because it can change an ActivityPub Like to the post server. It does not change follower fan-out, Undo, or a native EmojiReact. The safety form warns that enforcement is off until the server flag is on, and it does not offer ask while the picker dialog is absent. InitialState meta is the effective value.'
@@ -973,10 +1022,20 @@ module SettingsServiceCatalog
     end
 
     def nested_refs(group, child, forms)
-      refs = ["config/settings.yml:#{yaml_by_key[group]['line']}", "app/lib/user_settings_decorator.rb:#{read_line('app/lib/user_settings_decorator.rb', 'NESTED_KEYS = %w(')}", "app/controllers/settings/preferences_controller.rb:#{@facts[:permit]['line']}", 'app/services/notify_service.rb:78']
+      refs = ["config/settings.yml:#{yaml_by_key[group]['line']}", "app/lib/user_settings_decorator.rb:#{read_line('app/lib/user_settings_decorator.rb', 'NESTED_KEYS = %w(')}", "app/controllers/settings/preferences_controller.rb:#{@facts[:permit]['line']}", notify_source_ref(group, child)]
       forms.each { |field| refs << "#{field['path']}:#{field['line']}" }
       refs << "app/models/user.rb:#{read_line('app/models/user.rb', 'def allows_digest_emails?')}" if %w[digest report pending_account trends].include?(child)
       refs.uniq
+    end
+
+    def notify_source_ref(group, child)
+      path = 'app/services/notify_service.rb'
+      snippet = if group == 'notification_emails'
+                  'settings.notification_emails'
+                else
+                  "settings.interactions['#{child}']"
+                end
+      "#{path}:#{read_line(path, snippet)}"
     end
 
     def column_refs(column)
@@ -1009,10 +1068,118 @@ module SettingsServiceCatalog
       source.include?(":#{name}")
     end
 
-    def admin_keys
-      source = File.read(File.join(@root, 'app/models/form/admin_settings.rb'))
-      body = source[/KEYS = %i\(\s*(.*?)\s*\)\.freeze/m, 1]
+    def site_writer_for(key, readers)
+      return site_writer_index[key] if site_writer_index[key]
+      return nil unless readers.any? { |path| path.include?('action_review_settings') }
+
+      {
+        'label' => 'admin action review settings form',
+        'ref' => nil,
+        'admin_form' => false,
+      }
+    end
+
+    def site_writer_index
+      @site_writer_index ||= begin
+        index = {}
+        admin_settings_ref = "app/models/form/admin_settings.rb:#{read_line('app/models/form/admin_settings.rb', 'KEYS = %i(')}"
+        percent_keys('app/models/form/admin_settings.rb', /KEYS = %i\(\s*(.*?)\s*\)\.freeze/m).each do |setting_key|
+          index[setting_key] = {
+            'label' => 'admin.settings Form::AdminSettings',
+            'ref' => admin_settings_ref,
+            'admin_form' => true,
+          }
+        end
+        percent_keys('app/models/form/admin_external_content_settings.rb', /KEYS = %i\((.*?)\)\.freeze/m).each do |setting_key|
+          index[setting_key] = {
+            'label' => 'admin external content settings Form::AdminExternalContentSettings; Admin::ExternalContentSettingsController authorizes :settings, :update?',
+            'ref' => "app/models/form/admin_external_content_settings.rb:#{read_line('app/models/form/admin_external_content_settings.rb', 'KEYS = %i(')}",
+            'admin_form' => false,
+          }
+        end
+        percent_keys('app/services/group_registration_invites/update_site_defaults.rb', /KEYS = %w\(\s*(.*?)\s*\)\.freeze/m).each do |setting_key|
+          index[setting_key] = {
+            'label' => 'admin group registration invite defaults via GroupRegistrationInvites::UpdateSiteDefaults; authorize_group_admin! :group_registration_invite_defaults',
+            'ref' => "app/services/group_registration_invites/update_site_defaults.rb:#{read_line('app/services/group_registration_invites/update_site_defaults.rb', 'KEYS = %w(')}",
+            'admin_form' => false,
+          }
+        end
+        index
+      end
+    end
+
+    def percent_keys(path, pattern)
+      source = File.read(File.join(@root, path))
+      body = source[pattern, 1]
+      raise "missing keys in #{path}" unless body
+
       body.scan(/[A-Za-z0-9_]+/)
+    end
+
+    def site_write_source(key, writer)
+      return writer['label'] if writer
+      return 'no KEYS entry in Form::AdminSettings, Form::AdminExternalContentSettings, or GroupRegistrationInvites::UpdateSiteDefaults' if %w[external_bridge_rss_activitypub_discovery group_creation_requests].include?(key)
+
+      'no admin form in Form::AdminSettings::KEYS'
+    end
+
+    def site_source_refs(key, row, writer)
+      refs = ["config/settings.yml:#{row['line']}"]
+      refs << writer['ref'] if writer && writer['ref']
+      case key
+      when 'external_bridge_rss_activitypub_discovery'
+        refs << "app/services/external_bridge/rss/activity_pub/schedule.rb:#{read_line('app/services/external_bridge/rss/activity_pub/schedule.rb', 'Setting.external_bridge_rss_activitypub_discovery')}"
+      when 'external_bridge_rss_video_policy', 'external_bridge_rss_video_max_download_mib'
+        refs << "app/services/external_bridge/rss/media/policy.rb:#{read_line('app/services/external_bridge/rss/media/policy.rb', "Setting.#{key}")}"
+        refs << "app/controllers/admin/external_content_settings_controller.rb:#{read_line('app/controllers/admin/external_content_settings_controller.rb', 'authorize :settings, :update?')}"
+      when 'group_creation_requests'
+        refs << "app/services/group_creation_requests/feature.rb:#{read_line('app/services/group_creation_requests/feature.rb', 'Setting.group_creation_requests')}"
+        refs << "app/services/group_creation_requests/approve_service.rb:#{read_line('app/services/group_creation_requests/approve_service.rb', 'raise DecisionError, :feature_disabled unless Feature.enabled?')}"
+        refs << "app/controllers/settings/group_creation_requests_controller.rb:#{read_line('app/controllers/settings/group_creation_requests_controller.rb', 'not_found unless GroupCreationRequests::Feature.enabled?')}"
+      when /\Agroup_registration_invites_/
+        refs << "app/services/group_registration_invites/site_defaults.rb:#{read_line('app/services/group_registration_invites/site_defaults.rb', "Setting.#{key}")}"
+        refs << "app/controllers/admin/group_registration_invite_defaults_controller.rb:#{read_line('app/controllers/admin/group_registration_invite_defaults_controller.rb', 'authorize_group_admin!(:group_registration_invite_defaults, :update?)')}"
+      end
+      refs.compact.uniq
+    end
+
+    def reviewed_site(key)
+      case key
+      when 'external_bridge_rss_video_policy'
+        {
+          'configured_vs_effective' => 'unknown_stored_string_reads_as_remote',
+          'normalization' => 'Form::AdminExternalContentSettings stores remote or hybrid. Policy.mode returns remote for any other stored string and does not write that fallback back.',
+          'side_effects' => [
+            'unscoped settings cache',
+            'read at execution time; a flip to remote during a download does not keep copying',
+            'a flip to hybrid does not backfill videos already judged under remote',
+          ],
+        }
+      when 'external_bridge_rss_video_max_download_mib'
+        {
+          'configured_vs_effective' => 'out_of_range_reads_as_default_20',
+          'normalization' => 'Form::AdminExternalContentSettings stores an integer in 1..Policy.max_mib. Policy.max_bytes uses 20 when the stored integer is outside that range and does not write that fallback back. max_mib is (MediaAttachment::VIDEO_LIMIT - 1) / 1.megabyte.',
+          'side_effects' => ['unscoped settings cache', 'read at execution time by Policy.max_bytes'],
+        }
+      when 'group_registration_invites_per_link_max_uses'
+        {
+          'configured_vs_effective' => 'nil_on_read_when_unlimited_uses',
+          'normalization' => 'UpdateSiteDefaults stores a positive integer. SiteDefaults.snapshot returns nil when per_link_unlimited_uses is true, and returns 0 when the stored value is not an integer.',
+          'side_effects' => group_registration_invite_side_effects,
+        }
+      when 'group_registration_invites_per_link_lifetime_seconds'
+        {
+          'configured_vs_effective' => 'nil_on_read_when_indefinite',
+          'normalization' => 'UpdateSiteDefaults stores a positive integer. SiteDefaults.snapshot returns nil when per_link_indefinite is true, and returns 0 when the stored value is not an integer.',
+          'side_effects' => group_registration_invite_side_effects,
+        }
+      when /\Agroup_registration_invites_/
+        {
+          'side_effects' => group_registration_invite_side_effects,
+        }
+      else
+        {}
+      end
     end
 
     def nested_disposition(group, in_yaml, forms)
@@ -1028,20 +1195,60 @@ module SettingsServiceCatalog
       @ruby_sources.filter_map { |path, text| path if text.match?(pattern) }
     end
 
-    def site_note(key, admin_key, readers)
+    def site_note(key, writer, readers)
       if key == 'min_invite_role'
         'Legacy instance setting. Form::AdminSettings::KEYS no longer includes it; db/legacy_role_setting_sync.rb still reads the stored value when migrating invite permissions onto UserRole. No current admin field. Retained. audit_status inferred because the migration is historical and this pass did not execute it.'
       elsif key == 'disallowed_hashtags'
         'config/settings.yml still has disallowed_hashtags. DisallowedHashtagsValidator does not read Setting.disallowed_hashtags; it rejects tags Tag#usable? is false for. No Setting.disallowed_hashtags reader was found under app/. Retained so the key is not deleted on name similarity alone.'
       elsif key == 'enable_personal_account'
         'Present only in config/settings.yml. No Setting.enable_personal_account reader was found under app/. This is not enable_personal_timeline. Retained as an inactive key. audit_status inferred because a dynamic send could still reference it.'
-      elsif admin_key
+      elsif key == 'external_bridge_rss_activitypub_discovery'
+        'Read by ExternalBridge::RSS::ActivityPub::Schedule.enabled?, and only when ExternalBridge::Feature is also enabled. YAML default false. The key is absent from Form::AdminSettings::KEYS, Form::AdminExternalContentSettings::KEYS, and GroupRegistrationInvites::UpdateSiteDefaults::KEYS. write_policy not_writable records that scanned absence. It does not prove a console write of the unscoped row is impossible. Not a user preference candidate.'
+      elsif key == 'external_bridge_rss_video_policy'
+        'Server setting for article videos, not a user preference. Admin::ExternalContentSettingsController authorizes :settings, :update?, and Form::AdminExternalContentSettings saves remote or hybrid. Policy.mode returns remote for any other stored string and does not write that fallback back. A flip to remote during a download does not keep copying. A flip to hybrid does not backfill videos already judged under remote. YAML default remote. read_policy admin is the audit recommendation, not a new runtime check.'
+      elsif key == 'external_bridge_rss_video_max_download_mib'
+        'Server MiB cap for article videos, not a user preference. The same admin form and :settings authorization save it. Policy.max_bytes uses 20 when the stored integer is outside 1..max_mib and does not write that fallback back. max_mib is (MediaAttachment::VIDEO_LIMIT - 1) / 1.megabyte. YAML default 20. read_policy admin is the audit recommendation, not a new runtime check.'
+      elsif key == 'group_creation_requests'
+        'Read by GroupCreationRequests::Feature.enabled?. YAML default false. config/settings.yml and Feature say this is not on the admin settings form; operators turn it on from a console. ApproveService returns feature_disabled while it is off, before it can enqueue the one-time founding follow. The settings UI returns not_found while it is off. write_policy not_writable records the absence from the scanned admin KEYS lists, not a proof that a console write is impossible. Not a user preference candidate.'
+      elsif key.start_with?('group_registration_invites_')
+        group_registration_invite_note(key, readers)
+      elsif writer && writer['admin_form']
         'Instance setting. It shares config/settings.yml with user defaults. Listed so it is not mistaken for a per-user preference and is not dropped from the audit. Not a Settings Service user-API candidate.'
       elsif readers.empty?
         'In config/settings.yml but not in the user decorator and no Setting.key reader was found under app/. Retained. audit_status inferred because this is a negative search.'
       else
         "Read as an unscoped Setting. Readers: #{readers.join(', ')}. Not a user preference candidate."
       end
+    end
+
+    def group_registration_invite_side_effects
+      [
+        'unscoped row save without Setting.[]=',
+        'cache refresh after commit under the writer advisory lock',
+        'does not rewrite an existing GroupRegistrationInvitePolicy',
+      ]
+    end
+
+    def group_registration_invite_note(key, _readers)
+      detail = case key
+               when 'group_registration_invites_enabled'
+                 'SiteDefaults.snapshot copies this boolean as issuance_enabled.'
+               when 'group_registration_invites_shared_quota'
+                 'SiteDefaults.snapshot copies the integer, or 0 when the stored value is not an integer. The unlimited flag does not nil this value.'
+               when 'group_registration_invites_shared_quota_unlimited'
+                 'SiteDefaults.snapshot copies this boolean as shared_quota_unlimited.'
+               when 'group_registration_invites_per_link_max_uses'
+                 'SiteDefaults.snapshot returns nil when per_link_unlimited_uses is true. Otherwise it returns the integer, or 0 when the stored value is not an integer.'
+               when 'group_registration_invites_per_link_unlimited_uses'
+                 'When true, SiteDefaults.snapshot nils per_link_max_uses.'
+               when 'group_registration_invites_per_link_lifetime_seconds'
+                 'SiteDefaults.snapshot returns nil when per_link_indefinite is true. Otherwise it returns the integer, or 0 when the stored value is not an integer. YAML default 604800.'
+               when 'group_registration_invites_per_link_indefinite'
+                 'When true, SiteDefaults.snapshot nils per_link_lifetime_seconds.'
+               else
+                 raise "unreviewed group registration invite key #{key}"
+               end
+      "Site default copied onto a new GroupRegistrationInvitePolicy at approval. Existing policies are not rewritten. Admin::GroupRegistrationInviteDefaultsController authorizes group_registration_invite_defaults through authorize_group_admin!, which also requires GroupManagement.server_administrator?. GroupRegistrationInvites::UpdateSiteDefaults saves the unscoped row without Setting.[]= and refreshes cache after commit. This is not Form::AdminSettings. #{detail} read_policy admin is the audit recommendation, not a new runtime check. Not a user preference candidate."
     end
 
     def nested_write_policy(group, in_yaml, forms)
@@ -1052,7 +1259,10 @@ module SettingsServiceCatalog
     end
 
     def read_line(path, snippet)
-      File.readlines(File.join(@root, path)).index { |line| line.include?(snippet) } + 1
+      index = File.readlines(File.join(@root, path)).index { |line| line.include?(snippet) }
+      raise "snippet not found in #{path}: #{snippet}" unless index
+
+      index + 1
     end
   end
 end

@@ -5,8 +5,8 @@
   = button_tag t('generic.save_changes'), class: 'button', form: 'edit_user'
 
 - content_for :header_tags do
-  - Themes.instance.names.each do |theme|
-    = stylesheet_pack_tag theme, media: 'all', crossorigin: 'anonymous', 'data-theme-preview': theme, rel: 'preload', as: 'style'
+  - Themes.instance.user_selectable_names.each do |theme|
+    = theme_stylesheet_tags theme, preview: true
 
 = simple_form_for current_user, url: settings_preferences_appearance_path, html: { method: :put, id: 'edit_user' } do |f|
   = render 'shared/error_messages', object: current_user
@@ -25,7 +25,7 @@
 
   .fields-row
     .fields-row__column.fields-row__column-6
-      = f.input :setting_theme, collection: Themes.instance.names, label_method: lambda { |theme| I18n.t("themes.#{theme}", default: theme) }, wrapper: :with_label, include_blank: false, hint: true
+      = f.input :setting_theme, collection: Themes.instance.user_selectable_names, label_method: lambda { |theme| I18n.t("themes.#{theme}", default: theme) }, wrapper: :with_label, include_blank: false, hint: true
 
     .fields-row__column.fields-row__column-6
       = f.input :setting_theme_instance_ticker, collection: ['none', 'type-0', 'type-1', 'type-2', 'type-3'], label_method: lambda { |item| t("simple_form.hints.defaults.setting_theme_instance_ticker_#{item}") }, wrapper: :with_label, include_blank: false, hint: t('simple_form.hints.defaults.setting_theme_instance_ticker_html'), fedibird_features: true
@@ -41,29 +41,6 @@
     = f.input :setting_composer_font_size, as: :range, input_html: { min: 10, max: 20, list: 'composer_font_size_label' }, wrapper: :with_label, false: true, fedibird_features: true
     = f.input :setting_composer_min_height, as: :range, input_html: { min: 20, max: 1200, list: 'composer_min_height_label' }, wrapper: :with_label, false: true, fedibird_features: true
     = f.input :setting_show_composer_posting_style_selector, as: :boolean, wrapper: :with_label, hint: true, fedibird_features: true
-
-  %h4= t 'appearance.emoji_size'
-
-  .fields-group
-    = f.input :setting_emoji_scale, as: :range, input_html: { min: 1, max: 4, step: 0.1, list: 'emoji_scale_label' }, wrapper: :with_label, false: true, fedibird_features: true
-
-    .fields-row
-      .fields-row__column.fields-row__column-3
-        = f.input :setting_emoji_size_in_single, collection: ['standard', 'middle', 'large'], label_method: lambda { |item| t("simple_form.hints.defaults.setting_emoji_size_#{item}") }, wrapper: :with_label, include_blank: false, hint: t('simple_form.hints.defaults.setting_emoji_size_in_single_html')
-      .fields-row__column.fields-row__column-3
-        = f.input :setting_emoji_size_in_multi, collection: ['standard', 'middle', 'large'], label_method: lambda { |item| t("simple_form.hints.defaults.setting_emoji_size_#{item}") }, wrapper: :with_label, include_blank: false, hint: t('simple_form.hints.defaults.setting_emoji_size_in_multi_html')
-      .fields-row__column.fields-row__column-3
-        = f.input :setting_emoji_size_in_mix, collection: ['standard', 'middle', 'large'], label_method: lambda { |item| t("simple_form.hints.defaults.setting_emoji_size_#{item}") }, wrapper: :with_label, include_blank: false, hint: t('simple_form.hints.defaults.setting_emoji_size_in_mix_html')
-      .fields-row__column.fields-row__column-3
-        = f.input :setting_emoji_size_in_other, collection: ['standard', 'middle', 'large'], label_method: lambda { |item| t("simple_form.hints.defaults.setting_emoji_size_#{item}") }, wrapper: :with_label, include_blank: false, hint: t('simple_form.hints.defaults.setting_emoji_size_in_other_html')
-
-  .fields-group
-    = f.input :setting_enable_wide_emoji, as: :boolean, wrapper: :with_label, hint: true, fedibird_features: true
-    = f.input :setting_enable_wide_emoji_reaction, as: :boolean, wrapper: :with_label, hint: true, fedibird_features: true
-
-  .fields-group
-    = f.input :setting_content_emoji_reaction_size, as: :range, input_html: { min: 10, max: 48, list: 'emoji_reaction_size_label' }, wrapper: :with_label, false: true, fedibird_features: true
-    = f.input :setting_picker_emoji_size, as: :range, input_html: { min: 22, max: 48, list: 'picker_emoji_size_label' }, wrapper: :with_label, false: true, fedibird_features: true
 
   %h4= t 'appearance.advanced_web_interface'
 
@@ -87,7 +64,6 @@
     = f.input :setting_auto_play_avatar, as: :boolean, wrapper: :with_label, fedibird_features: true
     = f.input :setting_auto_play_header, as: :boolean, wrapper: :with_label, fedibird_features: true
     = f.input :setting_auto_play_media, as: :boolean, wrapper: :with_label, fedibird_features: true
-    = f.input :setting_auto_play_emoji, as: :boolean, wrapper: :with_label, fedibird_features: true
     = f.input :setting_reduce_motion, as: :boolean, wrapper: :with_label
     = f.input :setting_disable_swiping, as: :boolean, wrapper: :with_label
     = f.input :setting_system_font_ui, as: :boolean, wrapper: :with_label
@@ -100,11 +76,22 @@
     = f.input :setting_heart_avatar, as: :boolean, wrapper: :with_label, hint: true, fedibird_features: true
     = f.input :setting_burst_avatar, as: :boolean, wrapper: :with_label, hint: true, fedibird_features: true
 
-  %h4= t 'appearance.toot_layout'
+  %h4= t 'appearance.standard_status_display'
 
   .fields-group
     = f.input :setting_crop_images, as: :boolean, wrapper: :with_label
+
+  %h4= t 'appearance.card_display'
+
+  .fields-group
     = f.input :setting_crop_card_images, as: :boolean, wrapper: :with_label
+    = f.input :setting_card_collapse_long_text, as: :boolean, wrapper: :with_label, hint: true
+
+  %h4= t 'appearance.media_display'
+
+  .fields-group
+    = f.input :setting_media_display_shape, collection: %w(square original), label_method: lambda { |item| t("simple_form.hints.defaults.setting_media_display_shape_#{item}") }, wrapper: :with_label, include_blank: false, hint: true
+    = f.input :setting_media_display_size, collection: %w(small medium large max), label_method: lambda { |item| t("simple_form.hints.defaults.setting_media_display_size_#{item}") }, wrapper: :with_label, include_blank: false, hint: true
 
   %h4= t 'appearance.discovery'
 

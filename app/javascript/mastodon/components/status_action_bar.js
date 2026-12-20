@@ -6,7 +6,7 @@ import IconButton from './icon_button';
 import DropdownMenuContainer from '../containers/dropdown_menu_container';
 import { defineMessages, injectIntl } from 'react-intl';
 import ImmutablePureComponent from 'react-immutable-pure-component';
-import { me, isStaff, show_bookmark_button, show_quote_button, show_share_button, enableReaction, compactReaction, enableStatusReference, maxReferences, matchVisibilityOfReferences, addReferenceModal, disablePost, disableReactions, disableBlock, disableDomainBlock, disableReport, translationBarVisibility } from '../initial_state';
+import { me, isStaff, show_bookmark_button, show_quote_button, show_share_button, enableReaction, compactReaction, enableStatusReference, maxReferences, matchVisibilityOfReferences, addReferenceModal, disablePost, disableReactions, emojiPickerDisabled, disableBlock, disableDomainBlock, disableReport, translationBarVisibility } from '../initial_state';
 import classNames from 'classnames';
 import { openModal } from '../actions/modal';
 import { revealStatusTranslationBar } from '../actions/translation_bar';
@@ -16,6 +16,7 @@ import { copyStatusSource } from '../actions/statuses';
 import { translationPairStatus } from '../utils/translation_languages';
 import { selectAcceptedTranslationPreferences } from '../selectors/user_preferences';
 import { translationBarEffectivelyVisible, viewerTranslationPair } from '../utils/translation_view';
+import { emojiReactionsForStatus } from '../utils/emoji_reactions';
 
 import ReactionPickerDropdownContainer from '../containers/reaction_picker_dropdown_container';
 
@@ -465,6 +466,7 @@ class StatusActionBar extends ImmutablePureComponent {
     const reblogsCount       = status.get('reblogs_count');
     const referredByCount    = status.get('status_referred_by_count');
     const favouritesCount    = status.get('favourites_count');
+    const hasEmojiReactions  = !emojiReactionsForStatus(status).isEmpty();
     const domain            = account.get('acct').split('@')[1];
 
     if (this.props.compactCardMode === 'favourite') {
@@ -485,7 +487,7 @@ class StatusActionBar extends ImmutablePureComponent {
     }
 
     if (this.props.compactCardMode === 'reactions') {
-      return enableReaction ? (
+      return enableReaction && !emojiPickerDisabled ? (
         <ReactionPickerDropdownContainer
           scrollKey={scrollKey}
           disabled={disableReactions || expired || anonymousAccess || externalContent || reactionLimitReached}
@@ -547,7 +549,7 @@ class StatusActionBar extends ImmutablePureComponent {
       menu.push(...management);
     }
 
-    if (reblogsCount > 0 || favouritesCount > 0 || !status.get('emoji_reactions').isEmpty()) {
+    if (reblogsCount > 0 || favouritesCount > 0 || hasEmojiReactions) {
       menu.push(null);
     }
 
@@ -559,7 +561,7 @@ class StatusActionBar extends ImmutablePureComponent {
       menu.push({ text: intl.formatMessage(messages.show_favourites), action: this.handleFavourites });
     }
 
-    if (!status.get('emoji_reactions').isEmpty()) {
+    if (hasEmojiReactions) {
       menu.push({ text: intl.formatMessage(messages.show_emoji_reactions), action: this.handleEmojiReactions });
     }
 
@@ -700,7 +702,7 @@ class StatusActionBar extends ImmutablePureComponent {
         {shareButton}
         {show_bookmark_button && <IconButton className='status__action-bar-button bookmark-icon' disabled={!bookmarked && expired} active={bookmarked} pressed={bookmarked} title={intl.formatMessage(bookmarked ? messages.removeBookmark : messages.bookmark)} icon='bookmark' onClick={this.handleBookmarkClick} />}
 
-        {enableReaction && <div className={classNames('status__action-bar-dropdown', { 'icon-button--with-counter': reactionsCounter })}>
+        {enableReaction && !emojiPickerDisabled && <div className={classNames('status__action-bar-dropdown', { 'icon-button--with-counter': reactionsCounter })}>
           <ReactionPickerDropdownContainer
             scrollKey={scrollKey}
             disabled={disableReactions || expired || anonymousAccess || externalContent || reactionLimitReached}

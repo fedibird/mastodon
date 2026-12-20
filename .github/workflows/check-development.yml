@@ -1,0 +1,64 @@
+name: Check Rails development boot
+
+on:
+  push:
+    branches: [fedibird, main]
+  pull_request:
+    branches: [fedibird, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RAILS_ENV: development
+  LOCAL_DOMAIN: ci.example.test
+  REMOTE_DEV: "true"
+  BUNDLE_FROZEN: 'true'
+  BUNDLE_WITHOUT: production
+
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['', '3.2.8', '3.4.13']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libicu-dev libidn-dev libpq-dev libprotobuf-dev protobuf-compiler
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          # Empty selects the version pinned in .ruby-version.
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+          cache-version: development
+      - name: Boot Rails with development dependencies
+        run: |
+          bundle check
+          bundle exec annotaterb --version
+          bundle exec rails runner 'abort "Expected Bullet in development" unless Rails.env.development? && Bullet.enable?; abort "Expected binding_of_caller" unless binding.respond_to?(:of_caller)'
+          bundle exec rails runner script/check_vite_development.rb
+          git diff --exit-code HEAD -- Gemfile Gemfile.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check opt-in Vite development assets through Rails
+        run: |
+          npm install --prefix "$RUNNER_TEMP/corepack" --ignore-scripts --no-audit --no-fund corepack@0.36.0
+          export PATH="$RUNNER_TEMP/corepack/node_modules/.bin:$PATH"
+          corepack yarn install --immutable
+          corepack yarn build:vite:development
+          FEDIBIRD_VITE=true bundle exec rails runner script/check_vite_development.rb
+          git diff --exit-code HEAD -- Gemfile Gemfile.lock package.json yarn.lock

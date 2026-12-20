@@ -68,11 +68,14 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
     Rails.env.test? || Rails.env.development?
   end
 
-  devise :two_factor_authenticatable,
-         otp_secret_encryption_key: Rails.configuration.x.otp_secret
+  # Keep otp_secret virtual while attr_encrypted writes the legacy three columns.
+  self.ignored_columns += %w(otp_secret)
 
-  devise :two_factor_backupable,
-         otp_number_of_backup_codes: 10
+  devise :two_factor_authenticatable
+  include LegacyOtpStorage
+
+  # devise-two-factor 6 counts bytes. Keep ten 16-character hex codes.
+  devise :two_factor_backupable, otp_number_of_backup_codes: 10, otp_backup_code_length: 8
 
   devise :registerable, :recoverable, :rememberable, :validatable,
          :confirmable
@@ -90,6 +93,7 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
   has_many :backups, inverse_of: :user
   has_many :invites, inverse_of: :user
   has_many :markers, inverse_of: :user, dependent: :destroy
+  has_one :personal_emoji_set, inverse_of: :user, dependent: :destroy
   # Named timeline reading places. Not status bookmarks and not P3's session
   # registry. ON DELETE CASCADE covers a SQL-level user delete.
   has_many :timeline_reading_bookmarks, inverse_of: :user, dependent: :destroy
@@ -154,9 +158,6 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
   after_commit :request_group_directory_index, on: [:create, :update, :destroy]
   after_create_commit :trigger_webhooks
 
-  # This avoids a deprecation warning from Rails 5.1
-  # It seems possible that a future release of devise-two-factor will
-  # handle this itself, and this can be removed from our User class.
   attribute :otp_secret
 
   has_many :session_activations, dependent: :destroy
@@ -167,6 +168,8 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
            :reduce_motion, :system_font_ui, :noindex, :theme, :display_media, :hide_network,
            :expand_spoilers, :default_language, :aggregate_reblogs, :show_application,
            :advanced_layout, :use_blurhash, :use_pending_items, :trends, :crop_images, :crop_card_images,
+           :card_reactions_single_line, :card_collapse_long_text,
+           :media_display_shape, :media_display_size,
            :disable_swiping, :confirm_domain_block,
            :show_follow_button_on_timeline, :show_subscribe_button_on_timeline, :show_target,
            :show_follow_button_on_timeline, :show_subscribe_button_on_timeline, :show_followed_by, :show_target,
@@ -197,6 +200,7 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
            :hide_following_from_yourself, :hide_followers_from_yourself, :hide_joined_date_from_yourself, :hide_reaction_counter,
            :hide_list_of_emoji_reactions_to_posts, :hide_list_of_favourites_to_posts, :hide_list_of_reblogs_to_posts, :hide_list_of_referred_by_to_posts,    
            :hide_reblogged_by, :enable_status_polling, :enable_status_polling_intersection, :disable_auto_focus_to_emoji_search,
+           :emoji_picker_prefer_personal, :emoji_picker_disable_personal, :emoji_picker_disable_standard, :emoji_picker_disable_actions, :emoji_actions_disable_personal_remove, :emoji_mute_disable_actions, :emoji_mute_enabled, :emoji_mute_modal, :emoji_preview_click_action, :emoji_picker_lazy_load_standard,
            :max_frequently_used_emojis, :missing_alt_text_modal,
            to: :settings, prefix: :setting, allow_nil: false
 

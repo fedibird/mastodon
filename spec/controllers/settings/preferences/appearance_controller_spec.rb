@@ -6,8 +6,10 @@ describe Settings::Preferences::AppearanceController do
   render_views
 
   before do
-    allow_any_instance_of(Webpacker::Manifest).to receive(:lookup!) do |*_args, **kwargs|
-      kwargs[:with_integrity] ? ['/packs-test/dummy.js', nil] : '/packs-test/dummy.js'
+    allow_any_instance_of(Webpacker::Manifest).to receive(:lookup!) do |_manifest, name, **kwargs|
+      extension = kwargs[:type] == :stylesheet ? 'css' : 'js'
+      path = "/packs-test/#{name}.#{extension}"
+      kwargs[:with_integrity] ? [path, nil] : path
     end
   end
 
@@ -44,6 +46,67 @@ describe Settings::Preferences::AppearanceController do
       expect(response.body).to include(I18n.t('simple_form.labels.defaults.setting_crop_images', locale: :ja))
       expect(response.body).to include(I18n.t('simple_form.labels.defaults.setting_crop_card_images', locale: :ja))
     end
+
+    it 'groups standard posts, cards, and media separately from link previews' do
+      user = Fabricate(:user, locale: 'ja')
+      sign_in user, scope: :user
+
+      get :show
+
+      body = response.body
+      expect(body).to include(I18n.t('appearance.standard_status_display', locale: :ja))
+      expect(body).to include(I18n.t('appearance.card_display', locale: :ja))
+      expect(body).to include(I18n.t('appearance.media_display', locale: :ja))
+      expect(body).to include(I18n.t('appearance.preview_card', locale: :ja))
+      expect(body.index(I18n.t('appearance.card_display', locale: :ja))).to be < body.index(I18n.t('appearance.preview_card', locale: :ja))
+      expect(body).not_to include('user_setting_card_reactions_single_line')
+      expect(body).to include('user_setting_card_collapse_long_text')
+      expect(body).not_to include('user_setting_card_timeline_scroll_zone')
+      expect(body).to include('user_setting_media_display_shape')
+      expect(body).to include('user_setting_media_display_size')
+      expect(body).not_to include('user_setting_emoji_scale')
+      expect(body).not_to include('user_setting_content_emoji_reaction_size')
+      expect(body).not_to include('user_setting_auto_play_emoji')
+      expect(body).not_to include(I18n.t('simple_form.labels.defaults.setting_card_reactions_single_line', locale: :ja))
+      expect(body).to include(I18n.t('simple_form.labels.defaults.setting_card_collapse_long_text', locale: :ja))
+    end
+  end
+
+  describe 'PUT #update (theme preference)' do
+    let(:user) { Fabricate(:user, locale: 'en') }
+
+    before { sign_in user, scope: :user }
+
+    it 'restores the system theme and both conditional stylesheets after saving' do
+      put :update, params: { user: { setting_theme: 'system' } }
+
+      expect(response).to redirect_to(settings_preferences_appearance_path)
+      expect(user.reload.setting_theme).to eq 'system'
+
+      get :show
+
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css('#user_setting_theme option[selected]')['value']).to eq 'system'
+      expect(page.css('link[data-active-theme]').map { |link| [link['href'], link['media']] }).to eq [
+        ['/packs-test/default.css', 'not all and (prefers-color-scheme: light)'],
+        ['/packs-test/mastodon-light.css', '(prefers-color-scheme: light)'],
+      ]
+    end
+
+    it 'keeps a fixed theme as the only active stylesheet after saving' do
+      put :update, params: { user: { setting_theme: 'mastodon-light' } }
+
+      expect(response).to redirect_to(settings_preferences_appearance_path)
+      expect(user.reload.setting_theme).to eq 'mastodon-light'
+
+      get :show
+
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css('#user_setting_theme option[selected]')['value']).to eq 'mastodon-light'
+      expect(page.css('link[data-active-theme]').map { |link| [link['href'], link['media']] }).to eq [
+        ['/packs-test/mastodon-light.css', 'all'],
+      ]
+    end
   end
 
   describe 'PUT #update (image crop preferences)' do
@@ -61,6 +124,57 @@ describe Settings::Preferences::AppearanceController do
       expect(response).to redirect_to(settings_preferences_appearance_path)
       expect(user.reload.setting_crop_images).to be true
       expect(user.setting_crop_card_images).to be false
+    end
+  end
+
+  describe 'PUT #update (card and media display defaults)' do
+    let(:user) { Fabricate(:user, locale: 'ja') }
+
+    before { sign_in user, scope: :user }
+
+    it 'uses the historical defaults before a user saves anything' do
+      expect(user.setting_card_reactions_single_line).to be true
+      expect(user.setting_card_collapse_long_text).to be true
+      expect(user.setting_media_display_shape).to eq 'square'
+      expect(user.setting_media_display_size).to eq 'small'
+    end
+
+    it 'ignores submissions of the retired scroll-zone setting' do
+      put :update, params: {
+        user: { setting_card_timeline_scroll_zone: '0' },
+      }
+
+      expect(response).to redirect_to(settings_preferences_appearance_path)
+      expect(Setting.unscoped.where(thing_type: 'User', thing_id: user.id, var: 'card_timeline_scroll_zone').exists?).to be false
+    end
+
+    it 'persists the two card flags and safe media defaults' do
+      put :update, params: {
+        user: {
+          setting_card_reactions_single_line: '0',
+          setting_card_collapse_long_text: '0',
+          setting_media_display_shape: 'original',
+          setting_media_display_size: 'large',
+        },
+      }
+
+      expect(response).to redirect_to(settings_preferences_appearance_path)
+      user.reload
+      expect(user.setting_card_reactions_single_line).to be false
+      expect(user.setting_card_collapse_long_text).to be false
+      expect(user.setting_media_display_shape).to eq 'original'
+      expect(user.setting_media_display_size).to eq 'large'
+
+      put :update, params: {
+        user: {
+          setting_media_display_shape: 'circle',
+          setting_media_display_size: 'huge',
+        },
+      }
+
+      user.reload
+      expect(user.setting_media_display_shape).to eq 'square'
+      expect(user.setting_media_display_size).to eq 'small'
     end
   end
 end

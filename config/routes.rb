@@ -3,7 +3,7 @@
 require 'sidekiq_unique_jobs/web' if ENV['ENABLE_SIDEKIQ_UNIQUE_JOBS_UI'] == true
 require 'sidekiq-scheduler/web'
 
-class RedirectWithVary < ActionDispatch::Routing::PathRedirect
+module RedirectWithVary
   def build_response(req)
     super.tap do |response|
       response.headers['Vary'] = 'Origin, Accept'
@@ -12,7 +12,7 @@ class RedirectWithVary < ActionDispatch::Routing::PathRedirect
 end
 
 def redirect_with_vary(path)
-  RedirectWithVary.new(301, path)
+  redirect(path, status: 301).extend(RedirectWithVary)
 end
 
 Rails.application.routes.draw do
@@ -74,7 +74,7 @@ Rails.application.routes.draw do
     confirmations:      'auth/confirmations',
   }
 
-  with_options constraints: ->(req) { req.format.nil? || req.format.html? } do
+  constraints ->(req) { req.format.nil? || req.format.html? } do
     get '/users/:username', to: redirect_with_vary('/@%{username}')
     get '/users/:username/following', to: redirect_with_vary('/@%{username}/following')
     get '/users/:username/followers', to: redirect_with_vary('/@%{username}/followers')
@@ -152,6 +152,12 @@ Rails.application.routes.draw do
       resource :notifications, only: [:show, :update]
       resource :safety, only: [:show, :update], controller: :safety
       resource :other, only: [:show, :update], controller: :other
+    end
+
+    namespace :custom_emojis do
+      resource :settings, only: [:show, :update]
+      resource :personal_set, only: :show, controller: :personal_sets
+      resource :mutes, only: :show, controller: :mutes
     end
 
     # Old settings paths. String redirects ignore the request query string,
@@ -625,6 +631,15 @@ Rails.application.routes.draw do
       resources :scheduled_statuses, only: [:index, :show, :update, :destroy]
       resources :preferences, only: [:index]
 
+      namespace :emoji_sets do
+        resource :personal, only: [:show, :update], controller: :personal do
+          get :stock
+          post :resolve
+          post 'categories/:category_id/items', to: 'personal/items#create', constraints: { category_id: /[A-Za-z0-9_-]{1,64}/ }
+          delete 'categories/:category_id/items', to: 'personal/items#destroy', constraints: { category_id: /[A-Za-z0-9_-]{1,64}/ }
+        end
+      end
+
       resources :announcements, only: [:index] do
         scope module: :announcements do
           resources :reactions, only: [:update, :destroy]
@@ -674,6 +689,7 @@ Rails.application.routes.draw do
         resources :statuses, only: [:index]
       end
       resources :filters,         only: [:index, :create, :show, :update, :destroy]
+      resources :hashtag_mutes,   only: [:index, :create, :update, :destroy]
       resources :endorsements,    only: [:index]
       resources :markers,         only: [:index, :create]
       namespace :profile do
@@ -697,6 +713,12 @@ Rails.application.routes.draw do
       end
 
       namespace :fedibird do
+        namespace :emojis do
+          resource :resolve, only: :create, controller: :resolve
+        end
+        resources :emoji_mutes, only: [:index, :create, :update, :destroy]
+        resource :emoji_mute_preference, only: [:show, :update], controller: :emoji_mute_preferences
+
         post 'filters/matches', to: 'filters/matches#create'
         resource :preferences, only: [:show]
         patch 'preferences', to: 'preferences#update'
@@ -722,6 +744,8 @@ Rails.application.routes.draw do
             get :capabilities
           end
         end
+
+        resources :post_drafts, only: [:index, :show, :create, :update, :destroy]
       end
 
       resource :instance, only: [:show] do

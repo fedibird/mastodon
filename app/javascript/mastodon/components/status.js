@@ -8,8 +8,14 @@ import AvatarComposite from './avatar_composite';
 import AbsoluteTimestamp from './absolute_timestamp';
 import RelativeTimestamp from './relative_timestamp';
 import DisplayName from './display_name';
+import EmojiMutedHtml, { EmojiMutedAria, EmojiMutedPlain, bindCustomEmojiClick, unbindCustomEmojiClick, customEmojiTarget, withEmojiMuteTextIndex } from './emoji_muted_html';
+import { countEmojiMuteParse, emojiMutedPlainText, presentEmojiMutePlain, replaceMutedEmojiInPlain, replaceUnicodeEmojiInPlainText } from 'mastodon/features/emoji/emoji_mute_text';
+import { forgetEmojiMuteAttributeSource, rememberEmojiMuteAttributeSource, rememberEmojiMuteDisplayAttribute } from 'mastodon/features/emoji/emoji_mute_sources';
+import { attachInlineEmojiMenus, handleInlineEmojiClick } from 'mastodon/features/emoji/emoji_actions/inline_emoji';
 import ExternalSourceIdentity, { TimeLink } from './external_source_identity';
 import StatusContent from './status_content';
+import TimelineCardBody from './timeline_card_body';
+import TimelineCardReactions, { showCardEmojiReactions } from './timeline_card_reactions';
 import StatusActionBar from './status_action_bar';
 import AccountContextActions from '../features/account_context/components/actions';
 import AccountActionBar from './account_action_bar';
@@ -23,8 +29,9 @@ import Icon from 'mastodon/components/icon';
 import EmojiReactionsBar from 'mastodon/components/emoji_reactions_bar';
 import PictureInPicturePlaceholder from 'mastodon/components/picture_in_picture_placeholder';
 import FilterReason from './filter_reason';
-import { displayMedia, cropCardImages, enableReaction, compactReaction, show_reply_tree_button, enableStatusReference, disableRelativeTime, hideLinkPreview, hidePhotoPreview, hideVideoPreview, hideRebloggedBy, new_features_policy } from 'mastodon/initial_state';
+import { displayMedia, cropCardImages, enableReaction, compactReaction, emojiPickerDisabled, cardReactionsSingleLine, cardCollapseLongText, show_reply_tree_button, enableStatusReference, disableRelativeTime, hideLinkPreview, hidePhotoPreview, hideVideoPreview, hideRebloggedBy, new_features_policy } from 'mastodon/initial_state';
 import { List as ImmutableList } from 'immutable';
+import { emojiReactionsForStatus } from '../utils/emoji_reactions';
 import MixSourceBadges from 'mastodon/features/mixes/components/source_badges';
 import { galleryTranslationProps, statusTranslationView, translationDisplayStatus, TRANSLATION_MODE_BILINGUAL, TRANSLATION_MODE_ORIGINAL, TRANSLATION_MODE_TRANSLATED } from 'mastodon/utils/translation_view';
 import StatusMediaStack, { firstOpenableMedia, hotkeyMediaRoot, openMediaFromHotkey } from 'mastodon/components/status_media';
@@ -45,26 +52,48 @@ const domParser = new DOMParser();
 // to use the progress bar to show download progress
 import Bundle from '../features/ui/components/bundle';
 
-const mapStateToProps = (state, props) => {
+export const screenReaderPollFromState = (state, status) => {
+  if (!status || typeof status.get !== 'function' || !state || typeof state.getIn !== 'function') {
+    return null;
+  }
+
+  const poll = status.get('poll');
+
+  if (poll && typeof poll.get === 'function') {
+    return poll.get('options') ? poll : null;
+  }
+
+  if (poll === null || poll === undefined || poll === '') {
+    return null;
+  }
+
+  return state.getIn(['polls', poll]) || null;
+};
+
+export const mapStateToProps = (state, props) => {
   let status = props.status;
 
   if (status === null) {
-    return null;
+    return { quote_muted: false, screenReaderPoll: null };
   }
 
   if (status.get('reblog', null) !== null && typeof status.get('reblog') === 'object') {
     status = status.get('reblog');
   }
 
+  const screenReaderPoll = screenReaderPollFromState(state, status);
+
   if (status.get('quote', null) === null) {
     return {
       quote_muted: status.get('quote_id', null) ? true : false,
+      screenReaderPoll,
     };
   }
   const id = status.getIn(['quote', 'account', 'id'], null);
 
   return {
     quote_muted: id !== null && (state.getIn(['relationships', id, 'muting']) || state.getIn(['relationships', id, 'blocking']) || state.getIn(['relationships', id, 'blocked_by']) || state.getIn(['relationships', id, 'domain_blocking'])) || status.getIn(['quote', 'quote_muted']),
+    screenReaderPoll,
   };
 };
 
@@ -88,7 +117,255 @@ const bilingualText = (source, translated) => {
   return source || translated;
 };
 
-const screenReaderStatusText = (status) => {
+const indexedTextCache = new Map();
+
+// Same exclusions as normalizeStatus before it stores search_index. Quote,
+// reference, and original-media inlines are not part of the spoken body.
+export const indexedText = (html) => {
+  const source = html || '';
+
+  if (source.indexOf('<') === -1) {
+    return source;
+  }
+
+  const stored = indexedTextCache.get(source);
+
+  if (stored !== undefined) {
+    return stored;
+  }
+
+  countEmojiMuteParse();
+  const prepared = source.replace(/<br\s*\/?>/g, '\n').replace(/<\/p><p>/g, '\n\n');
+  const doc = domParser.parseFromString(prepared, 'text/html').documentElement;
+  doc.querySelector('.quote-inline')?.remove();
+  doc.querySelector('.reference-link-inline')?.remove();
+  doc.querySelector('.original-media-link')?.remove();
+  const text = doc.textContent || '';
+  indexedTextCache.set(source, text);
+
+  if (indexedTextCache.size > 400) {
+    indexedTextCache.delete(indexedTextCache.keys().next().value);
+  }
+
+  return text;
+};
+
+export const resetScreenReaderIndexForTests = () => {
+  indexedTextCache.clear();
+};
+
+const pollOptionsOf = (status, poll) => {
+  if (poll && typeof poll.get === 'function' && poll.get('options')) {
+    return poll.get('options');
+  }
+
+  const embedded = status && typeof status.get === 'function' ? status.get('poll') : null;
+
+  if (embedded && typeof embedded.get === 'function' && embedded.get('options')) {
+    return embedded.get('options');
+  }
+
+  return null;
+};
+
+const optionTitle = option => (option && typeof option.get === 'function' ? (option.get('title') || '') : '');
+
+const optionHtml = option => (option && typeof option.get === 'function' ? (option.get('title_emojified') || '') : '');
+
+const spokenPollChoice = (option, index) => {
+  const title = optionTitle(option);
+  const html = optionHtml(option);
+
+  if (html) {
+    return replaceMutedEmojiInPlain(title, html, index);
+  }
+
+  return replaceUnicodeEmojiInPlainText(title, index);
+};
+
+// The loaded poll is newer than search_index. Keep the blank lines that
+// separate the body from the choices, and speak the current titles.
+const projectCurrentPollChoices = (suffix, options, index) => {
+  const parts = [];
+
+  options.forEach(option => {
+    parts.push(spokenPollChoice(option, index));
+  });
+
+  const choices = parts.join('\n\n');
+  const leading = (suffix.match(/^\n*/) || [''])[0];
+  const gap = leading.length >= 2 ? leading : `\n\n${leading}`;
+
+  return choices ? `${gap}${choices}` : gap;
+};
+
+const projectPollSuffix = (suffix, status, index, poll) => {
+  const options = pollOptionsOf(status, poll);
+
+  if (!options || typeof options.forEach !== 'function' || options.size === 0) {
+    return replaceUnicodeEmojiInPlainText(suffix, index);
+  }
+
+  // The loaded poll is the source of order. Matching titles inside the old
+  // search_index would keep a stale sequence when only the order changed.
+  return projectCurrentPollChoices(suffix, options, index);
+};
+
+// search_index is spoiler + body + poll titles. Replacing the whole body
+// with contentHtml's visible text would drop the poll titles. The body
+// segment uses the post HTML. The suffix keeps its words.
+const projectReadableBody = (sourceBody, status, index, poll) => {
+  if (!sourceBody || !index || index.active !== true) {
+    return sourceBody;
+  }
+
+  const html = status.get('contentHtml') || '';
+  const options = pollOptionsOf(status, poll);
+
+  if (html.indexOf('emojione') === -1 && (!options || options.size === 0)) {
+    return replaceUnicodeEmojiInPlainText(sourceBody, index);
+  }
+
+  const bodyText = indexedText(status.get('content') || '');
+
+  // A poll-only post has no body text. The choices still live in the suffix.
+  if (!bodyText) {
+    if (options && options.size > 0) {
+      return projectPollSuffix(sourceBody, status, index, poll);
+    }
+
+    if (html.indexOf('emojione') === -1 || sourceBody.indexOf('\n\n') !== -1) {
+      return replaceUnicodeEmojiInPlainText(sourceBody, index);
+    }
+
+    return replaceMutedEmojiInPlain(sourceBody, html, index);
+  }
+
+  const at = sourceBody.indexOf(bodyText);
+
+  if (at !== -1) {
+    return sourceBody.slice(0, at)
+      + replaceMutedEmojiInPlain(bodyText, html, index)
+      + projectPollSuffix(sourceBody.slice(at + bodyText.length), status, index, poll);
+  }
+
+  if (sourceBody.indexOf('\n\n') === -1) {
+    return replaceMutedEmojiInPlain(sourceBody, html, index);
+  }
+
+  return replaceUnicodeEmojiInPlainText(sourceBody, index);
+};
+
+// Screen-reader copy is derived at read time. search_index and the saved
+// plain strings stay shared. A hidden CW does not contribute its body.
+// Binds the raw attachment description so a later restore projects that
+// string once. A display-name fallback is not a plain ALT: its identity is
+// the display HTML, which this plain binder would project again as text.
+class DisplayEmojiMuteSource extends React.PureComponent {
+
+  static propTypes = {
+    plain: PropTypes.string,
+    html: PropTypes.string,
+    emptyFallback: PropTypes.string,
+    children: PropTypes.element.isRequired,
+  };
+
+  bind = node => {
+    if (node) {
+      this.node = node;
+    }
+
+    if (!this.node) {
+      return;
+    }
+
+    ['alt', 'aria-label', 'title'].forEach(name => {
+      if (!this.node.hasAttribute(name)) {
+        return;
+      }
+
+      if (typeof this.props.html === 'string' && this.props.html !== '') {
+        rememberEmojiMuteDisplayAttribute(this.node, name, this.props.plain || '', this.props.html, this.props.emptyFallback);
+        return;
+      }
+
+      forgetEmojiMuteAttributeSource(this.node, name);
+    });
+  };
+
+  componentDidMount() {
+    this.bind(this.node);
+  }
+
+  componentDidUpdate() {
+    this.bind(this.node);
+  }
+
+  render() {
+    return React.cloneElement(this.props.children, { ref: this.bind });
+  }
+
+}
+
+class PlainEmojiMuteSource extends React.PureComponent {
+
+  static propTypes = {
+    source: PropTypes.string,
+    emptyFallback: PropTypes.string,
+    children: PropTypes.element.isRequired,
+  };
+
+  bind = node => {
+    if (node) {
+      this.node = node;
+    }
+
+    if (this.node && typeof this.props.source === 'string') {
+      ['alt', 'aria-label', 'title'].forEach(name => {
+        if (this.node.hasAttribute(name)) {
+          rememberEmojiMuteAttributeSource(this.node, name, this.props.source, 'plain', this.props.emptyFallback);
+        }
+      });
+    }
+  };
+
+  componentDidMount() {
+    this.bind(this.node);
+  }
+
+  componentDidUpdate() {
+    this.bind(this.node);
+  }
+
+  render() {
+    return React.cloneElement(this.props.children, { ref: this.bind });
+  }
+
+}
+
+class MediaTileProjection extends React.Component {
+
+  static propTypes = {
+    text: PropTypes.string,
+    html: PropTypes.string,
+    children: PropTypes.func.isRequired,
+    emojiMuteTextIndex: PropTypes.object,
+  };
+
+  render() {
+    const text = typeof this.props.text === 'string' ? this.props.text : '';
+    const projected = typeof this.props.html === 'string'
+      ? emojiMutedPlainText(text, this.props.html, this.props.emojiMuteTextIndex)
+      : presentEmojiMutePlain(text, this.props.emojiMuteTextIndex);
+
+    return this.props.children(projected);
+  }
+
+}
+
+const SubscribedMediaTileProjection = withEmojiMuteTextIndex(MediaTileProjection);
+
+const screenReaderStatusText = (status, index, poll) => {
   const mode = statusTranslationView(status).mode;
   const sourceSpoiler = status.get('spoiler_text') || '';
   const translatedSpoiler = presentText(status.getIn(['translation', 'spoiler_text']));
@@ -96,32 +373,48 @@ const screenReaderStatusText = (status) => {
   const translatedBody = plainHtmlText(status.getIn(['translation', 'contentHtml']));
   const hiddenSpoiler = mode === TRANSLATION_MODE_ORIGINAL ? sourceSpoiler : (sourceSpoiler || translatedSpoiler);
 
-  const read = (source, translated) => {
+  const project = (plain, html) => emojiMutedPlainText(plain, html, index);
+
+  const read = (source, translated, sourceHtml, translatedHtml, projectSource) => {
+    const sourceLabel = projectSource ? projectSource(source) : project(source, sourceHtml);
+    const translatedLabel = project(translated, translatedHtml);
+
     if (mode === TRANSLATION_MODE_TRANSLATED) {
-      return translated || source;
+      return translatedLabel || sourceLabel;
     }
 
     if (mode === TRANSLATION_MODE_BILINGUAL) {
-      return bilingualText(source, translated);
+      return bilingualText(sourceLabel, translatedLabel);
     }
 
-    return source;
+    return sourceLabel;
   };
 
   if (status.get('hidden') && hiddenSpoiler) {
-    return read(sourceSpoiler, translatedSpoiler);
+    return read(
+      sourceSpoiler,
+      translatedSpoiler,
+      status.get('spoilerHtml') || '',
+      status.getIn(['translation', 'spoilerHtml']) || '',
+    );
   }
 
-  return read(sourceBody, translatedBody);
+  return read(
+    sourceBody,
+    translatedBody,
+    status.get('contentHtml') || '',
+    status.getIn(['translation', 'contentHtml']) || '',
+    () => projectReadableBody(sourceBody, status, index, poll),
+  );
 };
 
-export const textForScreenReader = (intl, status, rebloggedByText = false) => {
+export const textForScreenReader = (intl, status, rebloggedByText = false, index, poll) => {
   const externalIdentity = externalIdentityOf(status);
 
   if (externalIdentity) {
     const externalValues = [
-      externalIdentityReaderText(intl, externalIdentity),
-      screenReaderStatusText(status),
+      replaceUnicodeEmojiInPlainText(externalIdentityReaderText(intl, externalIdentity), index),
+      screenReaderStatusText(status, index, poll),
       intl.formatDate(status.get('created_at'), { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' }),
     ];
 
@@ -135,8 +428,8 @@ export const textForScreenReader = (intl, status, rebloggedByText = false) => {
   const displayName = status.getIn(['account', 'display_name']);
 
   const values = [
-    displayName.length === 0 ? status.getIn(['account', 'acct']).split('@')[0] : displayName,
-    screenReaderStatusText(status),
+    displayName.length === 0 ? status.getIn(['account', 'acct']).split('@')[0] : emojiMutedPlainText(displayName, status.getIn(['account', 'display_name_html']) || '', index),
+    screenReaderStatusText(status, index, poll),
     intl.formatDate(status.get('created_at'), { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' }),
     status.getIn(['account', 'acct']),
   ];
@@ -244,6 +537,10 @@ const messages = defineMessages({
   openMediaTile: { id: 'timeline.media.open', defaultMessage: 'Open media' },
   openMediaSource: { id: 'timeline.media.open_post', defaultMessage: 'Open original post' },
   cardMediaCount: { id: 'timeline.card.media_count', defaultMessage: '{count} media attachments' },
+  cardExpandText: { id: 'timeline.card.expand_text', defaultMessage: 'Show full post text' },
+  cardScrollText: { id: 'timeline.card.scroll_text', defaultMessage: 'Hold to scroll post text' },
+  cardExpandReactions: { id: 'timeline.card.expand_reactions', defaultMessage: 'Show all emoji reactions' },
+  cardScrollReactions: { id: 'timeline.card.scroll_reactions', defaultMessage: 'Scrollable emoji reactions' },
 });
 
 const dateFormatOptions = {
@@ -341,6 +638,7 @@ class Status extends ImmutablePureComponent {
     'referenced',
     'contextReferenced',
     'quote_muted',
+    'screenReaderPoll',
     'sourceBadges',
     'immediate',
     'layoutMode',
@@ -387,46 +685,32 @@ class Status extends ImmutablePureComponent {
   }
 
   _updateEmojiLinks () {
-    const node = this.emoji_node;
-
-    if (!node) {
-      return;
-    }
-
-    const emojis = node.querySelectorAll('.custom-emoji');
-
-    for (var i = 0; i < emojis.length; i++) {
-      let emoji = emojis[i];
-      emoji.addEventListener('click', this.handleEmojiClick, false);
-      emoji.style.cursor = 'pointer';
-    }
+    bindCustomEmojiClick(this.emoji_node, this.handleEmojiClick);
+    this.detachInlineEmojiMenus?.();
+    this.detachInlineEmojiMenus = attachInlineEmojiMenus(this.emoji_node, {
+      source: 'inline_status_attribution',
+      statusId: this.props.status?.get('id'),
+      accountId: this.props.status?.getIn(['account', 'id']),
+    });
   }
 
   _removeEmojiLinks () {
-    const node = this.emoji_node;
-
-    if (!node) {
-      return;
-    }
-
-    const emojis = node.querySelectorAll('.custom-emoji');
-
-    for (var i = 0; i < emojis.length; i++) {
-      let emoji = emojis[i];
-      emoji.removeEventListener('click', this.handleEmojiClick, false);
-      emoji.style.cursor = 'default';
-    }
+    this.detachInlineEmojiMenus?.();
+    this.detachInlineEmojiMenus = null;
+    unbindCustomEmojiClick(this.emoji_node, this.handleEmojiClick);
   }
 
   handleEmojiClick = e => {
-    const shortcode = e.target.dataset.shortcode;
-    const domain = e.target.dataset.domain;
-
-    if (this.context.router) {
-      e.preventDefault();
-      e.stopPropagation();
-      this.context.router.history.push(`/emoji_detail/${shortcode}${domain ? `@${domain}` : ''}`);
+    const emoji = customEmojiTarget(e);
+    if (!emoji || !this.emoji_node || !this.emoji_node.contains(emoji)) {
+      return;
     }
+
+    handleInlineEmojiClick(e, emoji, this.context.router, {
+      source: 'inline_status_attribution',
+      statusId: this.props.status?.get('id'),
+      accountId: this.props.status?.getIn(['account', 'id']),
+    });
   }
 
   handleToggleMediaVisibility = () => {
@@ -720,8 +1004,16 @@ class Status extends ImmutablePureComponent {
     this.node = c;
   }
 
+  timelineScreenReaderLabel = index => textForScreenReader(this.props.intl, this.screenReaderStatus, this.screenReaderBoost, index, this.screenReaderPoll);
+
   emojiRef = c => {
+    if (c === this.emoji_node) {
+      return;
+    }
+
+    this._removeEmojiLinks();
     this.emoji_node = c;
+    this._updateEmojiLinks();
   }
 
 
@@ -754,9 +1046,11 @@ class Status extends ImmutablePureComponent {
     const hasSpoiler = !!status.get('spoiler_text');
     const contentVisible = !hasSpoiler || !status.get('hidden');
     const media = status.get('media_attachments', ImmutableList());
-    // A reaction row has no content when every count is zero. Fold its picker
-    // into the author actions until at least one reaction is visible.
-    const hasVisibleEmojiReactions = status.get('emoji_reactions', ImmutableList()).some(reaction => reaction.get('count', 0) > 0);
+    // While a picker is enabled, the add-reaction control stays beside favourite
+    // and compact mode hides the card's reaction row. With both pickers disabled,
+    // keep existing reaction chips visible because the compact counter is gone.
+    const hasVisibleEmojiReactions = emojiReactionsForStatus(status).some(reaction => reaction && typeof reaction.get === 'function' && reaction.get('count', 0) > 0);
+    const showReactions = showCardEmojiReactions(enableReaction, hasVisibleEmojiReactions, compactReaction, emojiPickerDisabled);
     const firstMedia = contentVisible && media && media.size > 0
       ? this.renderAttachmentMedia(status.set('media_attachments', media.take(1)), {
         sensitive: status.get('sensitive'),
@@ -777,8 +1071,36 @@ class Status extends ImmutablePureComponent {
     const hiddenQuote = quote && quote_muted;
     const unlistedQuote = quote && quote.get('visibility') === 'unlisted' &&
       !!contextType && ['public', 'community', 'hashtag'].includes(contextType.split(':', 2)[0]);
-    const quoteText = quote && (quote.get('hidden') && quote.get('spoiler_text')
-      ? quote.get('spoiler_text') : plainHtmlText(quote.get('contentHtml')));
+    // A concealed quote (muted account, or unlisted on a public timeline)
+    // never contributes its text. A CW uses the spoiler string until that
+    // spoiler HTML actually replaces an emoji. Other previews keep
+    // textContent, so an unmuted image alt does not change the card height.
+    let quotePreviewSource = null;
+
+    if (quote && !hiddenQuote && !unlistedQuote) {
+      quotePreviewSource = quote.get('hidden') && quote.get('spoiler_text')
+        ? { plain: quote.get('spoiler_text'), html: quote.get('spoilerHtml') || '' }
+        : { plain: plainHtmlText(quote.get('contentHtml')), html: quote.get('contentHtml') || '' };
+    }
+
+    let quotePreview = null;
+    if (quote) {
+      if (hiddenQuote) {
+        quotePreview = <FormattedMessage id='status.muted_quote' defaultMessage='Muted quote' />;
+      } else if (unlistedQuote) {
+        quotePreview = <FormattedMessage id='status.unlisted_quote' defaultMessage='Unlisted quote' />;
+      } else {
+        quotePreview = (
+          <>
+            {quote.get('account') && <div className='timeline-card__quote-author'>
+              <Avatar account={quote.get('account')} size={18} />
+              <DisplayName account={quote.get('account')} />
+            </div>}
+            <EmojiMutedPlain tag='p' className='timeline-card__quote-text' plain={quotePreviewSource.plain} html={quotePreviewSource.html} />
+          </>
+        );
+      }
+    }
 
     const quoteBody = contentVisible && quote ? (
       <div
@@ -788,16 +1110,7 @@ class Status extends ImmutablePureComponent {
         role='button'
         tabIndex='0'
       >
-        {hiddenQuote ? <FormattedMessage id='status.muted_quote' defaultMessage='Muted quote' /> :
-          unlistedQuote ? <FormattedMessage id='status.unlisted_quote' defaultMessage='Unlisted quote' /> : (
-            <>
-              {quote.get('account') && <div className='timeline-card__quote-author'>
-                <Avatar account={quote.get('account')} size={18} />
-                <DisplayName account={quote.get('account')} />
-              </div>}
-              <p className='timeline-card__quote-text'>{quoteText}</p>
-            </>
-          )}
+        {quotePreview}
       </div>
     ) : null;
 
@@ -833,8 +1146,8 @@ class Status extends ImmutablePureComponent {
       // the plain display-name fallback must remain escaped React text.
       const boosterNameHtml = booster.get('display_name_html');
       const boosterName = boosterNameHtml
-        ? <strong dangerouslySetInnerHTML={{ __html: boosterNameHtml }} />
-        : <strong>{booster.get('display_name') || booster.get('username') || booster.get('acct')}</strong>;
+        ? <EmojiMutedHtml tag='strong' html={boosterNameHtml} />
+        : <EmojiMutedPlain tag='strong' plain={booster.get('display_name') || booster.get('username') || booster.get('acct') || ''} html='' />;
       const name = (
         <a
           href={booster.get('url')}
@@ -858,49 +1171,65 @@ class Status extends ImmutablePureComponent {
       ? intl.formatMessage({ id: 'status.reblogged_by', defaultMessage: '{name} boosted' }, { name: booster.get('acct') })
       : false;
 
+    this.screenReaderStatus = status;
+    this.screenReaderBoost = boosterDescription;
+    this.screenReaderPoll = this.props.screenReaderPoll;
+
     return (
       <HotKeys handlers={{ open: this.handleHotkeyOpen, favourite: this.handleHotkeyFavourite, moveUp: this.handleHotkeyMoveUp, moveDown: this.handleHotkeyMoveDown }}>
-        <div className='status__wrapper status__wrapper--compact focusable' tabIndex='0' data-id={status.get('id')} aria-label={textForScreenReader(intl, status, boosterDescription)} ref={this.handleRef} onClick={this.handleTimelineCardClick}>
-          <div className='timeline-card'>
-            {firstMedia && <div className='timeline-card__media'>
-              {firstMedia}
-              {media.size > 1 && (
-                <span
-                  className='timeline-card__media-count'
-                  role='img'
-                  aria-label={intl.formatMessage(messages.cardMediaCount, { count: media.size })}
-                >
-                  <span aria-hidden='true'><Icon id='clone' fixedWidth /> {media.size}</span>
-                </span>
-              )}
-            </div>}
-            <div className='timeline-card__body'>
-              <StatusContent status={status} translationWrapper={original} onClick={this.handleClick} expanded={!status.get('hidden')} onExpandedToggle={this.handleExpandedToggle} compactCard />
-            </div>
-            {quoteBody}
-            {linkPreview}
-            {cardContext}
-            <div className='timeline-card__author'>
-              {externalIdentity ? (
-                <ExternalSourceIdentity identity={externalIdentity} size={26} showLabel={false} />
-              ) : (
-                <a href={status.getIn(['account', 'url'])} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} onClick={this.handleAccountClick} className='status__display-name timeline-card__author-link'>
-                  <Avatar account={status.get('account')} size={26} />
-                  <DisplayName account={status.get('account')} others={otherAccounts} />
-                </a>
-              )}
-              {sourceBadges && sourceBadges.length > 0 && <MixSourceBadges badges={sourceBadges} />}
-              <div className='timeline-card__author-actions'>
-                <StatusActionBar status={status} account={account} scrollKey={scrollKey} compactCardMode='favourite' expired={expired} onFavourite={this.props.onFavourite} />
-                {enableReaction && !hasVisibleEmojiReactions && <StatusActionBar status={status} account={account} scrollKey={scrollKey} compactCardMode='reactions' expired={expired} addEmojiReaction={this.props.addEmojiReaction} removeEmojiReaction={this.props.removeEmojiReaction} emojiReactioned={this.props.emojiReactioned} reactionLimitReached={reactionLimitReached} />}
+        <EmojiMutedAria labelFor={this.timelineScreenReaderLabel}>
+          <div className='status__wrapper status__wrapper--compact focusable' tabIndex='0' data-id={status.get('id')} ref={this.handleRef} onClick={this.handleTimelineCardClick}>
+            <div className='timeline-card'>
+              {firstMedia && <div className='timeline-card__media'>
+                {firstMedia}
+                {media.size > 1 && (
+                  <span
+                    className='timeline-card__media-count'
+                    role='img'
+                    aria-label={intl.formatMessage(messages.cardMediaCount, { count: media.size })}
+                  >
+                    <span aria-hidden='true'><Icon id='clone' fixedWidth /> {media.size}</span>
+                  </span>
+                )}
+              </div>}
+              <TimelineCardBody
+                key={status.get('id')}
+                expandLabel={intl.formatMessage(messages.cardExpandText)}
+                scrollLabel={intl.formatMessage(messages.cardScrollText)}
+                collapseLongText={cardCollapseLongText !== false}
+              >
+                <StatusContent status={status} translationWrapper={original} onClick={this.handleClick} expanded={!status.get('hidden')} onExpandedToggle={this.handleExpandedToggle} compactCard />
+              </TimelineCardBody>
+              {quoteBody}
+              {linkPreview}
+              {cardContext}
+              <div className='timeline-card__author'>
+                {externalIdentity ? (
+                  <ExternalSourceIdentity identity={externalIdentity} size={26} showLabel={false} />
+                ) : (
+                  <a href={status.getIn(['account', 'url'])} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} onClick={this.handleAccountClick} className='status__display-name timeline-card__author-link'>
+                    <Avatar account={status.get('account')} size={26} />
+                    <DisplayName account={status.get('account')} others={otherAccounts} />
+                  </a>
+                )}
+                {sourceBadges && sourceBadges.length > 0 && <MixSourceBadges badges={sourceBadges} />}
+                <div className='timeline-card__author-actions'>
+                  <StatusActionBar status={status} account={account} scrollKey={scrollKey} compactCardMode='favourite' expired={expired} onFavourite={this.props.onFavourite} />
+                  {enableReaction && !emojiPickerDisabled && <StatusActionBar status={status} account={account} scrollKey={scrollKey} compactCardMode='reactions' expired={expired} addEmojiReaction={this.props.addEmojiReaction} removeEmojiReaction={this.props.removeEmojiReaction} emojiReactioned={this.props.emojiReactioned} reactionLimitReached={reactionLimitReached} />}
+                </div>
               </div>
+              {showReactions && (
+                <TimelineCardReactions
+                  singleLine={cardReactionsSingleLine !== false}
+                  expandLabel={intl.formatMessage(messages.cardExpandReactions)}
+                  scrollLabel={intl.formatMessage(messages.cardScrollReactions)}
+                >
+                  <EmojiReactionsBar status={status} addEmojiReaction={this.props.addEmojiReaction} removeEmojiReaction={this.props.removeEmojiReaction} reactionLimitReached={reactionLimitReached} />
+                </TimelineCardReactions>
+              )}
             </div>
-            {enableReaction && hasVisibleEmojiReactions && <div className='timeline-card__reactions'>
-              <EmojiReactionsBar status={status} addEmojiReaction={this.props.addEmojiReaction} removeEmojiReaction={this.props.removeEmojiReaction} reactionLimitReached={reactionLimitReached} />
-              <StatusActionBar status={status} account={account} scrollKey={scrollKey} compactCardMode='reactions' expired={expired} addEmojiReaction={this.props.addEmojiReaction} removeEmojiReaction={this.props.removeEmojiReaction} emojiReactioned={this.props.emojiReactioned} reactionLimitReached={reactionLimitReached} />
-            </div>}
           </div>
-        </div>
+        </EmojiMutedAria>
       </HotKeys>
     );
   }
@@ -971,53 +1300,95 @@ class Status extends ImmutablePureComponent {
     const preview = attachment.get('preview_url') || (attachment.get('type') === 'image' ? attachment.get('url') : null);
     const canPreview = !concealed && preview && ['image', 'gifv', 'video'].includes(attachment.get('type'));
     const description = attachment.get('description');
-    const alt = description || status.getIn(['account', 'display_name']) || status.getIn(['account', 'username']) || '';
+    const displayName = status.getIn(['account', 'display_name']);
+    const username = status.getIn(['account', 'username']) || '';
+    const rawAlt = description || displayName || username || '';
+    // A missing ALT falls back to the display name. HTML is the emoji
+    // identity when it exists. Without it, the plain name is the source.
+    const nameHtml = !description && displayName ? (status.getIn(['account', 'display_name_html']) || '') : '';
+    const altHtml = nameHtml || undefined;
     const externalIdentity = externalIdentityOf(status);
     const aspect = original && mediaAspectRatio(attachment);
     const itemStyle = aspect ? { aspectRatio: String(aspect) } : undefined;
     const hash = attachment.get('blurhash');
     const thumbnailHash = attachment.get('thumbhash');
     const blurred = concealed && useBlurhash && (hash || thumbnailHash);
-
-    let mediaTileContent;
-    if (canPreview) {
-      mediaTileContent = <img src={preview} alt={alt} loading='lazy' />;
-    } else if (blurred) {
-      mediaTileContent = hash
-        ? <Blurhash className='timeline-media-tile__blurhash' hash={hash} />
-        : <Thumbhash className='timeline-media-tile__blurhash' hash={thumbnailHash} />;
-    } else {
-      mediaTileContent = (
-        <span className='timeline-media-tile__placeholder'>
-          <Icon id={concealed ? 'eye-slash' : attachment.get('type') === 'audio' ? 'music' : 'file-o'} />
-        </span>
-      );
-    }
+    const plainSource = description || (altHtml ? null : (displayName || username || ''));
+    const openFallback = this.props.intl.formatMessage(messages.openMediaTile);
 
     return (
-      <div className='status__wrapper status__wrapper--media-tile' data-id={status.get('id')} ref={this.handleRef}>
-        <div className='timeline-media-tile'>
-          <div className='timeline-media-tile__preview'>
+      <SubscribedMediaTileProjection text={rawAlt} html={altHtml}>
+        {alt => {
+          let mediaTileContent;
+          if (canPreview) {
+            const image = <img src={preview} alt={alt} loading='lazy' />;
+
+            if (altHtml) {
+              mediaTileContent = <DisplayEmojiMuteSource plain={displayName || ''} html={altHtml}>{image}</DisplayEmojiMuteSource>;
+            } else if (typeof plainSource === 'string') {
+              mediaTileContent = <PlainEmojiMuteSource source={plainSource}>{image}</PlainEmojiMuteSource>;
+            } else {
+              mediaTileContent = image;
+            }
+          } else if (blurred) {
+            mediaTileContent = hash
+              ? <Blurhash className='timeline-media-tile__blurhash' hash={hash} />
+              : <Thumbhash className='timeline-media-tile__blurhash' hash={thumbnailHash} />;
+          } else {
+            let placeholderIcon = 'file-o';
+            if (concealed) {
+              placeholderIcon = 'eye-slash';
+            } else if (attachment.get('type') === 'audio') {
+              placeholderIcon = 'music';
+            }
+
+            mediaTileContent = (
+              <span className='timeline-media-tile__placeholder'>
+                <Icon id={placeholderIcon} />
+              </span>
+            );
+          }
+
+          const openLabel = concealed ? this.props.intl.formatMessage(messages.revealMediaTile) : (alt || this.props.intl.formatMessage(messages.openMediaTile));
+          const openButton = (
             <button
               type='button'
               className={classNames('timeline-media-tile__open', { 'timeline-media-tile__open--original': original })}
               style={itemStyle}
               onClick={this.handleMediaTileClick}
-              aria-label={concealed ? this.props.intl.formatMessage(messages.revealMediaTile) : (alt || this.props.intl.formatMessage(messages.openMediaTile))}
+              aria-label={openLabel}
             >
               {mediaTileContent}
               {blurred && <span className='timeline-media-tile__concealed-icon'><Icon id='eye-slash' /></span>}
               {!concealed && attachment.get('type') === 'video' && <span className='timeline-media-tile__play'><Icon id='play' /></span>}
             </button>
-            {description && <div className='media-gallery__item__badges'>
-              <AltTextBadge description={description} />
-            </div>}
-          </div>
-          <button type='button' className='timeline-media-tile__source' onClick={this.handleClick} title={this.props.intl.formatMessage(messages.openMediaSource)}>
-            {externalIdentity ? externalIdentityName(this.props.intl, externalIdentity) : (status.getIn(['account', 'display_name']) || status.getIn(['account', 'username']))}
-          </button>
-        </div>
-      </div>
+          );
+
+          return (
+            <div className='status__wrapper status__wrapper--media-tile' data-id={status.get('id')} ref={this.handleRef}>
+              <div className='timeline-media-tile'>
+                <div className='timeline-media-tile__preview'>
+                  {altHtml ? (
+                    <DisplayEmojiMuteSource plain={displayName || ''} html={concealed ? '' : altHtml} emptyFallback={concealed ? undefined : openFallback}>{openButton}</DisplayEmojiMuteSource>
+                  ) : (typeof plainSource === 'string' ? (
+                    <PlainEmojiMuteSource source={concealed ? openLabel : plainSource} emptyFallback={concealed ? undefined : openFallback}>{openButton}</PlainEmojiMuteSource>
+                  ) : openButton)}
+                  {description && <div className='media-gallery__item__badges'>
+                    <AltTextBadge description={alt} rawOriginal={description} />
+                  </div>}
+                </div>
+                <button type='button' className='timeline-media-tile__source' onClick={this.handleClick} title={this.props.intl.formatMessage(messages.openMediaSource)}>
+                  {externalIdentity ? (
+                    <EmojiMutedPlain tag='span' plain={externalIdentityName(this.props.intl, externalIdentity)} html='' />
+                  ) : (
+                    <EmojiMutedPlain tag='span' plain={status.getIn(['account', 'display_name']) || status.getIn(['account', 'username']) || ''} html={status.getIn(['account', 'display_name']) ? (status.getIn(['account', 'display_name_html']) || '') : ''} />
+                  )}
+                </button>
+              </div>
+            </div>
+          );
+        }}
+      </SubscribedMediaTileProjection>
     );
   }
 
@@ -1064,8 +1435,14 @@ class Status extends ImmutablePureComponent {
       return (
         <HotKeys handlers={handlers}>
           <div ref={this.handleRef} className={classNames('status__wrapper', { focusable: !this.props.muted })} tabIndex='0'>
-            <span>{hiddenExternalIdentity ? externalIdentityName(intl, hiddenExternalIdentity) : (status.getIn(['account', 'display_name']) || status.getIn(['account', 'username']))}</span>
-            <span>{status.get('content')}</span>
+            <span>
+              {hiddenExternalIdentity ? (
+                <EmojiMutedPlain tag='span' plain={externalIdentityName(intl, hiddenExternalIdentity)} html='' />
+              ) : (
+                <EmojiMutedPlain tag='span' plain={status.getIn(['account', 'display_name']) || status.getIn(['account', 'username']) || ''} html={status.getIn(['account', 'display_name']) ? (status.getIn(['account', 'display_name_html']) || '') : ''} />
+              )}
+            </span>
+            <EmojiMutedPlain tag='span' plain={status.get('content') || ''} html={status.get('contentHtml') || ''} />
           </div>
         </HotKeys>
       );
@@ -1112,14 +1489,13 @@ class Status extends ImmutablePureComponent {
       );
     } else if (status.get('reblog', null) !== null && typeof status.get('reblog') === 'object') {
       if (!hideRebloggedBy) {
-        const display_name_html = { __html: status.getIn(['account', 'display_name_html']) };
         const visibilityReblogIcon = visibilityIconInfo[status.get('visibility')];
         const visibilityReblogLink = <Icon id={visibilityReblogIcon.icon} className='status__prepend-icon' title={visibilityReblogIcon.text} />;
 
         prepend = (
           <div className='status__prepend' ref={this.emojiRef}>
             <div className='status__prepend-icon-wrapper'><Icon id='retweet' className='status__prepend-icon' fixedWidth /></div>
-            <FormattedMessage id='status.reblogged_by' defaultMessage='{name} boosted' values={{ name: <a onClick={this.handleAccountClick} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} href={status.getIn(['account', 'url'])} className='status__display-name muted'><bdi><strong dangerouslySetInnerHTML={display_name_html} /></bdi></a> }} />
+            <FormattedMessage id='status.reblogged_by' defaultMessage='{name} boosted' values={{ name: <a onClick={this.handleAccountClick} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} href={status.getIn(['account', 'url'])} className='status__display-name muted'><bdi><EmojiMutedHtml tag='strong' html={status.getIn(['account', 'display_name_html']) || ''} /></bdi></a> }} />
             {visibilityReblogLink}
           </div>
         );
@@ -1349,74 +1725,80 @@ class Status extends ImmutablePureComponent {
       })} title={threadMarkTitle}
     >+</span>) : null;
 
+    this.screenReaderStatus = status;
+    this.screenReaderBoost = rebloggedByText;
+    this.screenReaderPoll = this.props.screenReaderPoll;
+
     return (
       <HotKeys handlers={handlers}>
-        <div
-          className={classNames('status__wrapper', `status__wrapper-${status.get('visibility')}`, {
-            'status__wrapper-reply': !!status.get('in_reply_to_id'),
-            unread,
-            focusable: !this.props.muted,
-            'status__wrapper-with-expiration': expires_date,
-            'status__wrapper-expired': expired,
-            'status__wrapper-referenced': referenced,
-            'status__wrapper-context-referenced': contextReferenced,
-            'status__wrapper-reference': referenceCount > 0,
-          })} tabIndex={this.props.muted ? null : 0} data-featured={featured ? 'true' : null} aria-label={textForScreenReader(intl, status, rebloggedByText)} ref={this.handleRef}
-        >
-          {prepend}
-          <AccountContextActions status={this.props.status} hostTimelineId={this.props.contextHostId || scrollKey || 'timeline'} onOpen={this.props.onOpenAccountContext} />
+        <EmojiMutedAria labelFor={this.timelineScreenReaderLabel}>
+          <div
+            className={classNames('status__wrapper', `status__wrapper-${status.get('visibility')}`, {
+              'status__wrapper-reply': !!status.get('in_reply_to_id'),
+              unread,
+              focusable: !this.props.muted,
+              'status__wrapper-with-expiration': expires_date,
+              'status__wrapper-expired': expired,
+              'status__wrapper-referenced': referenced,
+              'status__wrapper-context-referenced': contextReferenced,
+              'status__wrapper-reference': referenceCount > 0,
+            })} tabIndex={this.props.muted ? null : 0} data-featured={featured ? 'true' : null} ref={this.handleRef}
+          >
+            {prepend}
+            <AccountContextActions status={this.props.status} hostTimelineId={this.props.contextHostId || scrollKey || 'timeline'} onOpen={this.props.onOpenAccountContext} />
 
-          <div className={classNames('status', `status-${status.get('visibility')}`, { 'status-reply': !!status.get('in_reply_to_id'), muted: this.props.muted, 'status-with-expiration': expires_date, 'status-expired': expired, referenced, 'context-referenced': contextReferenced, 'status-immediate': this.props.immediate && new_features_policy === 'tester' })} data-id={status.get('id')}>
-            {!externalIdentity && <AccountActionBar account={status.get('account')} {...other} />}
-            <div className='status__expand' onClick={this.handleExpandClick} role='presentation' />
-            <div className='status__info'>
-              {status.get('expires_at') && <span className='status__expiration-time'><time dateTime={expires_at} title={intl.formatDate(expires_date, dateFormatOptions)}><i className='fa fa-clock-o' aria-hidden='true' /></time></span>}
-              <TimeLink url={externalIdentity ? externalIdentity.articleUrl : status.get('url')} external={!!externalIdentity} className='status__relative-time'>
-                {threadMark}
-                {disableRelativeTime ? <AbsoluteTimestamp timestamp={status.get('created_at')} /> : <RelativeTimestamp timestamp={status.get('created_at')} /> }
-                {status.get('edited_at') && (
-                  <abbr
-                    title={intl.formatMessage(messages.edited, {
-                      date: intl.formatDate(status.get('edited_at'), dateFormatOptions),
-                    })}
-                  >
-                    {' *'}
-                  </abbr>
+            <div className={classNames('status', `status-${status.get('visibility')}`, { 'status-reply': !!status.get('in_reply_to_id'), muted: this.props.muted, 'status-with-expiration': expires_date, 'status-expired': expired, referenced, 'context-referenced': contextReferenced, 'status-immediate': this.props.immediate && new_features_policy === 'tester' })} data-id={status.get('id')}>
+              {!externalIdentity && <AccountActionBar account={status.get('account')} {...other} />}
+              <div className='status__expand' onClick={this.handleExpandClick} role='presentation' />
+              <div className='status__info'>
+                {status.get('expires_at') && <span className='status__expiration-time'><time dateTime={expires_at} title={intl.formatDate(expires_date, dateFormatOptions)}><i className='fa fa-clock-o' aria-hidden='true' /></time></span>}
+                <TimeLink url={externalIdentity ? externalIdentity.articleUrl : status.get('url')} external={!!externalIdentity} className='status__relative-time'>
+                  {threadMark}
+                  {disableRelativeTime ? <AbsoluteTimestamp timestamp={status.get('created_at')} /> : <RelativeTimestamp timestamp={status.get('created_at')} /> }
+                  {status.get('edited_at') && (
+                    <abbr
+                      title={intl.formatMessage(messages.edited, {
+                        date: intl.formatDate(status.get('edited_at'), dateFormatOptions),
+                      })}
+                    >
+                      {' *'}
+                    </abbr>
+                  )}
+                </TimeLink>
+                <span className='status__visibility-icon'>{visibilityLink}</span>
+
+                {externalIdentity ? (
+                  <ExternalSourceIdentity identity={externalIdentity} size={48} className='status__display-name' avatarClassName='status__avatar' />
+                ) : (
+                  <a onClick={this.handleAccountClick} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} href={status.getIn(['account', 'url'])} title={status.getIn(['account', 'acct'])} className='status__display-name' target='_blank' rel='noopener noreferrer'>
+                    <div className='status__avatar'>
+                      {statusAvatar}
+                    </div>
+
+                    <DisplayName account={status.get('account')} others={otherAccounts} />
+                  </a>
                 )}
-              </TimeLink>
-              <span className='status__visibility-icon'>{visibilityLink}</span>
+                {sourceBadges && sourceBadges.length > 0 && <MixSourceBadges badges={sourceBadges} />}
+              </div>
 
-              {externalIdentity ? (
-                <ExternalSourceIdentity identity={externalIdentity} size={48} className='status__display-name' avatarClassName='status__avatar' />
-              ) : (
-                <a onClick={this.handleAccountClick} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} href={status.getIn(['account', 'url'])} title={status.getIn(['account', 'acct'])} className='status__display-name' target='_blank' rel='noopener noreferrer'>
-                  <div className='status__avatar'>
-                    {statusAvatar}
-                  </div>
+              <StatusContent status={status} translationWrapper={this.props.status} onClick={this.handleClick} expanded={!status.get('hidden')} showThread={showThread} onExpandedToggle={this.handleExpandedToggle} collapsable onCollapsedToggle={this.handleCollapsedToggle} onTranslate={this.props.onTranslate && this.handleTranslate} />
 
-                  <DisplayName account={status.get('account')} others={otherAccounts} />
-                </a>
-              )}
-              {sourceBadges && sourceBadges.length > 0 && <MixSourceBadges badges={sourceBadges} />}
+              {!(status.get('hidden') && status.get('spoiler_text').length > 0) && <>
+                {quote}
+                {media}
+              </>
+              }
+
+              {enableReaction && (contextType === 'thread' || !compactReaction || emojiPickerDisabled) && <EmojiReactionsBar
+                status={status}
+                addEmojiReaction={this.props.addEmojiReaction}
+                removeEmojiReaction={this.props.removeEmojiReaction}
+                reactionLimitReached={reactionLimitReached}
+              />}
+              <StatusActionBar scrollKey={scrollKey} status={status} translationStatus={translationRequestStatus(this.props.status)} account={account} expired={expired} {...other} onFilter={hasMatchedFilters ? this.handleFilterClick : null} />
             </div>
-
-            <StatusContent status={status} translationWrapper={this.props.status} onClick={this.handleClick} expanded={!status.get('hidden')} showThread={showThread} onExpandedToggle={this.handleExpandedToggle} collapsable onCollapsedToggle={this.handleCollapsedToggle} onTranslate={this.props.onTranslate && this.handleTranslate} />
-
-            {!(status.get('hidden') && status.get('spoiler_text').length > 0) && <>
-              {quote}
-              {media}
-            </>
-            }
-
-            {enableReaction && (contextType === 'thread' || !compactReaction) && <EmojiReactionsBar
-              status={status}
-              addEmojiReaction={this.props.addEmojiReaction}
-              removeEmojiReaction={this.props.removeEmojiReaction}
-              reactionLimitReached={reactionLimitReached}
-            />}
-            <StatusActionBar scrollKey={scrollKey} status={status} translationStatus={translationRequestStatus(this.props.status)} account={account} expired={expired} {...other} onFilter={hasMatchedFilters ? this.handleFilterClick : null} />
           </div>
-        </div>
+        </EmojiMutedAria>
       </HotKeys>
     );
   }

@@ -1,0 +1,9 @@
+---
+en:
+  emoji_settings:
+    display: Emoji display
+    picker: Emoji picker
+    reactions: Emoji reactions
+    title: Emoji settings
+  settings:
+    emoji_settings: Emoji settings

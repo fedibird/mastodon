@@ -5,6 +5,7 @@ import { throttle } from 'lodash';
 import { defineMessages } from 'react-intl';
 import api from 'mastodon/api';
 import { search as emojiSearch } from 'mastodon/features/emoji/emoji_mart_search_light';
+import { ensureCustomEmojis } from './custom_emojis';
 import { tagHistory } from 'mastodon/settings';
 import { showAlert, showAlertForError } from './alerts';
 import { useEmoji } from './emojis';
@@ -27,6 +28,7 @@ import { sessionPostingIdentityId } from '../posting_identity/identity';
 import { delegatedFileIsBlocked } from '../posting_identity/still_image';
 import { selectComposerCanSendAsIdentity, selectComposerCanUploadAsIdentity } from '../selectors/posting_identities';
 import { isExclusiveFile } from '../features/compose/composer_media';
+import { composerDraftRestoreBlocksSubmit } from '../drafts/snapshot';
 import { composerFileDropAlert, fileDropBlockFromComposer } from '../features/compose/composer_drop';
 import { PRIMARY_COMPOSER_ID } from '../utils/composer';
 import { targetComposerAction } from './composer';
@@ -336,7 +338,7 @@ export function submitComposerWithCheck(composerId, routerHistory, intl) {
       return;
     }
 
-    if (composer.get('surfaceMismatch') || !selectComposerEffectiveCreateCapability(state, composerId).canAttempt) {
+    if (composer.get('surfaceMismatch') || composerDraftRestoreBlocksSubmit(composer) || !selectComposerEffectiveCreateCapability(state, composerId).canAttempt) {
       return;
     }
 
@@ -407,7 +409,7 @@ export function submitComposer(composerId, routerHistory) {
       return Promise.resolve();
     }
 
-    if (composer.get('surfaceMismatch') || !selectComposerEffectiveCreateCapability(state, composerId).canAttempt) {
+    if (composer.get('surfaceMismatch') || composerDraftRestoreBlocksSubmit(composer) || !selectComposerEffectiveCreateCapability(state, composerId).canAttempt) {
       return Promise.resolve();
     }
 
@@ -601,8 +603,8 @@ export function submitComposer(composerId, routerHistory) {
         dispatch(deleteScheduledStatus(scheduled_status_id));
       }
 
-      dispatch(insertIntoTagHistory(response.data.tags, status, composerId, tagHistorySnapshot));
       dispatchToComposer(dispatch, composerId, submitComposeSuccess({ ...response.data }, submission));
+      dispatch(insertIntoTagHistory(response.data.tags, status, composerId, tagHistorySnapshot));
 
       if (editing) {
         dispatch(importFetchedStatus({ ...response.data }));
@@ -717,7 +719,7 @@ export function submitScheduledStatusSuccess(status, submission) {
   };
 };
 
-const submissionSnapshot = (composer, kind, submitId) => {
+export function submissionSnapshot (composer, kind, submitId) {
   const surface = composer.get('surface');
   const media = composer.get('media_attachments');
 
@@ -733,7 +735,7 @@ const submissionSnapshot = (composer, kind, submitId) => {
     senderIdentityId: composer.getIn(['senderIdentity', 'id']) || null,
     kind,
   };
-};
+}
 
 const postingIdentityIdFor = composer => {
   const identityId = composer && composer.getIn(['senderIdentity', 'id']);
@@ -1206,8 +1208,11 @@ export function undoUploadCompose(media_id) {
   };
 };
 
+const latestEmojiToken = new Map();
+
 export function clearComposerSuggestions(composerId) {
   return (dispatch) => {
+    latestEmojiToken.set(composerId, null);
     const cancel = accountSuggestionCancels.get(composerId);
 
     if (cancel) {
@@ -1259,9 +1264,29 @@ const getAccountSuggestionFetcher = composerId => {
   return accountSuggestionFetchers.get(composerId);
 };
 
-const fetchComposeSuggestionsEmojis = (dispatch, token, composerId) => {
-  const results = emojiSearch(token.replace(':', ''), { maxResults: 5 });
-  dispatchToComposer(dispatch, composerId, readyComposeSuggestionsEmojis(token, results));
+const fetchComposeSuggestionsEmojis = (dispatch, getState, token, composerId) => {
+  latestEmojiToken.set(composerId, token);
+
+  const publish = () => {
+    if (latestEmojiToken.get(composerId) !== token || !selectComposer(getState(), composerId)) {
+      return;
+    }
+
+    const results = emojiSearch(token.replace(':', ''), { maxResults: 5 });
+    dispatchToComposer(dispatch, composerId, readyComposeSuggestionsEmojis(token, results));
+  };
+
+  // Unicode suggestions come from the light index already in the initial
+  // bundle. A custom-catalog failure leaves those results in place.
+  publish();
+
+  if (getState().getIn(['custom_emoji_catalog', 'status']) === 'ready') {
+    return;
+  }
+
+  dispatch(ensureCustomEmojis()).then(() => {
+    publish();
+  }).catch(() => {});
 };
 
 const getTagSuggestionFetcher = composerId => {
@@ -1308,12 +1333,14 @@ export function fetchComposerSuggestions(composerId, token) {
 
     switch (token[0]) {
     case ':':
-      fetchComposeSuggestionsEmojis(dispatch, token, composerId);
+      fetchComposeSuggestionsEmojis(dispatch, getState, token, composerId);
       break;
     case '#':
+      latestEmojiToken.set(composerId, null);
       getTagSuggestionFetcher(composerId)(dispatch, getState, token);
       break;
     default:
+      latestEmojiToken.set(composerId, null);
       getAccountSuggestionFetcher(composerId)(dispatch, getState, token);
       break;
     }
@@ -1351,6 +1378,10 @@ export function selectComposerSuggestion(composerId, position, token, suggestion
     if (!selectComposer(getState(), composerId)) {
       return;
     }
+
+    // A selected suggestion is finished. A catalog response still in flight
+    // must not publish that token again over the text that replaced it.
+    latestEmojiToken.set(composerId, null);
 
     let completion, startPosition;
 
@@ -1409,7 +1440,16 @@ export function hydrateCompose() {
 function insertIntoTagHistory(recognizedTags, text, composerId, oldHistory) {
   return (dispatch, getState) => {
     const me = getState().getIn(['meta', 'me']);
-    const names = recognizedTags.map(tag => text.match(new RegExp(`#${tag.name}`, 'i'))[0].slice(1));
+    const names = [];
+
+    (recognizedTags || []).forEach((tag) => {
+      const name = tag && tag.name;
+      const match = name && text ? text.match(new RegExp(`#${name}`, 'i')) : null;
+
+      if (match) {
+        names.push(match[0].slice(1));
+      }
+    });
     const intersectedOldHistory = oldHistory.filter(name => names.findIndex(newName => newName.toLowerCase() === name.toLowerCase()) === -1);
 
     names.push(...intersectedOldHistory.toJS());

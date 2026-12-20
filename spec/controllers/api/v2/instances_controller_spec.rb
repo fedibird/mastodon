@@ -22,6 +22,18 @@ RSpec.describe Api::V2::InstancesController, type: :controller do
       expect(JSON.parse(response.body)['fedibird_capabilities']).to include('filter_v2')
     end
 
+    it 'exposes the v2-only Fedibird catalog alongside legacy capabilities' do
+      get :show
+
+      body = JSON.parse(response.body)
+      expect(body['fedibird_capabilities']).to include('filter_v2')
+      expect(body['fedibird_capabilities'].last(2)).to eq %w(emoji_details personal_emoji_sets)
+      expect(body['fedibird_capabilities']).not_to include('emoji_mutes', 'emoji_registration_requests')
+      expect(body.dig('fedibird', 'rest', 'supported')).to include('status_expiration', 'group_directory', 'emoji_details', 'personal_emoji_sets')
+      expect(body.dig('fedibird', 'rest', 'contextual')).not_to have_key('emoji_mutes')
+      expect(body.dig('fedibird', 'activitypub', 'supported')).to include('group_actor')
+    end
+
     it 'advertises Mastodon 4.2.13 without api_versions' do
       get :show
 

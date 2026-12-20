@@ -5,6 +5,11 @@ class HomeController < ApplicationController
   before_action :authenticate_user!
   before_action :set_referrer_policy_header
 
+  # The image description OCR worker inherits this page's CSP via its blob URL.
+  content_security_policy only: :index do |policy|
+    policy.script_src(*policy.directives.fetch('script-src'), "'wasm-unsafe-eval'")
+  end
+
   def index
     @body_classes = 'app-body'
   end

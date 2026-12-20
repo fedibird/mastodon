@@ -5,7 +5,7 @@ import IconButton from '../../../components/icon_button';
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import DropdownMenuContainer from '../../../containers/dropdown_menu_container';
 import { defineMessages, injectIntl } from 'react-intl';
-import { me, isStaff, show_quote_button, show_share_button, enableReaction, enableStatusReference, maxReferences, matchVisibilityOfReferences, addReferenceModal, disablePost, disableReactions, disableBlock, disableDomainBlock, disableReport, hideListOfEmojiReactionsToPosts, hideListOfFavouritesToPosts, hideListOfReblogsToPosts, hideListOfReferredByToPosts, translationBarVisibility } from '../../../initial_state';
+import { me, isStaff, show_quote_button, show_share_button, enableReaction, enableStatusReference, maxReferences, matchVisibilityOfReferences, addReferenceModal, disablePost, disableReactions, emojiPickerDisabled, disableBlock, disableDomainBlock, disableReport, hideListOfEmojiReactionsToPosts, hideListOfFavouritesToPosts, hideListOfReblogsToPosts, hideListOfReferredByToPosts, translationBarVisibility } from '../../../initial_state';
 import classNames from 'classnames';
 import ReactionPickerDropdownContainer from 'mastodon/containers/reaction_picker_dropdown_container';
 import { openModal } from '../../../actions/modal';
@@ -17,6 +17,7 @@ import { copyStatusSource } from '../../../actions/statuses';
 import { translationPairStatus } from '../../../utils/translation_languages';
 import { selectAcceptedTranslationPreferences } from '../../../selectors/user_preferences';
 import { translationBarEffectivelyVisible, viewerTranslationPair } from '../../../utils/translation_view';
+import { emojiReactionsForStatus } from '../../../utils/emoji_reactions';
 
 const messages = defineMessages({
   edit: { id: 'status.edit', defaultMessage: 'Edit' },
@@ -129,6 +130,7 @@ class ActionBar extends React.PureComponent {
     relationship: ImmutablePropTypes.map,
     referenceCountLimit: PropTypes.bool,
     selected: PropTypes.bool,
+    editing: PropTypes.bool,
     composePrivacy: PropTypes.string,
     onReply: PropTypes.func.isRequired,
     onReblog: PropTypes.func.isRequired,
@@ -403,6 +405,7 @@ class ActionBar extends React.PureComponent {
     const reblogsCount       = status.get('reblogs_count');
     const referredByCount    = status.get('status_referred_by_count');
     const favouritesCount    = status.get('favourites_count');
+    const hasEmojiReactions  = !emojiReactionsForStatus(status).isEmpty();
     const [ , domain ]       = account.get('acct').split('@');
 
     const expires_at = status.get('expires_at');
@@ -411,7 +414,7 @@ class ActionBar extends React.PureComponent {
 
     const showReblogCount = !hideListOfReblogsToPosts && reblogsCount > 0;
     const showFavouritCount = !hideListOfFavouritesToPosts && favouritesCount > 0;
-    const showEmojiReactionCount = !hideListOfEmojiReactionsToPosts && enableReaction && !status.get('emoji_reactions').isEmpty();
+    const showEmojiReactionCount = !hideListOfEmojiReactionsToPosts && enableReaction && hasEmojiReactions;
     const showStatusReferredByCount = !hideListOfReferredByToPosts && enableStatusReference && referredByCount > 0;
 
     let menu = [];
@@ -593,7 +596,7 @@ class ActionBar extends React.PureComponent {
         {shareButton}
         <div className='detailed-status__button'><IconButton className='bookmark-icon' active={bookmarked} disabled={!bookmarked && expired} title={intl.formatMessage(messages.bookmark)} icon='bookmark' onClick={this.handleBookmarkClick} /></div>
 
-        {enableReaction && <div className='detailed-status__action-bar-dropdown'>
+        {enableReaction && !emojiPickerDisabled && <div className='detailed-status__action-bar-dropdown'>
           <ReactionPickerDropdownContainer
             disabled={disableReactions || expired || externalContent || reactionLimitReached}
             active={emojiReactioned}

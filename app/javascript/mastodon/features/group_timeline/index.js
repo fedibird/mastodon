@@ -6,6 +6,8 @@ import ImmutablePropTypes from 'react-immutable-proptypes';
 import classNames from 'classnames';
 import StatusListContainer from '../ui/containers/status_list_container';
 import Column from '../../components/column';
+import EmojiMuteColumnLandmark from '../../components/emoji_mute_column_landmark';
+import { EmojiMutedPlain } from '../../components/emoji_muted_html';
 import ColumnHeader from '../../components/column_header';
 import Icon from '../../components/icon';
 import { fetchAccount } from '../../actions/accounts';
@@ -262,12 +264,26 @@ class GroupTimeline extends React.PureComponent {
   }
 
   bindColumn = (column) => {
+    this.column = column;
     this.columnNode = columnNodeFromRef(column);
 
     if (this.forwardColumnRef) {
       this.forwardColumnRef(column);
     }
+
+    // The landmark mounts before this ref. Apply the label it already computed
+    // without rendering the timeline again.
+    if (column && this.landmarkLabel !== undefined && typeof column.setLandmarkLabel === 'function') {
+      column.setLandmarkLabel(this.landmarkLabel, this.landmarkSource);
+    }
   }
+
+  groupColumn = () => this.column;
+
+  holdLandmark = (label, source) => {
+    this.landmarkLabel = label;
+    this.landmarkSource = source || null;
+  };
 
   composerIsMounted = (props) => groupPortableComposerMounted({
     composerVisible: props.composerVisible,
@@ -411,7 +427,15 @@ class GroupTimeline extends React.PureComponent {
     );
 
     const displayName = account.get('display_name');
-    const title = displayName.length === 0 ? account.get('acct').split('@')[0] : displayName;
+    const named = displayName.length !== 0;
+    const plainTitle = named ? displayName : account.get('acct').split('@')[0];
+    const displayNameHtml = named ? (account.get('display_name_html') || '') : '';
+    // The visible heading and the region landmark share one projection.
+    // The landmark writes the mounted attribute, so a mute does not rebuild
+    // the timeline underneath it.
+    const title = named ? (
+      <EmojiMutedPlain tag='span' plain={plainTitle} html={displayNameHtml} />
+    ) : plainTitle;
 
     const groupDetail = (
       <div className={collapsibleClassName} tabIndex={collapsed ? -1 : null} onTransitionEnd={this.handleTransitionEnd}>
@@ -485,7 +509,8 @@ class GroupTimeline extends React.PureComponent {
     }
 
     return (
-      <Column bindToDocument={!multiColumn} ref={this.bindColumn} label={title} columnWidth={columnWidth} dropComposerId={portableComposer ? composerId : null}>
+      <Column bindToDocument={!multiColumn} ref={this.bindColumn} label={plainTitle} columnWidth={columnWidth} dropComposerId={portableComposer ? composerId : null}>
+        <EmojiMuteColumnLandmark column={this.groupColumn} holdLabel={this.holdLandmark} plain={plainTitle} html={displayNameHtml} project={named} emptyLabel={intl.formatMessage(messages.title)} />
         <ColumnHeader
           columnId={columnId}
           layoutScope='group'

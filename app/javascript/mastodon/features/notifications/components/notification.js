@@ -13,6 +13,8 @@ import Emoji from 'mastodon/components/emoji';
 import Icon from 'mastodon/components/icon';
 import Permalink from 'mastodon/components/permalink';
 import Content from 'mastodon/components/content';
+import EmojiMutedHtml, { bindCustomEmojiClick, unbindCustomEmojiClick, customEmojiTarget, EmojiMuteSurface } from 'mastodon/components/emoji_muted_html';
+import { attachInlineEmojiMenus, handleInlineEmojiClick } from 'mastodon/features/emoji/emoji_actions/inline_emoji';
 import classNames from 'classnames';
 import Report from './report';
 
@@ -73,39 +75,74 @@ class Notification extends ImmutablePureComponent {
     this._updateEmojiLinks();
   }
 
+  componentWillUnmount () {
+    this._removeEmojiLinks(this.node);
+  }
+
+  setRef = (c) => {
+    if (c === this.node) {
+      return;
+    }
+
+    this._removeEmojiLinks(this.node);
+    this.node = c;
+    this._updateEmojiLinks();
+  }
+
   _updateEmojiLinks () {
     const node = this.node;
-
     if (!node) {
       return;
     }
 
-    const emojis = node.querySelectorAll('.custom-emoji');
-
-    for (var i = 0; i < emojis.length; i++) {
-      let emoji = emojis[i];
-      emoji.addEventListener('mouseup', this.handleEmojiMouseUp, false);
-      emoji.addEventListener('click', this.handleEmojiClick, false);
-      emoji.style.cursor = 'pointer';
+    if (!node.__notificationEmojiBound) {
+      node.__notificationEmojiBound = true;
+      node.addEventListener('mouseup', this.handleEmojiMouseUp, true);
+      bindCustomEmojiClick(node, this.handleEmojiClick);
     }
+
+    // HTML can be replaced during a mute/notification update while the
+    // container itself survives; refresh the attached gesture targets.
+    this.detachInlineEmojiMenus?.();
+    this.detachInlineEmojiMenus = attachInlineEmojiMenus(node, {
+      source: 'inline_notification',
+      statusId: this.props.notification?.get('status'),
+      accountId: this.props.notification?.getIn(['account', 'id']),
+    });
   }
 
+  _removeEmojiLinks (node) {
+    this.detachInlineEmojiMenus?.();
+    this.detachInlineEmojiMenus = null;
+    if (!node || !node.__notificationEmojiBound) {
+      return;
+    }
+
+    node.removeEventListener('mouseup', this.handleEmojiMouseUp, true);
+    unbindCustomEmojiClick(node, this.handleEmojiClick);
+    node.__notificationEmojiBound = false;
+  }
   handleEmojiMouseUp = e => {
+    if (!customEmojiTarget(e)) {
+      return;
+    }
+
     e.preventDefault();
     this.startXY = null;
   }
 
   handleEmojiClick = e => {
-    const shortcode = e.target.dataset.shortcode;
-    const domain = e.target.dataset.domain;
-
-    if (this.context.router) {
-      e.preventDefault();
-      e.stopPropagation();
-      this.context.router.history.push(`/emoji_detail/${shortcode}${domain ? `@${domain}` : ''}`);
+    const emoji = customEmojiTarget(e);
+    if (!emoji || !this.node?.contains(emoji)) {
+      return;
     }
-  }
 
+    handleInlineEmojiClick(e, emoji, this.context.router, {
+      source: 'inline_notification',
+      statusId: this.props.notification?.get('status'),
+      accountId: this.props.notification?.getIn(['account', 'id']),
+    });
+  }
   handleMoveUp = () => {
     const { notification, onMoveUp } = this.props;
     onMoveUp(notification.get('id'));
@@ -165,10 +202,6 @@ class Notification extends ImmutablePureComponent {
       moveDown: this.handleMoveDown,
       toggleHidden: this.handleHotkeyToggleHidden,
     };
-  }
-
-  setRef = (c) => {
-    this.node = c;
   }
 
   renderFollow (notification, account, link) {
@@ -458,7 +491,9 @@ class Notification extends ImmutablePureComponent {
         <div className={classNames('notification notification-reaction focusable', { unread })} tabIndex='0' aria-label={notificationForScreenReader(intl, intl.formatMessage(messages.emoji_reaction, { name: notification.getIn(['account', 'acct']) }), notification.get('created_at'))}>
           <div className='notification__message' ref={this.setRef}>
             <div className={classNames('notification__reaction-icon-wrapper', { wide })}>
-              <Emoji hovered={false} emoji={emoji} title={title} url={url} static_url={static_url} domain={domain} />
+              <EmojiMuteSurface>
+                <Emoji hovered={false} emoji={emoji} title={title} url={url} static_url={static_url} domain={domain} />
+              </EmojiMuteSurface>
             </div>
 
             <span title={notification.get('created_at')} className={classNames('notification__reaction-message-wrapper', { wide })}>
@@ -561,7 +596,7 @@ class Notification extends ImmutablePureComponent {
             </div>
 
             <span title={notification.get('created_at')}>
-              <FormattedMessage id='notification.admin.sign_up' defaultMessage='{name} signed up' values={{ name: <bdi><Permalink className='notification__display-name' href={account.get('url')} to={`/accounts/${account.get('id')}`} title={account.get('acct')} dangerouslySetInnerHTML={{ __html: account.get('display_name_html') }} /></bdi> }} />
+              <FormattedMessage id='notification.admin.sign_up' defaultMessage='{name} signed up' values={{ name: <bdi><Permalink className='notification__display-name' href={account.get('url')} to={`/accounts/${account.get('id')}`} title={account.get('acct')}><EmojiMutedHtml html={account.get('display_name_html') || ''} /></Permalink></bdi> }} />
             </span>
           </div>
 
@@ -588,8 +623,9 @@ class Notification extends ImmutablePureComponent {
             href={targetAccount.get('url') || ''}
             to={targetPath}
             title={targetAcct}
-            dangerouslySetInnerHTML={{ __html: targetAccount.get('display_name_html') || '' }}
-          />
+          >
+            <EmojiMutedHtml html={targetAccount.get('display_name_html') || ''} />
+          </Permalink>
         </bdi>
       );
     } else {
@@ -618,8 +654,7 @@ class Notification extends ImmutablePureComponent {
   render () {
     const { notification } = this.props;
     const account          = notification.get('account');
-    const displayNameHtml  = { __html: account.get('display_name_html') };
-    const link             = <bdi><Permalink className='notification__display-name' href={account.get('url')} title={account.get('acct')} to={`${(account.get('group', false)) ? '/timelines/groups/' : '/accounts/'}${account.get('id')}`} dangerouslySetInnerHTML={displayNameHtml} /></bdi>;
+    const link             = <bdi><Permalink className='notification__display-name' href={account.get('url')} title={account.get('acct')} to={`${(account.get('group', false)) ? '/timelines/groups/' : '/accounts/'}${account.get('id')}`}><EmojiMutedHtml html={account.get('display_name_html') || ''} /></Permalink></bdi>;
 
     switch(notification.get('type')) {
     case 'follow':

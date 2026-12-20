@@ -51,6 +51,13 @@ ja:
       other: 人
     user_count_before: ユーザー数
     what_is_mastodon: Mastodon とは？
+  account_subscribes:
+    add_new: 追加
+    edit:
+      title: 編集
+    hint_html: "<strong>アカウントの購読とは何ですか？</strong> 指定したアカウントの公開投稿をホームタイムラインまたはリストに挿入します。サーバが受け取っている投稿（連合タイムライン）が対象です。"
+    new:
+      title: 新規アカウント購読を追加
   accounts:
     choices_html: "%{name} によるおすすめ:"
     endorsements_hint: あなたがフォローしている中でおすすめしたい人をここで紹介できます。
@@ -85,128 +92,14 @@ ja:
     self_follow_error: 自分のアカウントをフォローすることはできません
     unavailable: プロフィールは利用できません
     unfollow: フォロー解除
-  account_subscribes:
-    add_new: 追加
-    edit:
-      title: 編集
-    hint_html: "<strong>アカウントの購読とは何ですか？</strong> 指定したアカウントの公開投稿をホームタイムラインまたはリストに挿入します。サーバが受け取っている投稿（連合タイムライン）が対象です。"
-    new:
-      title: 新規アカウント購読を追加
-  admin:
-    group_administration:
-      audit_action: 操作
-      audit_actor: 管理者
-      audit_code: 結果
-      audit_empty: この記録に対する管理ログはまだありません。
-      audit_heading: 管理ログ
-      audit_when: 日時
-      'no': いいえ
-      audit_failed: 管理ログを書けなかったため、成功としては記録していません。
-      none: なし
-      'yes': はい
-    group_creation_requests:
-      approve: 承認する
-      approve_confirm: この申請を承認してグループを作りますか？申請者が初代オーナーになります。承認後に一度だけのフォローをキューへ入れます。本人が解除したあとに作り直すことはありません。
-      back: 申請一覧へ戻る
-      decision_heading: 審査記録
-      decision_note: 審査メモ
-      display_name: 表示名
-      empty: この表示条件の申請はありません。
-      errors:
-        conflict: 審査中に申請の状態が変わりました。申請は保留のままです。最新の状態を表示しています。
-        decision_note_blank: 却下には理由が必要です。
-        feature_disabled: グループ作成申請は無効なため、この審査は拒否されました。申請は保留のままです。
-        icon_missing: 非公開のアイコンが無いため、承認しませんでした。申請は保留のままです。
-        invalid_icon: 非公開のアイコンが正しい画像ではないため、承認しませんでした。申請は保留のままです。
-        invalid_requester: 申請者が有効なローカルの個人ではないため、承認しませんでした。申請は保留のままです。
-        not_authorized: グループ申請を審査できません。
-        not_pending: この申請はもう保留ではありません。最新の状態を表示しています。
-        storage_unavailable: 非公開アイコンの保管先が使えないため、承認しませんでした。申請は保留のままです。
-        username_taken: そのユーザー名は既にローカルのアカウントです。承認しませんでした。申請は保留のままです。
-      feature_disabled_banner: グループ作成申請は無効です。Setting.group_creation_requests を別の場所で有効にするまで、承認と却下は拒否されます。この画面からは有効にしません。
-      group_account: グループアカウント
-      handoff: アイコンの引き継ぎ
-      handoff_attempts: "コピー試行 %{count} 回"
-      handoff_error: "直近のエラー: %{code}"
-      handoff_states:
-        absent: アイコンは提出されていません。
-        copied: グループのアバターへコピー済みです。非公開の元ファイルはまだ削除中です。
-        exhausted: 自動コピーは停止しました。管理者が再試行できます。
-        failed: 直近のコピーは失敗しており、再試行できます。
-        pending: コピーはまだ終わっていません。
-        purged: コピー成功後に非公開の元ファイルを削除しました。
-        staged: 非公開アイコンは審査待ちです。
-      icon: アイコン
-      icon_absent: アイコンは提出されていません。
-      initial_follow:
-        absent: キューに入っていません。この機能より前の承認は、自動ではフォローしません。
-        error: "直近のエラー: %{code}"
-        label: 初代オーナーのフォロー
-        not_following: 初代オーナーは今このグループをフォローしていません。自動フォローでは戻しません。
-        outcome: "結果: %{code}"
-        retry:
-          already_done: フォローの試行は既に終わっているため、再実行しませんでした。
-          busy: フォローの試行が進行中です。
-          enqueue_failed: 再試行をキューに入れられませんでした。未完了の行は復旧処理が引き続き扱えます。
-          enqueued: 一度だけのフォローを再度キューに入れました。
-          not_applicable: この申請に再試行できる一度だけのフォローはありません。
-          not_retryable: このフォローは再試行できません。
-        retry_button: 一度だけのフォローを再試行
-        retry_confirm: 一度だけのフォローを再度キューに入れますか？試行が終わっていれば何もせず、グループはもう一つ作りません。
-        states:
-          completed: 終了しました。フォローまたはフォロー申請が既にありました。
-          pending: キューに入っています。フォローはまだ試していません。
-          permanent_failure: 停止しました。管理者が再試行するまで繰り返しません。
-          processing: 実行中です。
-          retryable_failure: 失敗しました。再試行できます。
-          succeeded: 終了しました。フォローまたはフォロー申請を一度作りました。
-        still_following: 初代オーナーはグループをフォローしているか、フォロー申請が残っています。
-      icon_alt: この申請に提出された非公開アイコン
-      icon_failure_hint: 画像が表示されない場合、非公開ファイルを読めません。申請が保留の間、アバターとしては公開しません。
-      icon_purged: 非公開の元ファイルは削除済みです。
-      initial_owner: 初代オーナー
-      lead: 保留中の申請を先に表示します。承認は既存の審査サービスだけが行い、そのとき初めてグループを作ります。承認後に初代オーナーのフォローを一度だけキューへ入れ、解除後に作り直しません。却下には理由が必要です。
-      no_display_name: 表示名なし
-      no_note: 説明なし
-      note: 説明
-      reject: 却下する
-      reject_confirm: この申請を却下しますか？グループは作られません。
-      reject_hint: 申請者は自分の申請画面でこの理由を読めます。ActivityPub では送りません。
-      requested_at: 申請日時
-      requester: 申請者
-      requester_not_ready: この人のアカウントが再び使えるようになるまで、オーナーにはできません。
-      requester_ready: この人は初代オーナーになれます。
-      results:
-        approved: 申請を承認し、グループを作りました。初代オーナーの一度だけのフォローをキューへ入れました。
-        rejected: 申請を却下しました。グループは作っていません。
-      retry:
-        enqueue_failed: 再試行をキューに入れられませんでした。条件を満たすアイコンは、毎時の復旧が引き続き処理できます。
-        enqueued: アイコンの引き継ぎを再度キューに入れました。
-        not_retryable: このアイコンは再試行できません。
-        resumed: 止まったアイコンコピーを戻して、再度キューに入れました。
-      retry_button: アイコンの引き継ぎを再試行
-      retry_confirm: アイコンの引き継ぎを再度キューに入れますか？グループはもう一つ作りません。
-      reviewed_at: 審査日時
-      reviewer: 審査者
-      show: グループ申請 %{username}
-      state: 状態
-      states:
-        all: すべて
-        approved: 承認済み
-        cancelled: 取消済み
-        pending: 審査待ち
-        rejected: 却下
-      title: グループ申請
-      username: ユーザー名
-    group_registration_invite_defaults:
-      confirm: これから承認するグループの初期値を保存しますか？既にあるグループのポリシーは変わりません。
-      errors:
-        conflict: 別の管理者が先に初期値を保存しました。現在の値を表示しています。
-        per_link_lifetime_seconds: 有効期限は 1 秒以上にしてください。無期限のときだけ空にできます。
-        per_link_max_uses: リンクごとの上限は 1 以上にしてください。人数無制限のときだけ空にできます。
-        shared_quota: 共有の登録人数枠は 0 以上にしてください。
-        shared_quota_unlimited_mismatch: 共有枠を無制限にするときは、保存する人数を 0 にしてください。次の承認はその数字をコピーします。
-      fields:
+  activerecord:
+    attributes:
+      group_creation_request:
+        display_name: 表示名
+        note: 説明
+        previous_request_id: 前回の申請
+        username: ユーザー名
+      group_registration_invite_policy:
         issuance_enabled: 登録招待の発行を許可する
         per_link_indefinite: 期限のないリンクを許可する
         per_link_lifetime_seconds: リンクごとの有効期限（秒）
@@ -214,51 +107,79 @@ ja:
         per_link_unlimited_uses: 利用人数が無制限のリンクを許可する
         shared_quota_unlimited: 共有の登録人数枠を無制限にする
         shared_registration_quota: 共有の登録人数枠
-      hints:
-        issuance_enabled: 招待リンクは作りません。発行と利用は後の段階です。
-        per_link_indefinite: オンの間、グループのポリシーには期限を保存しません。この初期値では、欄に残した秒数を、オフに戻した次の承認のために残します。
-        per_link_lifetime_seconds: 期限ありのとき、次の承認がコピーします。最短は 1 秒です。
-        per_link_max_uses: 人数制限ありのとき、次の承認がコピーします。最小は 1 です。
-        per_link_unlimited_uses: オンの間、グループのポリシーにはリンクごとの上限を保存しません。この初期値では、欄に残した人数を、オフに戻した次の承認のために残します。
-        shared_quota_unlimited: オンのときは、ここに保存する共有枠を 0 にしてください。新しいグループにはその 0 がコピーされます。
-        shared_registration_quota: 保存後に承認されたグループへコピーします。0 は、共有の登録枠なしで始まります。
-      lead: 申請を承認するとき、この値をそのグループへコピーします。ここで保存しても、既にポリシーを持つグループは変わらず、グループ作成申請も有効になりません。
-      nav: グループ招待の初期値
-      next_copy: 次の承認がコピーする値
-      not_copied: 無制限のあいだはコピーしない
-      saved: これから承認するグループの初期値を保存しました。既にあるグループはそのままです。
-      title: グループ招待の初期値
-    managed_groups:
-      back: グループ一覧へ戻る
-      created_at: 登録日時
-      display_name: 表示名
-      empty: 承認された申請から登録されたローカルグループはありません。
-      group: グループ
-      issuance: 招待を発行できる
-      lead: 承認された申請から作られたローカルグループです。ログインを持つ既存のグループは、ここへ自動では入りません。
-      login: ログイン
-      login_absent: このグループに専用のログインはありません。
-      login_present: このグループにはログインがあります。新しく承認したグループには作りません。
-      moderators: グループモデレーター
-      origin: 作成元
-      origins:
-        approved_request: 承認された申請
-        legacy_unassigned: 既存グループ
-      owner: オーナー
-      policy_confirm: このグループの招待ポリシーを保存しますか？サイトの初期値と他のグループは変わりません。
-      policy_errors:
-        audit_failed: 管理ログを書けなかったため、ポリシーは保存していません。
-        conflict: 別の管理者が先にこのポリシーを保存しました。最新の値を表示しています。
-        invalid: ポリシーは保存していません。下の制限を確認してください。
-      policy_heading: 登録招待ポリシー
-      policy_lead: このグループに保存されているコピーです。その後のサイト初期値の変更には追従せず、招待リンクも発行しません。
-      policy_missing: このグループには登録招待ポリシーがありません。この画面では新しく作りません。
-      policy_saved: このグループの招待ポリシーを保存しました。
-      show: グループ %{acct}
-      show_lead: オーナー役職、作成元の申請、アイコンの引き継ぎ、このグループに保存された招待ポリシーです。
-      show_link: グループの記録
-      source_request: 作成元の申請
-      title: 登録済みグループ
+    errors:
+      models:
+        group_creation_request:
+          attributes:
+            display_name:
+              immutable: は申請後に変更できません
+            icon_byte_size:
+              immutable: は申請後に変更できません
+              invalid: は許可されたアイコンの大きさではありません
+            icon_content_type:
+              immutable: は申請後に変更できません
+              invalid: は許可された画像の種類ではありません
+            icon_purged_at:
+              immutable: は既に削除されています
+              invalid: はアイコンがない申請には設定できません
+            icon_storage_key:
+              immutable: は申請後に変更できません
+              invalid: は非公開のアイコンではありません
+            initial_owner_account_id:
+              immutable: は承認後の申請に残ります
+            note:
+              immutable: は申請後に変更できません
+            previous_request_id:
+              immutable: は申請後に変更できません
+              invalid: は、まだ出し直していない、自分の却下または取り下げ済みの申請である必要があります
+            requested_at:
+              immutable: は申請後に変更できません
+            requester_account:
+              invalid: はログインできるローカルの個人アカウントである必要があります
+            requester_account_id:
+              immutable: は申請後に変更できません
+            reviewer_account:
+              invalid: はサーバー管理者が決める必要があります
+            submission_token:
+              immutable: は申請後に変更できません
+              invalid: が正しくありません
+            username:
+              immutable: は申請後に変更できません
+              invalid: は英数字とアンダースコアで30文字以内にしてください
+              reserved: は、このサーバーで予約されています
+              taken: は、このサーバーのアカウントが既に使っています
+        group_role_assignment:
+          attributes:
+            granted_at:
+              immutable: は変更できません
+            granted_by_account_id:
+              immutable: は変更できません
+            group_account_id:
+              immutable: は変更できません。この行を解除して別の行を追加してください
+            member_account_id:
+              immutable: は変更できません。この行を解除して別の行を追加してください
+              taken: はこのグループで既に有効な役職を持っています
+            revoked_at:
+              owner_required: 承認済みグループの唯一のオーナーは外せません
+            role:
+              immutable: は変更できません。この行を解除して別の行を追加してください
+              taken: には既に有効なオーナーがいます
+        user:
+          attributes:
+            role_id:
+              elevated: 自分より上位のロールは割り当てできません
+        user_role:
+          attributes:
+            name:
+              reserved: はレガシーのOwner、Admin、Moderator連携が残っている間は予約されています
+            permissions_as_keys:
+              dangerous: は基本ロールには付与できません
+              elevated: に自分の持たない権限は含められません
+              own_role: は自分のロールでは変更できません
+            position:
+              elevated: は自分より高くできません
+              own_role: は自分のロールでは変更できません
+  admin:
     account_actions:
       action: アクションを実行
       title: "%{acct}さんに対してアクションを実行"
@@ -282,15 +203,15 @@ ja:
         new_email: 新しいメールアドレス
         submit: メールアドレスの変更
         title: "%{username} さんのメールアドレスを変更"
+      change_priorities:
+        default: 優先度（通常）へ変更
+        high: 優先度（高）へ変更
+        low: 優先度（低）へ変更
       change_role:
         changed_msg: ロールを変更しました!
         label: ロールを変更
         no_role: ロールなし
         title: "%{username}さんのロールを変更"
-      change_priorities:
-        default: 優先度（通常）へ変更
-        high: 優先度（高）へ変更
-        low: 優先度（低）へ変更
       change_types:
         group: Groupへ変更
         person: Personへ変更
@@ -356,12 +277,12 @@ ja:
       pending: 承認待ち
       perform_full_suspension: 活動を完全に停止させる
       person_type_msg: "%{username} Person Actorに更新しました"
-      promote: 昇格
-      priority: 優先度
       priorities:
         default: 通常
         high: 高
         low: 低
+      priority: 優先度
+      promote: 昇格
       protocol: プロトコル
       public: パブリック
       push_subscription_expires: PuSH購読期限
@@ -425,144 +346,9 @@ ja:
       warn: 警告
       web: Web
       whitelisted: 連合許可済み
-    moderation_metrics:
-      title: 行動メトリクス
-      subject: 対象
-      generated_at: 生成日時
-      lifetime: 全期間
-      metric: メトリクス
-      hint: 観測された行動を時間ウィンドウごとに集計した閲覧専用の分析です。ここでスコア付け・しきい値・エンフォースメントは行いません。
-      association_disclaimer: リンクされた否定的反応者は、記録された先行接触との強い時間的関連を表します（先行接触は表示ウィンドウの外にある場合があります）。リンク否定率は、先行接触が表示ウィンドウ内にある反応者のみを数えます。いずれも、その接触が拒否の原因であることの証明ではありません。
-      no_follow_import: この対象の Follow Import バッチは記録されていません。
-      sections:
-        contact: 接触量と広がり
-        interaction_types: 種別ごとのインタラクション内訳
-        rejections: 受けた拒否
-        responders: 否定的反応者
-        rates: 反応率
-        continuation: 最初の否定シグナル以降の継続
-        follow_import: Follow Import コンテキスト
-      interaction_types:
-        follow: フォロー
-        mention: メンション
-        reply: リプライ
-        quote: 引用
-        reference: 参照
-        reaction: リアクション
-        favourite: お気に入り
-        follow_import: Follow Import 接触
-      metrics:
-        contacts_total: 接触数
-        unique_targets: ユニーク対象数
-        follows: フォロー数
-        rejections_received_total: 受けた拒否数
-        blocks_received: 受けたブロック数
-        follow_rejects_received: 受けたフォロー拒否数
-        remove_follower_received: フォロワー解除数
-        reports_received: 受けた通報数
-        mutes_received: 受けたミュート数
-        unique_negative_responders: ユニーク否定的反応者数
-        linked_negative_responders: リンクされた否定的反応者数
-        correlated_negative_responders: 相関する否定的反応者数
-        qualified_negative_events: 適格な否定イベント数
-        qualified_unique_negative_responders: 適格なユニーク否定的反応者数
-        negative_response_rate: 否定的反応率
-        linked_negative_rate: リンク否定率
-        qualified_negative_response_rate: 適格な否定的反応率
-        follow_reject_rate: フォロー拒否率
-        first_negative_signal_at: 最初の否定シグナル日時
-        new_targets_after_first_negative_signal: 否定シグナル後の新規対象数
-        follows_after_first_negative_signal: 否定シグナル後のフォロー数
-      import:
-        batch_count: バッチ数
-        target_total: 対象総数
-        resolved_target_total: 解決済み対象数
-        unresolved_target_total: 未解決対象数
-        unresolved_target_ratio: 未解決対象比率
-        prior_relationship_known_targets: 既知関係の対象数
-        latest_import_at: 最新インポート日時
-        min_account_age_seconds_at_import: インポート時の最小アカウント年齢（秒）
-        migration_evidence: 移行の根拠
-        migration_evidence_values:
-          none: なし
-          weak: 弱
-          strong: 強
-    moderation_evidence_snapshots:
-      title: モデレーション証跡
-      show_title: "証跡スナップショット #%{id}"
-      hint: モデレーターがアクションを行った時点で取得される証跡スナップショットです。閲覧専用で、ここでスコア付けや判断は行いません。
-      empty: まだ証跡スナップショットは記録されていません。
-      view: 表示
-      none: なし
-      unknown: 不明
-      unknown_subject: 不明な対象
-      detached_remote_subject: "削除済みのリモートアカウント (%{domain})"
-      detached_local_subject: 削除済みのローカルアカウント
-      all_time: 全期間
-      filtered_by_subject: "対象で絞り込み中:"
-      clear_filter: (解除)
-      system: システム
-      association_disclaimer: リンクされた否定的対象は、期間内の先行接触による強い時間的関連であり、その接触が拒否の原因であることの証明ではありません。
-      linked_hint: この対象が接触し、その後に否定的シグナルを返したアカウントのうち、関連期間内に先行接触リンクを持つもの。
-      correlated_hint: 先行接触リンクを持たない同一期間内の重なり。より弱い相関にすぎません。
-      columns:
-        subject: 対象
-        origin: 由来
-        actions: アクション
-        interactions: インタラクション
-        negative_responders: 否定的反応者
-        linked: リンク
-        created_at: 取得日時
-        action: アクション
-        moderator: モデレーター
-        reason_code: 理由コード
-        performed_at: 実行日時
-      action_types:
-        warn: 警告
-        limit: 制限
-        freeze: 凍結
-        suspend: 停止
-        delete: 削除
-        other: その他
-      sections:
-        metadata: メタデータ
-        actions: 関連するモデレーションアクション
-        summary: サマリー
-        coverage: 観測カバレッジ
-        linked_negative_targets: リンクされた否定的対象
-        correlated_negative_targets: 相関する否定的対象
-      fields:
-        subject: 対象
-        window: 期間
-        schema_version: スキーマバージョン
-      summary_keys:
-        interactions_count: インタラクション数
-        unique_contacts: ユニーク接触数
-        negative_responders: 否定的反応者数
-        linked_negative_target_count: リンクされた否定的対象数
-        correlated_negative_target_count: 相関する否定的対象数
-        blocks_received: 受けたブロック数
-        follow_rejects_received: 受けたフォロー拒否数
-        removed_as_follower: フォロワー解除数
-        reports_received: 受けた通報数
-        mutes_received: 受けたミュート数
-      coverage:
-        inbound_activitypub: 受信 ActivityPub
-        complete_for_remote_subjects: リモート対象で完全
-        observed_inbound_event_types: 観測済みの受信イベント種別
-        deferred_inbound_event_types: 保留中の受信イベント種別
-        known_inbound_recording_gaps: 既知の受信記録ギャップ
-      gap_keys:
-        event_type: イベント種別
-        shape: 形状
-        condition: 条件
-        repairable: 修復可能
-        reason: 理由
-      boolean:
-        affirmative: はい
-        negative: いいえ
     action_logs:
       action_types:
+        approve_group_creation_request: グループ申請を承認
         assigned_to_self_report: 通報の担当者に設定
         change_email_user: ユーザーのメールアドレスを変更
         change_role_user: ユーザーのロールを変更
@@ -593,6 +379,9 @@ ja:
         enable_custom_emoji: カスタム絵文字を有効化
         enable_user: ユーザーを有効化
         expire_status: 投稿を公開終了
+        fail_group_creation_request: グループ申請の審査に失敗
+        fail_group_invite_defaults_account: グループ招待の初期値の更新に失敗
+        fail_group_registration_invite_policy: グループ招待ポリシーの更新に失敗
         group_type_account: アカウントをGroup Actorに変更
         hard_silence_account: アカウントをハードサイレンス
         high_priority_account: アカウントを優先度（高）に変更
@@ -600,10 +389,13 @@ ja:
         memorialize_account: 追悼アカウント化
         person_type_account: アカウントをPerson Actorに変更
         promote_user: ユーザーを昇格
+        reject_group_creation_request: グループ申請を却下
         remove_avatar_user: アイコンを削除
         reopen_report: 未解決に戻す
         reset_password_user: パスワードをリセット
         resolve_report: 通報を解決済みにする
+        retry_icon_group_creation_request: グループアイコンの引き継ぎを再試行
+        retry_initial_follow_group_creation_request: グループの一度だけのフォローを再試行
         sensitive_account: アカウントのメディアを閲覧注意にマーク
         service_type_account: アカウントをService Actorに変更
         silence_account: アカウントをサイレンス
@@ -615,18 +407,12 @@ ja:
         update_announcement: お知らせを更新
         update_custom_emoji: カスタム絵文字を更新
         update_domain_block: ドメインブロックを更新
+        update_group_invite_defaults_setting: グループ招待の初期値を更新
+        update_group_registration_invite_policy: グループ招待ポリシーを更新
         update_status: 投稿を更新
         update_user_role: ロールを更新
-        approve_group_creation_request: グループ申請を承認
-        reject_group_creation_request: グループ申請を却下
-        fail_group_creation_request: グループ申請の審査に失敗
-        retry_icon_group_creation_request: グループアイコンの引き継ぎを再試行
-        retry_initial_follow_group_creation_request: グループの一度だけのフォローを再試行
-        update_group_registration_invite_policy: グループ招待ポリシーを更新
-        fail_group_registration_invite_policy: グループ招待ポリシーの更新に失敗
-        update_group_invite_defaults_setting: グループ招待の初期値を更新
-        fail_group_invite_defaults_account: グループ招待の初期値の更新に失敗
       actions:
+        approve_group_creation_request_html: "%{name} さんがグループ申請 %{target} を承認しました"
         assigned_to_self_report_html: "%{name} さんが通報 %{target} を自身の担当に割り当てました"
         change_email_user_html: "%{name} さんが %{target} さんのメールアドレスを変更しました"
         change_role_user_html: "%{name}さんが%{target}さんのロールを変更しました"
@@ -657,15 +443,21 @@ ja:
         enable_custom_emoji_html: "%{name} さんがカスタム絵文字 %{target} を有効化しました"
         enable_user_html: "%{name} さんが %{target} さんのログインを有効化しました"
         expire_status_html: "%{name} さんが %{target} さんの投稿を公開終了しました"
+        fail_group_creation_request_html: "%{name} さんはグループ申請 %{target} を確定できませんでした"
+        fail_group_invite_defaults_account_html: "%{name} さんは新しいグループ招待の初期値を更新できませんでした（%{target}）"
+        fail_group_registration_invite_policy_html: "%{name} さんはグループ %{target} の招待ポリシーを更新できませんでした"
         hard_silence_account_html: "%{name} さんが %{target} さんをハードサイレンスにしました"
         high_priority_account_html: "%{name} さんが %{target} さんを優先度（高）に変更しました"
         low_priority_account_html: "%{name} さんが %{target} さんを優先度（低）に変更しました"
         memorialize_account_html: "%{name} さんが %{target} さんを追悼アカウントページに登録しました"
         promote_user_html: "%{name} さんが %{target} さんを昇格しました"
+        reject_group_creation_request_html: "%{name} さんがグループ申請 %{target} を却下しました"
         remove_avatar_user_html: "%{name} さんが %{target} さんのアイコンを削除しました"
         reopen_report_html: "%{name} さんが通報 %{target} を未解決に戻しました"
         reset_password_user_html: "%{name} さんが %{target} さんのパスワードをリセットしました"
         resolve_report_html: "%{name} さんが通報 %{target} を解決済みにしました"
+        retry_icon_group_creation_request_html: "%{name} さんがグループ申請 %{target} のアイコン引き継ぎを再試行しました"
+        retry_initial_follow_group_creation_request_html: "%{name} さんがグループ申請 %{target} の一度だけのフォローを再試行しました"
         sensitive_account_html: "%{name} さんが %{target} さんのメディアを閲覧注意にマークしました"
         silence_account_html: "%{name} さんが %{target} さんをサイレンスにしました"
         suspend_account_html: "%{name} さんが %{target} さんを停止しました"
@@ -676,47 +468,30 @@ ja:
         update_announcement_html: "%{name} さんがお知らせ %{target} を更新しました"
         update_custom_emoji_html: "%{name} さんがカスタム絵文字 %{target} を更新しました"
         update_domain_block_html: "%{name} が %{target} のドメインブロックを更新しました"
-        update_status_html: "%{name} さんが %{target} さんの投稿を更新しました"
-        update_user_role_html: "%{name}さんがロール『%{target}』を変更しました"
-        approve_group_creation_request_html: "%{name} さんがグループ申請 %{target} を承認しました"
-        reject_group_creation_request_html: "%{name} さんがグループ申請 %{target} を却下しました"
-        fail_group_creation_request_html: "%{name} さんはグループ申請 %{target} を確定できませんでした"
-        retry_icon_group_creation_request_html: "%{name} さんがグループ申請 %{target} のアイコン引き継ぎを再試行しました"
-        retry_initial_follow_group_creation_request_html: "%{name} さんがグループ申請 %{target} の一度だけのフォローを再試行しました"
+        update_group_invite_defaults_setting_html: "%{name} さんが新しいグループ招待の初期値を更新しました（%{target}）"
         update_group_registration_invite_policy_html: "%{name} さんがグループ %{target} の招待ポリシーを更新しました"
         update_invite_policy_group_registration_invite_policy_html: "%{name} さんがグループ %{target} の招待ポリシーを更新しました"
-        fail_group_registration_invite_policy_html: "%{name} さんはグループ %{target} の招待ポリシーを更新できませんでした"
-        update_group_invite_defaults_setting_html: "%{name} さんが新しいグループ招待の初期値を更新しました（%{target}）"
-        fail_group_invite_defaults_account_html: "%{name} さんは新しいグループ招待の初期値を更新できませんでした（%{target}）"
+        update_status_html: "%{name} さんが %{target} さんの投稿を更新しました"
+        update_user_role_html: "%{name}さんがロール『%{target}』を変更しました"
       deleted_status: "(削除済)"
       empty: ログが見つかりませんでした
       filter_by_action: アクションでフィルター
       filter_by_user: ユーザーでフィルター
       title: 操作履歴
-    external_content_settings:
-      max_download: 動画の保存上限
-      max_download_hint: 単位は MiB です。hybrid のときだけ使います。1 から %{max}。サイズが分からない動画や、これを超える動画はリモート再生のままにし、コピーしません。すでに判定した動画の一括取得や削除はしません。
-      modes:
-        hybrid: hybrid（小さい動画だけ保存）
-        remote: リモート再生のみ
-      policy: 記事の動画
-      policy_hint: リモート再生はファイルをこのサーバーへコピーしません。hybrid は、サイズが分かっていて下の上限以内の MP4 または WebM だけ保存を試みます。リモートのままの動画は、再生時に配信元へ接続します。
-      preface: 外部記事メディアのサーバー設定です。ユーザーごとの設定ではありません。画像はこれまでどおり添付として取得します。動画は hybrid を選ばない限りリモート再生です。
-      title: 外部コンテンツ
     action_review_settings:
       errors:
         unsupported_mode: この操作では使えません
       hints:
-        account_migration: 「介入しない」は、通常の本人確認のあとすぐに引っ越しを実行します。「常にモデレーター承認」は、フォロワーの引き継ぎと Move をスタッフの承認まで待ちます。アカウントの引っ越しは通常の分散SNSの移行機能です。行動の数値は事実の参考であり、自動的な不正判定ではありません。
-        follow_import: 「常にモデレーター承認」は、フォローや上書き解除が始まる前に、すべてのフォローインポートを確認待ちにします。「介入しない」はそのまま処理します。「高い要確認シグナルのみ」「中以上」「低以上」は校正用にシャドー分類を記録しますが、インポートはまだ止めません。
-        invite_creation: 「介入しない」は、これまでどおり招待コードをすぐに発行します。「常にモデレーター承認」は、スタッフが承認するまでコードを使えません。
+        account_migration: "「介入しない」は、通常の本人確認のあとすぐに引っ越しを実行します。「常にモデレーター承認」は、フォロワーの引き継ぎと Move をスタッフの承認まで待ちます。アカウントの引っ越しは通常の分散SNSの移行機能です。行動の数値は事実の参考であり、自動的な不正判定ではありません。"
+        follow_import: "「常にモデレーター承認」は、フォローや上書き解除が始まる前に、すべてのフォローインポートを確認待ちにします。「介入しない」はそのまま処理します。「高い要確認シグナルのみ」「中以上」「低以上」は校正用にシャドー分類を記録しますが、インポートはまだ止めません。"
+        invite_creation: "「介入しない」は、これまでどおり招待コードをすぐに発行します。「常にモデレーター承認」は、スタッフが承認するまでコードを使えません。"
         status_import: 将来機能です。ここでの選択は枠組み用に保存されるだけで、投稿データのインポートは有効になりません。
       modes:
         always: 常にモデレーター承認
         high: 高い要確認シグナルのみ
         low: 低以上
         medium: 中以上
-        off: 介入しない
+        'off': 介入しない
       operations:
         account_migration: アカウントの引っ越し
         follow_import: フォローインポート
@@ -725,35 +500,6 @@ ja:
       preface: フォローインポートと招待コードの発行は接続済みです。フォローインポートの「常にモデレーター承認」は実行前に承認を待ちます。「介入しない」はそのまま処理します。「高い要確認シグナルのみ」「中以上」「低以上」は校正用のシャドー分類で、インポートはまだ止めません。招待コードは「介入しない」ですぐに発行し、「常にモデレーター承認」ではスタッフの承認まで使えません。アカウントの引っ越しは接続済みです。「介入しない」は通常の本人確認のあとすぐに実行し、「常にモデレーター承認」はフォロワーの引き継ぎの前にスタッフの承認を待ちます。引っ越しは通常の移行機能です。投稿データのインポートはまだ接続されていません。
       title: 操作の承認ポリシー
     action_reviews:
-      account_unavailable: アカウントなし
-      actor: 実行アカウント
-      approve_and_run: 承認して実行
-      approve_migration: 引っ越しを承認
-      approved_msg: フォローインポートを承認しました。実行を再開します。
-      invite_approved_msg: 招待を承認しました。有効期限までコードを使えます。
-      invite_creation:
-        admin_list: 招待一覧
-        approved: 承認済み
-        autofollow: 自動フォロー
-        comment_present: コメントの有無
-        issuing_account: 発行したアカウント
-        lifetime: 依頼された有効期間
-        lifetime_seconds: "%{count} 秒"
-        max_uses: 依頼された使用回数
-        "no": なし
-        no_expiry: 期限なし
-        status: 状態
-        stopped: 停止
-        title: 招待コードの発行
-        unlimited: 無制限
-        uses: 現在の使用回数
-        waiting: 確認待ち
-        "yes": あり
-      invite_stopped_msg: 招待を停止しました。コードは使えません。アカウントの制限や停止はしていません。
-      invite_stop_confirm: この招待を停止しますか？コードは使えないままです。アカウントの制限や停止はしません。
-      migration_approved_msg: アカウントの引っ越しを承認しました。フォロワーの引き継ぎを実行待ちにしました。
-      migration_stop_confirm: この引っ越し依頼を停止しますか？フォロワーの引き継ぎは始まりません。アカウントの制限や停止はしません。
-      migration_stopped_msg: 引っ越し依頼を停止しました。アカウントの制限や停止はしていません。
       account_migration:
         account_age: アカウント経過秒数
         cancelled: 取消済み
@@ -786,7 +532,7 @@ ja:
           returned_follows_after_outgoing: 送ったあとに戻ったフォロー
           unique_follow_targets: 送ったフォローの対象数
           unique_targets: 接触した対象数
-        "no": いいえ
+        'no': いいえ
         not_moved: 引っ越していない
         processing: 承認済み、処理中
         request_snapshot: 依頼時点の記録
@@ -803,7 +549,12 @@ ja:
           1h: 1時間
           24h: 24時間
           7d: 7日
-        "yes": はい
+        'yes': はい
+      account_unavailable: アカウントなし
+      actor: 実行アカウント
+      approve_and_run: 承認して実行
+      approve_migration: 引っ越しを承認
+      approved_msg: フォローインポートを承認しました。実行を再開します。
       decision_failed: この判断を適用できませんでした。
       decision_note: 判断メモ
       empty: 判断待ちの操作はありません。
@@ -812,6 +563,30 @@ ja:
       inconsistent_invite: 対応する招待が使えない承認待ちの状態ではないため、ここでは承認または停止できません。
       inconsistent_migration: この引っ越し依頼は、ここで承認または停止できるローカルな引っ越しの状態と一致しません。
       inconsistent_resource: 対応するフォローインポートが確認待ちではないため、ここでは承認または停止できません。
+      invite_approved_msg: 招待を承認しました。有効期限までコードを使えます。
+      invite_creation:
+        admin_list: 招待一覧
+        approved: 承認済み
+        autofollow: 自動フォロー
+        comment_present: コメントの有無
+        issuing_account: 発行したアカウント
+        lifetime: 依頼された有効期間
+        lifetime_seconds: "%{count} 秒"
+        max_uses: 依頼された使用回数
+        'no': なし
+        no_expiry: 期限なし
+        status: 状態
+        stopped: 停止
+        title: 招待コードの発行
+        unlimited: 無制限
+        uses: 現在の使用回数
+        waiting: 確認待ち
+        'yes': あり
+      invite_stop_confirm: この招待を停止しますか？コードは使えないままです。アカウントの制限や停止はしません。
+      invite_stopped_msg: 招待を停止しました。コードは使えません。アカウントの制限や停止はしていません。
+      migration_approved_msg: アカウントの引っ越しを承認しました。フォロワーの引き継ぎを実行待ちにしました。
+      migration_stop_confirm: この引っ越し依頼を停止しますか？フォロワーの引き継ぎは始まりません。アカウントの制限や停止はしません。
+      migration_stopped_msg: 引っ越し依頼を停止しました。アカウントの制限や停止はしていません。
       none: なし
       operation: 操作
       operations:
@@ -845,7 +620,7 @@ ja:
       stop_confirm: このインポートを停止しますか？実行されません。アカウントの制限や停止は行いません。
       stopped_msg: フォローインポートを停止しました。アカウントへのモデレーションは行っていません。
       title: 判断待ち
-      title_with_count: "判断待ち (%{count})"
+      title_with_count: 判断待ち (%{count})
       trigger: きっかけ
       triggers:
         evaluator_unavailable: 評価器を利用できない
@@ -897,7 +672,7 @@ ja:
         conditional: コピー利用を条件付きに設定する
         deny: コピー利用を拒否する
         none: 未設定にする
-        prompt: （コピー利用の可否を選択）
+        prompt: "（コピー利用の可否を選択）"
       copyright_notice:
         hint: 知的財産権を有する権利者を明示する著作権表示を記載します。
         title: 著作権表示
@@ -925,7 +700,7 @@ ja:
       fetch: 再取得
       go_to_index: 一覧へ（保存しない）
       image: 画像
-      image_hint: "%{kbsize}KBまでの%{types}画像を利用できます"
+      image_hint: "%{kbsize} KiB未満の%{types}画像を利用できます"
       image_meta: 画像情報
       is_based_on:
         category: コピー元のカテゴリー
@@ -1098,6 +873,16 @@ ja:
         create: ドメインを追加
         title: 新規メールドメインブロック
       title: メールドメインブロック
+    external_content_settings:
+      max_download: 動画の保存上限
+      max_download_hint: 単位は MiB です。hybrid のときだけ使います。1 から %{max}。サイズが分からない動画や、これを超える動画はリモート再生のままにし、コピーしません。すでに判定した動画の一括取得や削除はしません。
+      modes:
+        hybrid: hybrid（小さい動画だけ保存）
+        remote: リモート再生のみ
+      policy: 記事の動画
+      policy_hint: リモート再生はファイルをこのサーバーへコピーしません。hybrid は、サイズが分かっていて下の上限以内の MP4 または WebM だけ保存を試みます。リモートのままの動画は、再生時に配信元へ接続します。
+      preface: 外部記事メディアのサーバー設定です。ユーザーごとの設定ではありません。画像はこれまでどおり添付として取得します。動画は hybrid を選ばない限りリモート再生です。
+      title: 外部コンテンツ
     follow_recommendations:
       description_html: "<strong>おすすめフォローは、新規ユーザーが興味のあるコンテンツをすばやく見つけるのに役立ちます。</strong>ユーザーが他のユーザーとの交流を十分にしていない場合、パーソナライズされたおすすめフォローを生成する代わりに、これらのアカウントが表示されます。最近のエンゲージメントが最も高いアカウントと、特定の言語のローカルフォロワー数が最も多いアカウントを組み合わせて､毎日再計算されます。"
       language: 言語
@@ -1106,6 +891,141 @@ ja:
       suppressed: 非表示
       title: おすすめフォロー
       unsuppress: おすすめフォローを復元
+    group_administration:
+      audit_action: 操作
+      audit_actor: 管理者
+      audit_code: 結果
+      audit_empty: この記録に対する管理ログはまだありません。
+      audit_failed: 管理ログを書けなかったため、成功としては記録していません。
+      audit_heading: 管理ログ
+      audit_when: 日時
+      'no': いいえ
+      none: なし
+      'yes': はい
+    group_creation_requests:
+      approve: 承認する
+      approve_confirm: この申請を承認してグループを作りますか？申請者が初代オーナーになります。承認後に一度だけのフォローをキューへ入れます。本人が解除したあとに作り直すことはありません。
+      back: 申請一覧へ戻る
+      decision_heading: 審査記録
+      decision_note: 審査メモ
+      display_name: 表示名
+      empty: この表示条件の申請はありません。
+      errors:
+        conflict: 審査中に申請の状態が変わりました。申請は保留のままです。最新の状態を表示しています。
+        decision_note_blank: 却下には理由が必要です。
+        feature_disabled: グループ作成申請は無効なため、この審査は拒否されました。申請は保留のままです。
+        icon_missing: 非公開のアイコンが無いため、承認しませんでした。申請は保留のままです。
+        invalid_icon: 非公開のアイコンが正しい画像ではないため、承認しませんでした。申請は保留のままです。
+        invalid_requester: 申請者が有効なローカルの個人ではないため、承認しませんでした。申請は保留のままです。
+        not_authorized: グループ申請を審査できません。
+        not_pending: この申請はもう保留ではありません。最新の状態を表示しています。
+        storage_unavailable: 非公開アイコンの保管先が使えないため、承認しませんでした。申請は保留のままです。
+        username_taken: そのユーザー名は既にローカルのアカウントです。承認しませんでした。申請は保留のままです。
+      feature_disabled_banner: グループ作成申請は無効です。Setting.group_creation_requests を別の場所で有効にするまで、承認と却下は拒否されます。この画面からは有効にしません。
+      group_account: グループアカウント
+      handoff: アイコンの引き継ぎ
+      handoff_attempts: コピー試行 %{count} 回
+      handoff_error: '直近のエラー: %{code}'
+      handoff_states:
+        absent: アイコンは提出されていません。
+        copied: グループのアバターへコピー済みです。非公開の元ファイルはまだ削除中です。
+        exhausted: 自動コピーは停止しました。管理者が再試行できます。
+        failed: 直近のコピーは失敗しており、再試行できます。
+        pending: コピーはまだ終わっていません。
+        purged: コピー成功後に非公開の元ファイルを削除しました。
+        staged: 非公開アイコンは審査待ちです。
+      icon: アイコン
+      icon_absent: アイコンは提出されていません。
+      icon_alt: この申請に提出された非公開アイコン
+      icon_failure_hint: 画像が表示されない場合、非公開ファイルを読めません。申請が保留の間、アバターとしては公開しません。
+      icon_purged: 非公開の元ファイルは削除済みです。
+      initial_follow:
+        absent: キューに入っていません。この機能より前の承認は、自動ではフォローしません。
+        error: '直近のエラー: %{code}'
+        label: 初代オーナーのフォロー
+        not_following: 初代オーナーは今このグループをフォローしていません。自動フォローでは戻しません。
+        outcome: '結果: %{code}'
+        retry:
+          already_done: フォローの試行は既に終わっているため、再実行しませんでした。
+          busy: フォローの試行が進行中です。
+          enqueue_failed: 再試行をキューに入れられませんでした。未完了の行は復旧処理が引き続き扱えます。
+          enqueued: 一度だけのフォローを再度キューに入れました。
+          not_applicable: この申請に再試行できる一度だけのフォローはありません。
+          not_retryable: このフォローは再試行できません。
+        retry_button: 一度だけのフォローを再試行
+        retry_confirm: 一度だけのフォローを再度キューに入れますか？試行が終わっていれば何もせず、グループはもう一つ作りません。
+        states:
+          completed: 終了しました。フォローまたはフォロー申請が既にありました。
+          pending: キューに入っています。フォローはまだ試していません。
+          permanent_failure: 停止しました。管理者が再試行するまで繰り返しません。
+          processing: 実行中です。
+          retryable_failure: 失敗しました。再試行できます。
+          succeeded: 終了しました。フォローまたはフォロー申請を一度作りました。
+        still_following: 初代オーナーはグループをフォローしているか、フォロー申請が残っています。
+      initial_owner: 初代オーナー
+      lead: 保留中の申請を先に表示します。承認は既存の審査サービスだけが行い、そのとき初めてグループを作ります。承認後に初代オーナーのフォローを一度だけキューへ入れ、解除後に作り直しません。却下には理由が必要です。
+      no_display_name: 表示名なし
+      no_note: 説明なし
+      note: 説明
+      reject: 却下する
+      reject_confirm: この申請を却下しますか？グループは作られません。
+      reject_hint: 申請者は自分の申請画面でこの理由を読めます。ActivityPub では送りません。
+      requested_at: 申請日時
+      requester: 申請者
+      requester_not_ready: この人のアカウントが再び使えるようになるまで、オーナーにはできません。
+      requester_ready: この人は初代オーナーになれます。
+      results:
+        approved: 申請を承認し、グループを作りました。初代オーナーの一度だけのフォローをキューへ入れました。
+        rejected: 申請を却下しました。グループは作っていません。
+      retry:
+        enqueue_failed: 再試行をキューに入れられませんでした。条件を満たすアイコンは、毎時の復旧が引き続き処理できます。
+        enqueued: アイコンの引き継ぎを再度キューに入れました。
+        not_retryable: このアイコンは再試行できません。
+        resumed: 止まったアイコンコピーを戻して、再度キューに入れました。
+      retry_button: アイコンの引き継ぎを再試行
+      retry_confirm: アイコンの引き継ぎを再度キューに入れますか？グループはもう一つ作りません。
+      reviewed_at: 審査日時
+      reviewer: 審査者
+      show: グループ申請 %{username}
+      state: 状態
+      states:
+        all: すべて
+        approved: 承認済み
+        cancelled: 取消済み
+        pending: 審査待ち
+        rejected: 却下
+      title: グループ申請
+      username: ユーザー名
+    group_registration_invite_defaults:
+      confirm: これから承認するグループの初期値を保存しますか？既にあるグループのポリシーは変わりません。
+      errors:
+        conflict: 別の管理者が先に初期値を保存しました。現在の値を表示しています。
+        per_link_lifetime_seconds: 有効期限は 1 秒以上にしてください。無期限のときだけ空にできます。
+        per_link_max_uses: リンクごとの上限は 1 以上にしてください。人数無制限のときだけ空にできます。
+        shared_quota: 共有の登録人数枠は 0 以上にしてください。
+        shared_quota_unlimited_mismatch: 共有枠を無制限にするときは、保存する人数を 0 にしてください。次の承認はその数字をコピーします。
+      fields:
+        issuance_enabled: 登録招待の発行を許可する
+        per_link_indefinite: 期限のないリンクを許可する
+        per_link_lifetime_seconds: リンクごとの有効期限（秒）
+        per_link_max_uses: リンクごとの最大利用人数
+        per_link_unlimited_uses: 利用人数が無制限のリンクを許可する
+        shared_quota_unlimited: 共有の登録人数枠を無制限にする
+        shared_registration_quota: 共有の登録人数枠
+      hints:
+        issuance_enabled: 招待リンクは作りません。発行と利用は後の段階です。
+        per_link_indefinite: オンの間、グループのポリシーには期限を保存しません。この初期値では、欄に残した秒数を、オフに戻した次の承認のために残します。
+        per_link_lifetime_seconds: 期限ありのとき、次の承認がコピーします。最短は 1 秒です。
+        per_link_max_uses: 人数制限ありのとき、次の承認がコピーします。最小は 1 です。
+        per_link_unlimited_uses: オンの間、グループのポリシーにはリンクごとの上限を保存しません。この初期値では、欄に残した人数を、オフに戻した次の承認のために残します。
+        shared_quota_unlimited: オンのときは、ここに保存する共有枠を 0 にしてください。新しいグループにはその 0 がコピーされます。
+        shared_registration_quota: 保存後に承認されたグループへコピーします。0 は、共有の登録枠なしで始まります。
+      lead: 申請を承認するとき、この値をそのグループへコピーします。ここで保存しても、既にポリシーを持つグループは変わらず、グループ作成申請も有効になりません。
+      nav: グループ招待の初期値
+      next_copy: 次の承認がコピーする値
+      not_copied: 無制限のあいだはコピーしない
+      saved: これから承認するグループの初期値を保存しました。既にあるグループはそのままです。
+      title: グループ招待の初期値
     instances:
       back_to_all: すべて
       back_to_limited: 制限あり
@@ -1169,19 +1089,186 @@ ja:
         title: 新規IPルール
       no_ip_block_selected: 何も選択されていないためIPルールを変更しませんでした
       title: IPルール
+    managed_groups:
+      back: グループ一覧へ戻る
+      created_at: 登録日時
+      display_name: 表示名
+      empty: 承認された申請から登録されたローカルグループはありません。
+      group: グループ
+      issuance: 招待を発行できる
+      lead: 承認された申請から作られたローカルグループです。ログインを持つ既存のグループは、ここへ自動では入りません。
+      login: ログイン
+      login_absent: このグループに専用のログインはありません。
+      login_present: このグループにはログインがあります。新しく承認したグループには作りません。
+      moderators: グループモデレーター
+      origin: 作成元
+      origins:
+        approved_request: 承認された申請
+        legacy_unassigned: 既存グループ
+      owner: オーナー
+      policy_confirm: このグループの招待ポリシーを保存しますか？サイトの初期値と他のグループは変わりません。
+      policy_errors:
+        audit_failed: 管理ログを書けなかったため、ポリシーは保存していません。
+        conflict: 別の管理者が先にこのポリシーを保存しました。最新の値を表示しています。
+        invalid: ポリシーは保存していません。下の制限を確認してください。
+      policy_heading: 登録招待ポリシー
+      policy_lead: このグループに保存されているコピーです。その後のサイト初期値の変更には追従せず、招待リンクも発行しません。
+      policy_missing: このグループには登録招待ポリシーがありません。この画面では新しく作りません。
+      policy_saved: このグループの招待ポリシーを保存しました。
+      show: グループ %{acct}
+      show_lead: オーナー役職、作成元の申請、アイコンの引き継ぎ、このグループに保存された招待ポリシーです。
+      show_link: グループの記録
+      source_request: 作成元の申請
+      title: 登録済みグループ
+    moderation_evidence_snapshots:
+      action_types:
+        delete: 削除
+        freeze: 凍結
+        limit: 制限
+        other: その他
+        suspend: 停止
+        warn: 警告
+      all_time: 全期間
+      association_disclaimer: リンクされた否定的対象は、期間内の先行接触による強い時間的関連であり、その接触が拒否の原因であることの証明ではありません。
+      boolean:
+        affirmative: はい
+        negative: いいえ
+      clear_filter: "(解除)"
+      columns:
+        action: アクション
+        actions: アクション
+        created_at: 取得日時
+        interactions: インタラクション
+        linked: リンク
+        moderator: モデレーター
+        negative_responders: 否定的反応者
+        origin: 由来
+        performed_at: 実行日時
+        reason_code: 理由コード
+        subject: 対象
+      correlated_hint: 先行接触リンクを持たない同一期間内の重なり。より弱い相関にすぎません。
+      coverage:
+        complete_for_remote_subjects: リモート対象で完全
+        deferred_inbound_event_types: 保留中の受信イベント種別
+        inbound_activitypub: 受信 ActivityPub
+        known_inbound_recording_gaps: 既知の受信記録ギャップ
+        observed_inbound_event_types: 観測済みの受信イベント種別
+      detached_local_subject: 削除済みのローカルアカウント
+      detached_remote_subject: 削除済みのリモートアカウント (%{domain})
+      empty: まだ証跡スナップショットは記録されていません。
+      fields:
+        schema_version: スキーマバージョン
+        subject: 対象
+        window: 期間
+      filtered_by_subject: '対象で絞り込み中:'
+      gap_keys:
+        condition: 条件
+        event_type: イベント種別
+        reason: 理由
+        repairable: 修復可能
+        shape: 形状
+      hint: モデレーターがアクションを行った時点で取得される証跡スナップショットです。閲覧専用で、ここでスコア付けや判断は行いません。
+      linked_hint: この対象が接触し、その後に否定的シグナルを返したアカウントのうち、関連期間内に先行接触リンクを持つもの。
+      none: なし
+      sections:
+        actions: 関連するモデレーションアクション
+        correlated_negative_targets: 相関する否定的対象
+        coverage: 観測カバレッジ
+        linked_negative_targets: リンクされた否定的対象
+        metadata: メタデータ
+        summary: サマリー
+      show_title: '証跡スナップショット #%{id}'
+      summary_keys:
+        blocks_received: 受けたブロック数
+        correlated_negative_target_count: 相関する否定的対象数
+        follow_rejects_received: 受けたフォロー拒否数
+        interactions_count: インタラクション数
+        linked_negative_target_count: リンクされた否定的対象数
+        mutes_received: 受けたミュート数
+        negative_responders: 否定的反応者数
+        removed_as_follower: フォロワー解除数
+        reports_received: 受けた通報数
+        unique_contacts: ユニーク接触数
+      system: システム
+      title: モデレーション証跡
+      unknown: 不明
+      unknown_subject: 不明な対象
+      view: 表示
+    moderation_metrics:
+      association_disclaimer: リンクされた否定的反応者は、記録された先行接触との強い時間的関連を表します（先行接触は表示ウィンドウの外にある場合があります）。リンク否定率は、先行接触が表示ウィンドウ内にある反応者のみを数えます。いずれも、その接触が拒否の原因であることの証明ではありません。
+      generated_at: 生成日時
+      hint: 観測された行動を時間ウィンドウごとに集計した閲覧専用の分析です。ここでスコア付け・しきい値・エンフォースメントは行いません。
+      import:
+        batch_count: バッチ数
+        latest_import_at: 最新インポート日時
+        migration_evidence: 移行の根拠
+        migration_evidence_values:
+          none: なし
+          strong: 強
+          weak: 弱
+        min_account_age_seconds_at_import: インポート時の最小アカウント年齢（秒）
+        prior_relationship_known_targets: 既知関係の対象数
+        resolved_target_total: 解決済み対象数
+        target_total: 対象総数
+        unresolved_target_ratio: 未解決対象比率
+        unresolved_target_total: 未解決対象数
+      interaction_types:
+        favourite: お気に入り
+        follow: フォロー
+        follow_import: Follow Import 接触
+        mention: メンション
+        quote: 引用
+        reaction: リアクション
+        reference: 参照
+        reply: リプライ
+      lifetime: 全期間
+      metric: メトリクス
+      metrics:
+        blocks_received: 受けたブロック数
+        contacts_total: 接触数
+        correlated_negative_responders: 相関する否定的反応者数
+        first_negative_signal_at: 最初の否定シグナル日時
+        follow_reject_rate: フォロー拒否率
+        follow_rejects_received: 受けたフォロー拒否数
+        follows: フォロー数
+        follows_after_first_negative_signal: 否定シグナル後のフォロー数
+        linked_negative_rate: リンク否定率
+        linked_negative_responders: リンクされた否定的反応者数
+        mutes_received: 受けたミュート数
+        negative_response_rate: 否定的反応率
+        new_targets_after_first_negative_signal: 否定シグナル後の新規対象数
+        qualified_negative_events: 適格な否定イベント数
+        qualified_negative_response_rate: 適格な否定的反応率
+        qualified_unique_negative_responders: 適格なユニーク否定的反応者数
+        rejections_received_total: 受けた拒否数
+        remove_follower_received: フォロワー解除数
+        reports_received: 受けた通報数
+        unique_negative_responders: ユニーク否定的反応者数
+        unique_targets: ユニーク対象数
+      no_follow_import: この対象の Follow Import バッチは記録されていません。
+      sections:
+        contact: 接触量と広がり
+        continuation: 最初の否定シグナル以降の継続
+        follow_import: Follow Import コンテキスト
+        interaction_types: 種別ごとのインタラクション内訳
+        rates: 反応率
+        rejections: 受けた拒否
+        responders: 否定的反応者
+      subject: 対象
+      title: 行動メトリクス
     pending_accounts:
       title: 承認待ちアカウント (%{count})
     push_subscription_blocks:
       add_new: プッシュ通知ブロックを追加
       delete: 削除
+      description_html: 停止・遅延しているプッシュ通知サーバーの利用をブロックします。
       disable: 無効化
       disabled: 無効
-      description_html: 停止・遅延しているプッシュ通知サーバーの利用をブロックします。
       edit:
         title: 編集
       enable: 有効化
-      enabled: 有効
       enable_hint: Sidekiqのデッドジョブを参考に、機能していないエンドポイントを指定します。前方一致でマッチするので、IDなどのユーザー固有部分を除いて指定してください。わかりやすい名前をつけておくことをおすすめしますが、必須ではありません。
+      enabled: 有効
       endpoint: エンドポイント
       name: 名前
       save: 保存
@@ -1258,8 +1345,8 @@ ja:
       description_html: "<strong>ユーザーロール</strong>を使うと、ユーザーがアクセスできる機能と管理画面の範囲をカスタマイズできます。"
       edit: "『%{name}』のロールを編集"
       everyone: デフォルトの権限
-      managed_by_server_settings: 現在この値はサーバー設定で管理されています
       everyone_full_description_html: これは、ロールが割り当てられていないユーザーを含む<strong>すべてのユーザー</strong>に影響する<strong>基本ロール</strong>です。ほかのロールはこの権限を引き継ぎます。
+      managed_by_server_settings: 現在この値はサーバー設定で管理されています
       permissions_count:
         other: "%{count}件の権限"
       privileges:
@@ -1318,8 +1405,11 @@ ja:
       allow_poll_image:
         desc_html: Mastodon標準で禁止されている投票へのイメージ添付を許可します
         title: 投票にイメージ添付を許可
+      app_icon:
+        desc_html: ホーム画面とPWAのアイコンに使用します。正方形の画像をアップロードしてください。1024×1024px推奨です。PNG、JPEG、GIF、WebPを受け付けます。
+        title: アプリアイコン
       attachments_max:
-        desc_html: "添付の最大数（%{count}以下）を指定します。"
+        desc_html: 添付の最大数（%{count}以下）を指定します。
         title: 添付の最大数
       bootstrap_timeline_accounts:
         desc_html: 複数のユーザー名を指定する場合コンマで区切ります。おすすめに表示されます。
@@ -1340,26 +1430,23 @@ ja:
         users: ログイン済みローカルユーザーのみ許可
       domain_blocks_rationale:
         title: コメントを表示
+      favicon:
+        desc_html: ブラウザのタブに表示します。正方形の画像をアップロードしてください。48×48px以上を推奨します。PNG、JPEG、GIF、WebPを受け付けます。
+        title: ファビコン
       hero:
         desc_html: フロントページに表示されます。サイズは600x100px以上推奨です。未設定の場合、標準のサムネイルが使用されます
         title: ヒーローイメージ
       mascot:
         desc_html: 複数のページに表示されます。サイズは293x205px以上推奨です。未設定の場合、標準のマスコットが使用されます
         title: マスコットイメージ
-      reject_blurhash:
-        desc_html: Create Activityの添付画像を検査するblurhashを設定し、一致する場合はActivityを拒否します
-        title: 拒否画像ハッシュ
-      reject_pattern:
-        desc_html: Create Activityのcontentを検査する正規表現パターンを設定し、一致する場合はActivityを拒否します
-        title: 拒否パターン
       peers_api_enabled:
         desc_html: 連合内でこのサーバーが遭遇したドメインの名前
         title: 接続しているサーバーのリストを公開する
       pins_max:
-        desc_html: "固定投稿の最大数（%{count}以下）を指定します。"
+        desc_html: 固定投稿の最大数（%{count}以下）を指定します。
         title: 固定投稿の最大数
       poll_max_options:
-        desc_html: "投票の選択肢の最大数（%{count}以下）を指定します。"
+        desc_html: 投票の選択肢の最大数（%{count}以下）を指定します。
         title: 投票の選択肢の最大数
       preview_sensitive_media:
         desc_html: 他のウェブサイトにリンクを貼った際、メディアが閲覧注意としてマークされていてもサムネイルが表示されます
@@ -1368,7 +1455,7 @@ ja:
         desc_html: ユーザーが見つかりやすくできるようになります
         title: ディレクトリを有効にする
       reaction_max_per_account:
-        desc_html: "1アカウントあたりの絵文字リアクションの最大数（%{count}以下）を指定します。"
+        desc_html: 1アカウントあたりの絵文字リアクションの最大数（%{count}以下）を指定します。
         title: 絵文字リアクションの最大数
       registrations:
         closed_message:
@@ -1389,6 +1476,12 @@ ja:
           none: 誰にも許可しない
           open: 誰でも登録可
         title: 新規登録
+      reject_blurhash:
+        desc_html: Create Activityの添付画像を検査するblurhashを設定し、一致する場合はActivityを拒否します
+        title: 拒否画像ハッシュ
+      reject_pattern:
+        desc_html: Create Activityのcontentを検査する正規表現パターンを設定し、一致する場合はActivityを拒否します
+        title: 拒否パターン
       server_directory:
         desc_html: サーバーが見つかりやすくできるようになります
         title: サーバーディレクトリを有効にする
@@ -1418,14 +1511,8 @@ ja:
         title: カスタム利用規約
       site_title: サーバーの名前
       status_page_url:
-        title: ステータスページのURL
         desc_html: 障害発生時などにユーザーがサーバーの状態を確認できるページのURL
-      app_icon:
-        desc_html: ホーム画面とPWAのアイコンに使用します。正方形の画像をアップロードしてください。1024×1024px推奨です。PNG、JPEG、GIF、WebPを受け付けます。
-        title: アプリアイコン
-      favicon:
-        desc_html: ブラウザのタブに表示します。正方形の画像をアップロードしてください。48×48px以上を推奨します。PNG、JPEG、GIF、WebPを受け付けます。
-        title: ファビコン
+        title: ステータスページのURL
       thumbnail:
         desc_html: OpenGraphとAPIによるプレビューに使用されます。サイズは1200×630px推奨です
         title: サーバーのサムネイル
@@ -1480,6 +1567,7 @@ ja:
       unique_uses_today: 本日 %{count} 人が投稿に使用
       unreviewed: 未審査
       updated_msg: ハッシュタグ設定が更新されました
+    title: 管理
     trends:
       allow: 許可
       approved: 承認
@@ -1497,11 +1585,18 @@ ja:
           other: 週間%{count}人に共有されました
         title: トレンドリンク
         usage_comparison: 今日は%{today}回、昨日は%{yesterday}回共有されました
-      not_allowed_to_trend: 未許可のトレンド
       listed_only: 掲載対象のみ
+      not_allowed_to_trend: 未許可のトレンド
       only_allowed: 許可済み
       pending_review: 保留中
+      preview_card_providers:
+        allowed: この発行者からのリンクを許可
+        description_html: これらは、よく共有されるリンク元のドメインです。リンク先のドメインが承認されない限り、リンクは公開されません。承認（または拒否）はサブドメインにも及びます。
+        rejected: この発行者からのリンクを拒否
+        title: 発行者
+        trend_candidates: 現在の候補 %{count}件
       publication: 現在の掲載
+      rejected: 拒否
       review:
         all: すべて
         approved: 承認済み
@@ -1519,17 +1614,10 @@ ja:
           provider_pending: '発行者: 未審査'
           provider_rejected: '発行者: 拒否'
           rejected: 拒否済み
-          with_source: '%{decision}（%{source}）'
+          with_source: "%{decision}（%{source}）"
         pending_count: 審査待ち (%{count})
         rejected: 拒否済み
         title: 審査状態
-      preview_card_providers:
-        allowed: この発行者からのリンクを許可
-        description_html: これらは、よく共有されるリンク元のドメインです。リンク先のドメインが承認されない限り、リンクは公開されません。承認（または拒否）はサブドメインにも及びます。
-        rejected: この発行者からのリンクを拒否
-        title: 発行者
-        trend_candidates: 現在の候補 %{count}件
-      rejected: 拒否
       statuses:
         allow: 投稿を許可
         allow_account: 投稿者を許可
@@ -1553,7 +1641,6 @@ ja:
           other: 週間%{count}人に使用されました
       title: トレンド
       trending: トレンド
-    title: 管理
     warning_presets:
       add_new: 追加
       delete: 削除
@@ -1563,7 +1650,7 @@ ja:
     webhooks:
       add_new: エンドポイントを追加
       delete: 削除
-      description_html: <strong>Webhook</strong> により、Mastodon は選択されたイベントの<strong>リアルタイム通知</strong>をアプリケーションにプッシュします。これにより、アプリケーションは<strong>自動的に処理を行うことができます</strong>。
+      description_html: "<strong>Webhook</strong> により、Mastodon は選択されたイベントの<strong>リアルタイム通知</strong>をアプリケーションにプッシュします。これにより、アプリケーションは<strong>自動的に処理を行うことができます</strong>。"
       disable: 無効化
       disabled: 無効
       edit: エンドポイントを編集
@@ -1609,6 +1696,7 @@ ja:
     advanced_web_interface: 上級者向け UI
     advanced_web_interface_hint: ディスプレイを幅いっぱいまで活用したい場合、上級者向け UI をおすすめします。ホーム、通知、連合タイムライン、更にはリストやハッシュタグなど、様々な異なるカラムから望む限りの情報を一度に受け取れるような設定が可能になります。
     animations_and_accessibility: アニメーションとアクセシビリティー
+    card_display: カードの表示
     confirmation_dialogs: 確認ダイアログ
     discovery: 見つける
     emoji_size: 絵文字サイズ
@@ -1618,8 +1706,10 @@ ja:
       body: Mastodonは有志によって翻訳されています。
       guide_link: https://ja.crowdin.com/project/mastodon
       guide_link_text: 誰でも参加することができます。
+    media_display: メディアの表示
     preview_card: プレビューカード
     sensitive_content: 閲覧注意コンテンツ
+    standard_status_display: 通常投稿の表示
     themes: テーマ
     toot_layout: 投稿のレイアウト
     translation: 翻訳
@@ -1633,7 +1723,7 @@ ja:
   applications:
     created: アプリが作成されました
     destroyed: アプリが削除されました
-    invalid_regexp: "正規表現が無効です: %{message}"
+    invalid_regexp: '正規表現が無効です: %{message}'
     invalid_url: URLが無効です
     regenerate_token: アクセストークンの再生成
     token_regenerated: アクセストークンが再生成されました
@@ -1701,6 +1791,28 @@ ja:
     hint_html: 以後 1 時間はパスワードの再入力を求めません
     invalid_password: パスワードが間違っています
     prompt: 続行するにはパスワードを入力してください
+  composer_toolbar:
+    cancel: キャンセル
+    drag: ドラッグして順番を変える
+    hint: "「変更を保存」が成功するまで、コンポーザーの表示は変わりません。保存したあとはコンポーザーを読み込み直すと反映されます。"
+    items:
+      cw: CW
+      datetime: 公開と終了の日時
+      language: 言語
+      media: メディア添付
+      poll: アンケート
+      posting_account: 投稿アカウント選択
+      searchability: 検索の公開範囲
+    lead: コンポーザーの各操作を表示・メニュー・非表示のどれにするか選び、ドラッグで順番を変えられます。コンポーザーに反映されるのは保存した内容だけです。
+    move_down: 下へ
+    move_up: 上へ
+    placement_label: 配置
+    placements:
+      hidden: 非表示
+      menu: メニュー
+      visible: 表示
+    title: コンポーザーのボタン
+    unsaved: コンポーザーのボタンに未保存の変更があります。保存せずに移動しますか？
   crypto:
     errors:
       invalid_key: 有効な Ed25519 または Curve25519 キーではありません
@@ -1789,6 +1901,305 @@ ja:
     lists: リスト
     mutes: ミュート
     storage: メディア
+  external_bridge:
+    atproto:
+      account_hint: '例: alice.bsky.social。公開ハンドルを入力します。アプリパスワードやトークンは入力しません。'
+      account_label: Blueskyのハンドル
+      advanced: 高度な接続方法
+      advanced_hint: 同じ欄に did:plc、did:web、またはPDSかエントリウェイのホスト名も入力できます。トークンの送信先を指定する欄ではありません。
+      check: 接続を確認
+      check_for: "%{name}の接続を確認"
+      checked: 接続を確認しました。
+      connect: Blueskyアカウントを接続
+      connected: Blueskyアカウントを接続しました。
+      connections: 接続したアカウント
+      details: 接続の詳細
+      did: DID
+      disabled: このサーバーではBluesky接続はオフです。保存済みの接続は削除されず残ります。
+      disconnect: 接続を解除
+      disconnect_confirm: このアカウントを切断しますか？Fedibird上の認証情報は無効になります。リモート側の失効は確認できない場合があります。
+      disconnect_for: "%{name}の接続を解除"
+      disconnect_note: 切断すると、Fedibird上の認証情報は無効になります。リモート側の失効は確認できない場合があります。
+      disconnected: このサーバー上のBluesky接続を解除しました。
+      errors:
+        account_required: ハンドル、DID、またはサーバーのホスト名を入力してください。
+        attempt_rate_limited: Blueskyのサインイン試行が多すぎます。数分待ってからやり直してください。
+        authorization_failed: Bluesky接続を完了できませんでした。
+        authorization_rejected: Blueskyのサインインが完了しませんでした。何も保存していません。
+        discovery_rejected: そのアカウントまたはサーバーを確認できなかったため、接続していません。
+        feature_disabled: このサーバーではBluesky接続はオフです。既存の接続は保存されたままです。
+        issuer_mismatch: 認可サーバーがアカウントのPDSと一致しないため、保存していません。
+        not_found: その接続は見つかりませんでした。
+        partial_scopes: 要求した権限の一部だけで接続しました。
+        private_address: そのホストは公開サーバーではありません。
+        reauthentication_required: このBluesky接続はサインインが必要です。保存したセッションは別のサーバーへ送っていません。
+        redirect_rejected: サーバーが署名付きリクエストのリダイレクトを試みたため、拒否しました。
+        refresh_unacknowledged: セッションの更新が安全に完了しなかったため、再サインインが必要です。
+        remote_revocation_failed: このサーバーでは接続を解除しました。リモートのサーバーは失効を確認しませんでした。
+        revoked: このBlueskyセッションは失効しています。
+        signing_key_unavailable: このサーバーはまだBlueskyアカウントの接続を行う設定になっていません。
+        stale_callback: より新しいサインインがすでに完了したため、これは破棄しました。
+        state_rejected: そのサインインセッションは無効です。最初からやり直してください。
+        tester_only: このサーバーではBluesky接続はテスターだけが使えます。
+        unsupported_scopes: この接続が受け取らない権限をサーバーが提示しました。
+        vault_unavailable: このサーバーでは資格情報の保管を利用できません。
+      issuer: 認可サーバー
+      live_gate_note: この画面は、実在のPDSやエントリウェイへの接続試験が済んでいることを示すものではありません。その確認は別の有効化手順です。
+      no_handle: 確認済みハンドルはありません
+      no_scopes: 記録なし
+      none: 接続したBlueskyアカウントはありません。
+      pds: PDS
+      reconnect: 再接続
+      reconnect_for: "%{name}を再接続"
+      return_note: Blueskyの認可画面へ移動します。成功しても失敗しても、このページに戻ります。
+      revocation:
+        not_attempted: リモートのサーバーには失効を依頼していません。
+        not_supported: このサーバーは失効エンドポイントを公開していません。こちらでのみ解除しました。
+        remote_failed: こちらでは解除しました。リモートのサーバーは失効を確認しませんでした。
+        remote_revoked: このサーバーが送ったトークンについて、リモートのサーバーが失効を確認しました。解除の途中で更新されたトークンまでは含みません。
+        successor_revoke_failed: こちらでは解除しました。解除の途中で発行された更新トークンの失効は確認できませんでした。
+        successor_revoked: 解除の途中で発行された更新トークンについて、リモートのサーバーが失効を確認しました。
+      revocation_label: 失効
+      scope_note: この接続が要求するのは atproto の本人確認だけです。Blueskyの投稿の取り込み、いいね、リポスト、返信、クロスポストは行いません。
+      scopes: 許可された権限
+      sign_in_again: もう一度サインイン
+      sign_in_again_for: "%{name}でもう一度サインイン"
+      status:
+        connected: 接続済み
+        disconnected: 解除済み
+        paused: 停止中
+        reauthentication_required: 再ログインが必要
+        warning: 確認が必要
+      tester_only: このサーバーではBluesky接続はテスターだけが使えます。
+    cadence_note: 下の時刻は、このサーバーが最後に確認した時刻です。いま接続中という意味ではありません。
+    deletion:
+      counters: "%{deleted}件 / %{total}件を削除済み（残り%{remaining}件、%{percent}%）"
+      dismiss: 閉じる
+      dismiss_for: "%{title}の完了した進捗を閉じる"
+      errors:
+        database_error: データベースで一時的なエラーが起きました。
+        queue_error: 処理の予約で一時的なエラーが起きました。
+        unexpected_error: 予期しないエラーが起きました。
+      eta: '残り時間の目安: 約%{duration}'
+      eta_calculating: '残り時間: 計算中'
+      finished_at: '完了:'
+      heading: 購読削除の進捗と履歴
+      message:
+        completed: 削除が完了しました。
+        failed: 削除を一時停止しました。再試行してください。すでに削除されたデータはそのままで、続きから再開します。
+        queued: 削除を受け付けました。まもなく開始します。この購読の新着はもう取り込まれません。
+        retrying: 一時的なエラーで削除が止まりました。自動でやり直します。すでに削除されたデータはそのままで、続きから再開します。
+        running: データを削除しています。この購読の新着は取り込まれず、投稿は順次表示されなくなります。まだ削除は完了していません。
+      note: 購読の解除は受け付けた時点で新着の取り込みが止まり、データの削除はバックグラウンドで進みます。この画面を閉じても削除は続き、開き直すと進捗を確認できます。
+      preparing: 対象の件数を確認しています（準備中）。
+      progress_label: "%{title}の削除の進捗"
+      requested_at: '受付:'
+      retry: 再試行
+      retry_for: "%{title}の削除を再試行"
+      state:
+        completed: 完了
+        failed: 一時停止
+        queued: 待機中
+        retrying: 再試行待ち
+        running: 削除中
+      subscription_note: この購読は削除中です。削除が完了するまで、設定の変更、一時停止、再開、再購読はできません。
+    disabled: このサーバーではRSSの取り込みがオフです。すでに取り込んだ非公開投稿は非公開のままです。
+    errors:
+      account_mismatch: このアカウントにはフィードを保存できませんでした。
+      authenticated_source_rejected: ログインやトークンが必要なアドレスなので取得しませんでした。
+      external_visibility_rejected: 外部コンテンツの公開範囲は投稿時に選べません。
+      external_visibility_shape: 外部コンテンツは自分専用のローカルな投影の形のままにしてください。
+      feature_disabled: このサーバーではRSSの取り込みがオフです。
+      fetch_failed: フィードを取得できませんでした。
+      http_status: フィードを取得できませんでした（HTTP %{status}）。
+      import_failed: 項目の一部を保存できませんでした。
+      invalid_presentation: 表示設定を保存できませんでした。変更は行われていません。
+      invalid_xml: フィードのXMLを読み取れませんでした。
+      malformed_feed: RSS 1.0、RSS 2.0、Atomのいずれのフィードとしても読めませんでした。
+      not_found: そのフィードは見つかりませんでした。
+      oversized_feed: フィードが取り込み上限を超えています。
+      private_address: そのアドレスは公開フィードではありません。
+      projection_immutable: 取り込んだ投稿は編集したり公開したりできません。
+      projection_not_target: 取り込んだ投稿への返信、ブースト、引用、リアクションはできません。
+      rate_limited: この配信元へのリクエストが多すぎます。しばらくしてからやり直してください。
+      subscription_deleting: このフィードは削除中です。削除が完了してから、もう一度購読してください。
+      tester_only: このサーバーではRSSの取り込みはテスターだけが使えます。
+      too_many_redirects: リダイレクトが上限を超えたため取得しませんでした。
+      unsupported_url: 公開のhttpまたはhttpsのフィードURLを入力してください。
+      user_not_functional: このアカウントでは今フィードを取り込めません。
+    feed_routes:
+      cancel: キャンセル
+      change: 配信先を変更
+      change_for: "%{title}の配信先を変更"
+      choose: 配信先を設定
+      choose_for: "%{title}の配信先を設定"
+      close: 閉じる
+      create: 作成
+      create_list: "+ 新しいリストを作成"
+      description: 指定したタイムラインで新着投稿を受け取ります
+      disabled: このサーバーではホームとリストへの配信はオフです。保存済みの配信先を外すことはできます。
+      errors:
+        feed_routes_disabled: このサーバーではホームとリストへの配信はオフです。保存済みの配信先を外すことはできます。
+        invalid_feed_route: 配信先を保存できませんでした。変更は行われていません。
+        not_found: そのフィードは見つかりませんでした。
+        stale_feed_routes: 配信先が別の操作で更新されています。最新の配信先を表示しています。選び直してから保存してください。
+      heading: 配信先
+      home: ホーム
+      invalid: 配信先を保存できませんでした。変更は行われていません。
+      list_created: リスト「%{title}」を作成して選択しました。保存すると反映されます。
+      list_errors:
+        blank: リスト名を入力してください。
+        challenge: このページを読み込み直してパスワードを再確認してから、もう一度お試しください。
+        disabled: このサーバーではホームとリストへの配信はオフです。
+        duplicate: 同じ名前のリストがすでにあります。上の一覧から選択してください。
+        failed: リストを作成できませんでした。変更は行われていません。
+        limit: リストの上限に達しました
+        too_long: リスト名が長すぎます。
+      list_title: リスト名
+      save: 保存
+      save_for: "%{title}の配信先を保存"
+      saved: 配信先を保存しました。
+      stale: 配信先が別の操作で更新されています。最新の配信先を表示しています。選び直してから保存してください。
+      summary: '受信先: %{destinations}'
+      summary_more: "%{names}（ほか%{count}件）"
+      summary_none: '受信先: 未指定'
+      summary_separator: "、"
+    feed_url: フィードURL
+    feed_url_hint: 公開のRSSまたはAtomのURLだけに対応しています。普通のウェブサイトのURLからフィードを探すことはせず、ログインやトークンが必要なアドレスは取得しません。
+    items: 取り込んだ記事
+    items_note: 取り込んだ記事の最新40件です。新しいタイムラインは作りません。
+    last_checked: '最終確認:'
+    next: 次へ
+    no_items: 取り込んだ記事はまだありません。
+    no_subscriptions: まだ購読はありません。上の欄に公開フィードのURLを入力してください。
+    no_subscriptions_blocked: 表示できる購読はありません。この画面から新しく購読することはできません。
+    page_nav: ページ
+    partial_item_failure: このフィードの項目のうち %{count} 件は取り込めませんでした。フィード自体の取得失敗とは別です。
+    pause: 一時停止
+    pause_for: "%{title}を一時停止"
+    presentation:
+      applying: 保存しました。取り込んだ投稿へ反映しています。
+      cw_enabled: 記事タイトルをCWにして本文とメディアを隠す
+      cw_enabled_hint: 各記事のタイトルを内容警告にし、本文とメディアは開くまで折りたたみます。
+      cw_help: CWについて
+      failed: 保存はできましたが、取り込んだ投稿への反映が止まっています。あとで再試行します。
+      heading: 表示設定
+      language: コンテンツの言語
+      language_auto: 記事ごとに自動判定
+      language_help: コンテンツの言語について
+      language_hint: 記事の言語を設定します。言語を選ぶとその言語に固定し、自動判定では記事ごとに推定します。未設定では言語を付けません。
+      language_unspecified: 未設定
+      media_sensitive: この購読のメディアを閲覧注意として表示
+      media_sensitive_help: 閲覧注意について
+      media_sensitive_hint: このフィードの画像・音声・動画は、表示を選ぶまで隠します。
+      save: 表示設定を保存
+      save_for: "%{title}の表示設定を保存"
+      saved: 表示設定を保存しました。
+      saved_applying: 表示設定を保存しました。取り込んだ投稿への反映は後ろで進みます。
+    previous: 前へ
+    privacy_help: RSSの公開範囲について
+    privacy_note: 取り込んだ投稿はあなた専用です。ActivityPubでは配信されず、ほかの人には見えません。この一覧、投稿そのもの、お気に入り、ブックマークから開けます。外部コンテンツとして保存された投稿は自分限定タイムラインには出ません。
+    resume: 再開
+    resume_for: "%{title}を再開"
+    retry_status: '次の確認: %{time}。再試行回数: %{count}。'
+    retry_status_unscheduled: '次の確認はまだ予定されていません。再試行回数: %{count}。'
+    source_deleted: 配信元から削除されました
+    state:
+      active: 有効
+      deleting: 削除中
+      error: 取得エラー
+      paused: 一時停止
+    subscribe: フィードを追加
+    subscribed: フィードを購読しました。
+    subscriptions: 購読しているフィード
+    tester_only: このサーバーではRSSの取り込みはテスターだけが使えます。すでに取り込んだ非公開投稿は非公開のままです。
+    unsubscribe: 購読解除
+    unsubscribe_confirm: この購読を解除しますか？この購読から取り込んだ自分専用の投稿と、それに紐づくお気に入り・ブックマークなどは削除されます。共有されている公開ソースのキャッシュは残ります。一時停止ではありません。
+    unsubscribe_for: "%{title}の購読を解除"
+    unsubscribe_note: 購読を解除すると、新着の取り込みはすぐに止まり、この購読から取り込んだ自分専用の投稿と、それに紐づくお気に入り・ブックマークなどは順次削除されます。件数が多いと完了まで時間がかかり、進捗はこの画面で確認できます。共有されている公開ソースのキャッシュは残ります。一時停止ではありません。
+    unsubscribed: 購読の解除を受け付けました。新着の取り込みは止まり、取り込んだ自分専用の投稿はこれから順次削除します。完了したかどうかは下の進捗で確認してください。共有されている公開ソースのキャッシュはそのままです。
+    untitled: "（無題）"
+    untitled_article: 無題の記事
+    working: 処理しています…
+  external_credentials:
+    ambiguous: 複数のDeepL credentialが存在するため、個人DeepLは利用できません。不要なcredentialを削除してください。
+    api_key_label: APIキー
+    appearance_link_html: 個人のDeepL APIキーは「<a href="%{path}">外部サービス</a>」で設定できます。
+    billing: DeepLの利用料金・利用上限はあなた自身の契約に従います。
+    cannot_reveal: 保存したAPIキーを再表示することはできません。差し替える場合は新しいAPIキーを入力してください。
+    configured: 設定済み
+    created_at: '作成:'
+    deepl_title: DeepL
+    delete: 削除
+    delete_fallback: 個人APIキーを削除すると、利用可能な場合はサーバー側の翻訳サービスに戻ります。
+    deleted: DeepL APIキーを削除しました。
+    encrypted: このAPIキーは暗号化して保存され、あなた自身の翻訳リクエストにのみ使用されます。
+    expired: 期限切れ
+    invalid_key: APIキーが無効です。
+    last_used: '最終使用:'
+    never_used: '最終使用: なし'
+    no_connection_test: 保存時にはDeepLへの接続確認を行いません。
+    not_e2ee: サーバーは翻訳実行時にAPIキーを復号します。エンドツーエンド暗号化ではありません。
+    operator_decrypt: データベースと保管用の暗号鍵の両方を読めるサーバー管理者は、このAPIキーを復号できます。
+    personal_key: 個人のDeepL APIキー
+    precedence: 個人のDeepL APIキーは、このサーバーの翻訳サービスより優先して使われます。個人DeepLが失敗しても、サーバー側の翻訳サービスへ自動的には切り替えません。
+    replace: APIキーを差し替え
+    revoked: 失効
+    save: APIキーを保存
+    save_failed: APIキーを保存できませんでした。もう一度入力してください。
+    saved: DeepL APIキーを保存しました。
+    storage_unavailable: このサーバーではcredential storageを利用できません。
+    title: 外部サービス
+    updated_at: '更新:'
+    visibility: 現在、個人DeepLでは公開・未収載の投稿と、自分だけに公開したpersonal投稿を翻訳できます。
+  external_services:
+    about: 個人のDeepLについて
+    actions:
+      bluesky:
+        add: Blueskyアカウントを接続
+        manage: 接続を管理
+        unavailable: 接続の状態を見る
+      deepl:
+        add: APIキーを設定
+        manage: 管理
+      rss:
+        add: フィードを追加
+        manage: フィードを管理
+    add: 追加
+    add_service: サービスを追加
+    add_service_named: "%{service}を追加"
+    back: 外部サービスに戻る
+    catalog_action: "%{action}（%{service}）"
+    catalog_title: サービスを追加
+    content: 翻訳対象
+    contract: 契約
+    empty: 設定済みの外部サービスはまだありません。
+    manage: 管理
+    manage_service: "%{service}を管理"
+    never: なし
+    not_checked: まだありません
+    providers:
+      bluesky:
+        description: 自分のAT Protocolアカウントを接続します。この版で行うのは本人確認だけです。投稿の取り込み、いいね、リポスト、返信は行いません。
+        name: Bluesky
+        subtitle: "%{count}件（接続 %{connected}、再ログイン %{reauth}、解除 %{disconnected}）"
+      deepl:
+        description: 自分のDeepL APIキーを使って投稿を翻訳します。
+        name: DeepL
+        subtitle: 自分専用の翻訳サービス
+      rss:
+        description: 公開のRSSまたはAtomを購読します。項目はあなた専用の非公開投稿扱いになります。
+        name: RSS
+        subtitle: 公開フィード %{count}件（有効 %{active}、一時停止 %{paused}、取得エラー %{error}）
+    save_delete: 保存と削除
+    status:
+      connected: 設定済み
+      unavailable: 利用不可
+      warning: 要確認
+    status_label: 状態
+    storage: 保管
+    title: 外部サービス
+    use: 利用
   favourite_domains:
     add_new: 追加
     errors:
@@ -1804,49 +2215,52 @@ ja:
     errors:
       limit: 注目のハッシュタグの上限に達しました
     hint_html: "<strong>注目のハッシュタグとは？</strong>プロフィールページに目立つ形で表示され、そのハッシュタグのついたあなたの公開投稿だけを抽出して閲覧できるようにします。クリエイティブな仕事や長期的なプロジェクトを追うのに優れた機能です。"
-  follow_tags:
-    add_new: 追加
-    edit:
-      title: 編集
-    hint_html: "<strong>ハッシュタグのフォローとは何ですか？</strong> それらはあなたがフォローするハッシュタグのコレクションです。サーバが受け取ったハッシュタグ付きの投稿の中から、ここで指定したハッシュタグのついた投稿をホームタイムラインまたはリストに挿入します。"
-    new:
-      title: ハッシュタグのフォローを追加
   filters:
-    contexts:
-      account: プロフィールの投稿一覧
-      home: ホーム・リスト
-      notifications: 通知
-      public: 公開・その他のタイムライン
-      thread: 投稿の会話
     context_descriptions:
       account: プロフィールの投稿一覧と、その上部の固定投稿が対象です。自己紹介欄は含みません。ミックスに入っているアカウントの投稿も同じ範囲です。プロフィールの「会話」は公開・その他のタイムラインの範囲です。
       home: ホームタイムラインとリストに表示される投稿が対象です。ミックスに入っているホームとリストの投稿も同じ範囲です。
       notifications: 通知欄のメンション、投稿通知、予約投稿、参照が対象です。お気に入り、ブースト、投票、リアクション、編集では見出しは残り、中の投稿が対象です。フォローのように投稿を含まない通知は対象外です。
       public: 連合タイムライン、ハッシュタグ、ドメイン、グループ、限定ホーム、自分限定ホーム、非公開の返信、見つけるの投稿、プロフィールの会話一覧が対象です。ホーム、リスト、通知、会話、プロフィールの投稿一覧に入らないタイムラインもここに含まれます。お気に入り、ブックマーク、ピン留めの一覧はどの範囲にも含まれません。
       thread: 投稿を開いた画面で前後に並ぶ返信と、そこに混ざる参照が対象です。開いている投稿そのものは対象外です。カラムの「非公開の返信」はここではなく、公開・その他のタイムラインの範囲です。
+    contexts:
+      account: プロフィールの投稿一覧
+      home: ホーム・リスト
+      notifications: 通知
+      public: 公開・その他のタイムライン
+      thread: 投稿の会話
     edit:
       add_keyword: キーワードを追加
+      context_descriptions_shown: 各名称の下に、その場所の説明を表示しています。
       contexts: 適用する場所
       contexts_hint: 複数選べます。ここで選んだ場所のすべてに、下の動作が適用されます。非表示を選ぶと、選んだ場所では一致した投稿が見えなくなります。WebUIでは、自分が書いた投稿はどの場所でもフィルターされません。
-      context_descriptions_shown: 各名称の下に、その場所の説明を表示しています。
+      hashtags: ハッシュタグ
+      hashtags_hint: ここに並んだハッシュタグそのものが付いた投稿だけを非表示にします。本文やURLの中に同じ文字列があるだけでは対象になりません。
       hide_context_descriptions: 各適用範囲の説明を隠す
       keywords: キーワード
       select_all: すべて選択
       select_none: すべて解除
       show_context_descriptions: 各適用範囲の説明を表示
-      whole_word_help: 単語全体にマッチとは？
       statuses: 個別の投稿
       statuses_hint_html: このフィルタは、以下のキーワードにマッチするかどうかに関わらず、個々の投稿を選択して適用されます。 <a href="%{path}">フィルターを確認または投稿を削除</a>。
       title: フィルターを編集
+      whole_word_help: 単語全体にマッチとは？
     errors:
       deprecated_api_multiple_keywords: これらのパラメータは複数のフィルタキーワードに適用されるため、このアプリケーションから変更できません。 最新のアプリケーションまたはWebインターフェースを使用してください。
+      expired_hashtag_preserve: このハッシュタグミュートはすでに終わっています。新しい期間を選んでください。
       invalid_context: 対象がないか無効です
+      invalid_hashtag: ハッシュタグを1つ指定してください。空白や、このサーバーで使えない文字は含められません。
+      invalid_hashtag_duration: 一覧にある期間を選ぶか、無期限のままにしてください。
     index:
       contexts: "%{contexts}のフィルター"
       delete: 削除
       empty: フィルターはありません。
+      expired_at: "%{date}に期限切れ"
       expires_in: "%{distance}で期限切れ"
+      expires_in_at: "%{distance}で期限切れ（%{date}）"
       expires_on: 有効期限 %{date}
+      hashtags:
+        other: "%{count}件のハッシュタグ"
+      indefinite: 無期限
       keywords:
         other: "%{count}件のキーワード"
       statuses:
@@ -1872,6 +2286,13 @@ ja:
     reset_server_settings: サーバー設定を初期設定に戻す
     reset_web_settings: WebUIの設定を初期設定に戻す
     title: 応急処置
+  follow_tags:
+    add_new: 追加
+    edit:
+      title: 編集
+    hint_html: "<strong>ハッシュタグのフォローとは何ですか？</strong> それらはあなたがフォローするハッシュタグのコレクションです。サーバが受け取ったハッシュタグ付きの投稿の中から、ここで指定したハッシュタグのついた投稿をホームタイムラインまたはリストに挿入します。"
+    new:
+      title: ハッシュタグのフォローを追加
   footer:
     developers: 開発者向け
     more: さらに…
@@ -1887,6 +2308,129 @@ ja:
     save_changes: 変更を保存
     validation_errors:
       other: エラーが発生しました！ 以下の%{count}個のエラーを確認してください
+  group_creation_requests:
+    acct: アカウント名
+    back: 戻る
+    cancel: 申請を取り下げる
+    cancel_confirm: この申請を取り下げますか？取り下げたあと、新しい申請を出せます。
+    cancel_failed: この申請は、もう取り下げられません。
+    cancelled: 申請を取り下げました。
+    confirm_checkbox: この内容で申請します。承認されれば、自分が初代オーナーになります。承認されるまでグループは存在しません。
+    created: 申請を受け付けました。サーバー管理者が審査するまで保留のままです。
+    default_icon: 既定のアイコン
+    details: 詳細
+    discard_draft: この確認を破棄する
+    draft_discarded: 確認中の内容を破棄しました。
+    duplicate: この申請は、すでに送信されています。
+    edit_again: 内容を修正する
+    empty: グループの申請はまだありません。
+    errors:
+      confirm_required: 送信する前に、確認のチェックを入れてください。
+    expired: 確認の期限が切れました。もう一度入力してください。
+    fields:
+      display_name: 表示名
+      icon: アイコン
+      note: 説明
+      username: ユーザー名
+    group: グループ
+    hints:
+      display_name: 30文字までです。カスタム絵文字は1文字として数えます。
+      icon: 任意です。JPEG、PNG、GIF、WebP、BMP、ICOで、%{size}未満にしてください。付けない場合は既定のアイコンになります。提出後に差し替えはできません。
+      note: 500文字までです。
+      username: 1〜30文字の英数字とアンダースコアです。小文字で保存され、審査中は予約されません。アカウント名のドメインは %{domain} です。
+    icon_alt: この申請のアイコン
+    icon_errors:
+      corrupt: アイコンが正しい画像ではありません。
+      empty: アイコンファイルが空です。
+      missing: 確認中のアイコンがもうありません。最初からやり直してください。
+      spoofed: アイコンの中身が、許可された画像の種類と一致しません。
+      storage_unavailable: このサーバーはアイコンを非公開の場所に保存できないため、アイコン付きの申請は受け付けていません。アイコンなしで申請できます。
+      too_large: アイコンは4MB未満にしてください。
+      too_many_pixels: アイコンの画素数が多すぎるため、安全に扱えません。
+      type_not_allowed: JPEG、PNG、GIF、WebP、BMP、ICOのいずれかを選んでください。
+      unreadable: アイコンを読み取れませんでした。
+    initial_owner: 初代オーナー
+    initial_owner_you: あなた
+    lead: このサーバーにグループを申請します。表示名、ユーザー名、説明、任意のアイコンを指定します。サーバー管理者が承認するまで、グループは存在しません。
+    new_title: 新しいグループ申請
+    no_display_name: 表示名なし
+    no_note: 説明なし
+    open_new: グループを作成する
+    reapply: 新しい申請として出し直す
+    rejection_reason: 却下理由
+    requested_at: 申請日時
+    review_button: 内容を確認する
+    review_lead: 送信する前に内容を確認してください。確認するまで保存されません。
+    review_title: グループ申請の確認
+    rules:
+      absent: サーバー管理者が承認するまで、グループのアカウントは作られません。
+      immutable: 提出した申請は修正できません。審査中の申請は取り下げてから、新しい申請を出してください。アイコンもその場では差し替えられません。
+      not_reserved: ユーザー名は審査中に予約されません。承認より前に、他の人が同じ名前を取得できます。
+      owner: この申請が承認されると、申請したあなたが初代オーナーになります。
+    show_title: グループ申請
+    stale: 表示している間に申請の状態が変わりました。読み込み直してから、もう一度操作してください。
+    state: 状態
+    states:
+      approved: 承認済み
+      cancelled: 取り下げ
+      pending: 審査中
+      rejected: 却下
+    submit: 申請する
+    successor: 出し直した申請を開く
+  group_role_management:
+    accept: 所有権を受諾する
+    appoint: モデレーターを任命
+    appoint_button: 任命する
+    back: 管理しているグループへ
+    cancel: 申し出を取り消す
+    confirm_accept: 所有権を受諾しますか？現在のオーナーは役職を失います。
+    confirm_cancel: この所有権移譲の申し出を取り消しますか？
+    confirm_offer: この人に所有権を申し出ますか？以前の未確定の申し出は取り消されます。
+    confirm_resign: モデレーターを辞任しますか？
+    confirm_revoke: このモデレーターを解任しますか？
+    empty: 管理するグループはありません。
+    follow_independent: グループ管理役職とフォローは独立しています。グループに投稿するには引き続き成立済みのフォローが必要です。
+    group: グループ
+    incoming: あなた宛の所有権移譲の申し出
+    lead: 自分がオーナーまたはモデレーターであるローカルグループを管理します。サーバー全体の管理権限にはなりません。
+    moderators: モデレーター
+    no_moderators: モデレーターはいません。
+    no_offers: 受諾できる申し出はありません。
+    offer_button: 所有権を申し出る
+    offer_for: "%{owner} さんが %{group} の所有権を申し出ています。有効期限: "
+    open: 管理する
+    owner: オーナー
+    pending_to: "%{account} さんに申し出ています。有効期限: "
+    resign: モデレーターを辞任
+    results:
+      accepted: グループのオーナーになりました。
+      already_assigned: このアカウントには既にグループ役職があります。
+      already_pending: 同じ相手への申し出が既に保留中です。
+      appointed: モデレーターを任命しました。
+      audit_failed: 監査ログを保存できなかったため、変更を取り消しました。
+      cancelled: 申し出を取り消しました。
+      conflict: 変更を保存できませんでした。グループを読み直して再試行してください。
+      expired: 申し出の期限が切れています。オーナーに再度申し出てもらってください。
+      invalid_target: このサーバーの有効な個人アカウントを指定してください。
+      not_found: 有効なモデレーター役職が見つかりません。
+      not_pending: この申し出はもう保留中ではありません。
+      offered: 後継者が「管理しているグループ」から受諾できるようになりました。
+      resigned: モデレーターを辞任しました。
+      revoked: モデレーターを解任しました。
+      stale_owner: 申し出た人が現在のオーナーではありません。
+      unmanaged: このグループはここでは管理できません。
+    revoke: モデレーターを解任
+    role: 役職
+    roles:
+      moderator: モデレーター
+      owner: オーナー
+    show: "%{group} の管理"
+    successor: 後継者のアカウント名
+    title: 管理しているグループ
+    transfer: 所有権の移譲
+    transfer_hint: 後継者はこのサーバーの有効な個人アカウントである必要があります。本人の受諾後に確定し、申し出は7日で期限切れになります。
+    username: このサーバーのアカウント名
+    viewer_role: 'あなたの役職: %{role}'
   html_validator:
     invalid_markup: '無効なHTMLマークアップが含まれています: %{error}'
   identity_proofs:
@@ -1924,9 +2468,9 @@ ja:
         preparing: 準備中
         stopped: 停止
         waiting_for_review: 確認待ち
-      unknown: "—"
       status_column: 状態
       title: 最近のフォローインポート
+      unknown: "—"
       waiting: 待機中
     modes:
       merge: 統合
@@ -1948,23 +2492,27 @@ ja:
     delete: 無効化
     expired: 期限切れ
     expires_in:
+      '10800': 3 時間
       '1800': 30 分
       '21600': 6 時間
+      '259200': 3 日
+      '300': 5 分
       '3600': 1 時間
       '43200': 12 時間
       '604800': 1 週間
+      '7200': 2 時間
       '86400': 1 日
     expires_in_prompt: 無期限
     generate: 招待リンクを作成
-    pending_review: 招待コードの発行はモデレーターの承認待ちです
-    review:
-      stopped: 停止
-      waiting: 承認待ち
     invited_by: '次の人に招待されました:'
     max_uses:
       other: "%{count}"
     max_uses_prompt: 無制限
+    pending_review: 招待コードの発行はモデレーターの承認待ちです
     prompt: リンクを生成・共有してこのサーバーへの新規登録を受け付けることができます
+    review:
+      stopped: 停止
+      waiting: 承認待ち
     table:
       expires_at: 有効期限
       uses: 使用
@@ -1980,12 +2528,12 @@ ja:
     errors:
       duplicate: 既に同じ内容が登録されています
       limit: キーワード購読の登録可能数の上限に達しました
-      regexp: "正規表現に誤りがあります: %{message}"
+      regexp: '正規表現に誤りがあります: %{message}'
     hint_html: "<strong>キーワードの購読とは何ですか？</strong> 指定した単語のいずれか、または正規表現に一致する公開投稿をホームタイムラインまたはリストに挿入します。サーバが受け取っている投稿（連合タイムライン）が対象です。"
-    ignorecase:
-      enabled: 無視
-      disabled: 区別
     ignore_block: 無視
+    ignorecase:
+      disabled: 区別
+      enabled: 無視
     index:
       delete: 削除
       exclude: 除外
@@ -1995,8 +2543,8 @@ ja:
     new:
       title: 新規キーワード購読を追加
     regexp:
-      enabled: 正規表現
       disabled: キーワード
+      enabled: 正規表現
   lists:
     add_new: 新しいリストを追加
     errors:
@@ -2007,6 +2555,7 @@ ja:
       images_and_video: 既に画像が追加されているため、動画を追加することはできません
       missing: この投稿に使えない添付ファイルが含まれています
       not_ready: ファイルのアップロードに失敗しました。しばらくしてからもう一度お試しください！
+      retained_by_draft: 未公開の下書きが保持しているファイルは添付できません
       too_many: 追加できるファイルは4つまでです
   migrations:
     acct: 引っ越し先の ユーザー名@ドメイン
@@ -2023,19 +2572,18 @@ ja:
     incoming_migrations: 別のアカウントから引っ越す
     incoming_migrations_html: 別のアカウントからこのアカウントに引っ越すには、まず<a href="%{path}">アカウントエイリアスを作成</a>する必要があります。
     moved_msg: アカウントは %{acct} に引っ越し設定されており、フォロワーは引っ越し先に引き継がれています。
+    not_redirecting: アカウントは現在引っ越し設定されていません。
+    on_cooldown: あなたは最近アカウントを引っ越しました。この機能は %{count} 日後に再度利用できるようになります。
+    past_migrations: 過去の引っ越し
     pending_review: アカウントの引っ越しはモデレーターの承認待ちです。フォロワーの引き継ぎやリダイレクトはまだ始まっていません。
+    proceed_with_move: フォロワーを引き継ぐ
+    redirected_msg: あなたのアカウントは現在 %{acct} にリダイレクトされています。
+    redirecting_to: アカウントは %{acct} に引っ越し設定されています。
     review:
       moved: 引っ越し済み
       processing: 承認済み、処理中
       stopped: 停止
       waiting: 承認待ち
-    not_redirecting: アカウントは現在引っ越し設定されていません。
-    on_cooldown: あなたは最近アカウントを引っ越しました。この機能は %{count} 日後に再度利用できるようになります。
-    past_migrations: 過去の引っ越し
-    workflow: 状態
-    proceed_with_move: フォロワーを引き継ぐ
-    redirected_msg: あなたのアカウントは現在 %{acct} にリダイレクトされています。
-    redirecting_to: アカウントは %{acct} に引っ越し設定されています。
     set_redirect: 引っ越しを設定
     warning:
       backreference_required: まずは引っ越し先のアカウントでこのアカウントに対しエイリアスを作成する必要があります
@@ -2046,6 +2594,7 @@ ja:
       only_redirect_html: または、<a href="%{path}">フォロワーを残したまま引っ越す</a>こともできます。
       other_data: その他のデータは自動的に引き継がれません
       redirect: プロフィールに引っ越し済みの通知が表示され、検索結果から除外されます
+    workflow: 状態
   moderation:
     title: モデレーション
   move_handler:
@@ -2065,7 +2614,7 @@ ja:
       new_followers_summary:
         other: また、離れている間に%{count} 人の新たなフォロワーを獲得しました！
       subject:
-        other: "新しい%{count}件の通知 \U0001F418"
+        other: "新しい%{count}件の通知 🐘"
       title: 不在の間に…
     emoji_reaction:
       body: "%{name} さんに絵文字リアクションされた、あなたの投稿があります:"
@@ -2103,12 +2652,12 @@ ja:
       subject: "%{name} さんが投稿しました"
     status_boost:
       subject: "%{name}さんがブーストしました"
-    update:
-      subject: "%{name} さんが投稿を編集しました"
     status_reference:
       body: "%{name} さんに参照された、あなたの投稿があります:"
       subject: "%{name} さんに参照されました"
       title: 新たな参照
+    update:
+      subject: "%{name} さんが投稿を編集しました"
   notifications:
     email_events: メールによる通知
     email_events_hint: '受信する通知を選択:'
@@ -2148,46 +2697,134 @@ ja:
       over_character_limit: は%{max}文字より長くすることはできません
       too_few_options: は複数必要です
       too_many_options: は%{max}個までです
-  composer_toolbar:
-    title: コンポーザーのボタン
-    lead: コンポーザーの各操作を表示・メニュー・非表示のどれにするか選び、ドラッグで順番を変えられます。コンポーザーに反映されるのは保存した内容だけです。
-    hint: 「変更を保存」が成功するまで、コンポーザーの表示は変わりません。保存したあとはコンポーザーを読み込み直すと反映されます。
-    unsaved: コンポーザーのボタンに未保存の変更があります。保存せずに移動しますか？
-    cancel: キャンセル
-    drag: ドラッグして順番を変える
-    placement_label: 配置
-    move_up: 上へ
-    move_down: 下へ
-    placements:
-      visible: 表示
-      menu: メニュー
-      hidden: 非表示
-    items:
-      posting_account: 投稿アカウント選択
-      media: メディア添付
-      cw: CW
-      language: 言語
-      datetime: 公開と終了の日時
-      searchability: 検索の公開範囲
-      poll: アンケート
+  posting_identity_links:
+    acct_hint: このサーバーのアカウント
+    acct_label: 連携するアカウント
+    acct_placeholder: alice
+    add_lead: 操作している投稿欄から、別のアカウントとして投稿できるようにします。
+    add_title: ほかのアカウントを追加する
+    allow_lead: 自分のアカウントを、別のアカウントから投稿に使えるようにします。申請の受付と、投稿権限の承認は別の段階です。
+    allow_title: ほかのアカウントからの連携を許可する
+    allowance_acct_label: 申請を受け付ける相手
+    allowance_empty: 受け付ける相手はいません。
+    allowance_item: "%{acct} は %{expires_at} まで %{scopes} の申請ができます。"
+    allowance_keeps_delegation: 受付を停止しても、すでに承認した投稿権限は撤回されません。
+    allowance_revoke: 受付を停止する
+    allowance_revoke_for: "%{acct} からの申請受付を停止する"
+    allowance_revoked: このアカウントからの新しい申請は受け付けません。すでに承認した投稿権限はそのままです。
+    allowance_saved: このアカウントからの連携申請を、表示の期限まで受け付けます。
+    allowance_submit: 申請を受け付ける
+    allowance_title: 受付を許可した相手
+    approve_intro: 受け取った連携コードを入力します。コードの確認だけでは承認になりません。
+    approve_link: 連携コードを入力する
+    approve_submit: この投稿権限を承認する
+    approve_title: 連携アカウントの承認
+    approved: 投稿権限を承認しました。連携アカウントの画面から撤回できます。
+    back: 戻る
+    cancel: 申請を取り消す
+    cancel_for: "%{acct} への申請を取り消す"
+    canceled: 申請を取り消しました。
+    code_entry_lead: コードを確認するだけでは承認になりません。
+    code_entry_title: 受け取った連携コード
+    code_hint: このコードを相手のアカウントに渡してください。一度だけ使え、まもなく期限が切れます。再表示はしません。
+    code_label: 連携コード
+    code_once: 連携コード
+    code_placeholder: '例: aB3xK9mQ_2pL8nR4sT6uV'
+    current_account: ログイン中
+    delegated_group_mention_rejected: この連携アカウントがメンションできるのは、そのグループだけです。
+    delegated_group_rejected: この連携アカウントでは、そのグループへ投稿できません。
+    delegated_interaction_rejected: この連携アカウントでは、その投稿へ返信または引用できません。
+    delegated_media_type: この連携アカウントに添付できるのは静止画像だけです。
+    delegated_mention_rejected: この連携アカウントが付けられるメンションは、返信先のアカウントと、その投稿に既にあるメンションだけです。
+    delegated_unsupported: この連携アカウントからできるのは、公開・未収載・フォロワー限定の投稿だけです。投票と予約はログイン中のアカウントのままです。グループへの投稿は別の許可が必要です。静止画像は、メディアの権限があるときだけ添付できます。
+    description: ほかのアカウントとして投稿するための連携と、自分のアカウントの利用許可を管理します。
+    errors:
+      allowance_conflict: 受付許可を保存できませんでした。もう一度お試しください。
+      allowance_inactive: この申請は、現在の受付許可では承認できません。
+      already_delegated: そのアカウントとはすでに連携しています。
+      canceled: この申請は取り消されています。
+      consumed: このコードはすでに使われています。
+      duplicate_request: そのアカウントへの申請は、まだ有効なものが残っています。
+      expired: このコードの期限が切れています。
+      grantee_unavailable: 許可を受けるアカウントは、いま受け取れません。
+      grantor_unavailable: 許可を渡すアカウントは、いま委譲できません。
+      invalid_scopes: その操作は委譲できません。
+      invalid_target: このサーバーの別のローカルアカウントを指定してください。
+      invalid_token: このコードは承認できません。
+      not_administrator: 連携申請は管理者テスターだけが作成できます。
+      not_found: この権限委譲は変更できません。
+      not_owner: この権限委譲を変更できるアカウントではありません。
+      not_target: 承認を依頼されたアカウントでログインしてください。
+      rate_limited: 連携申請が多すぎます。しばらくしてからもう一度お試しください。
+      request_unavailable: このアカウントへの連携申請を作成できません。相手の設定を確認してください。
+      self_target: 自分のアカウントには申請できません。
+    expired_empty: 期限切れや終了した連携はありません。
+    expired_item: "%{acct} · %{scopes} · %{expires_at} まで"
+    expired_title: 期限切れ・終了
+    granted_empty: 利用できる人はいません。
+    granted_item: "%{acct} があなたのアカウントを %{scopes} に使えます。承認 %{approved_at}。%{expires_at} まで。"
+    granted_title: 利用できる人
+    linked_empty: 連携済みのアカウントはありません。
+    linked_item: "%{acct} · %{scopes} · %{expires_at} まで"
+    linked_title: 連携済み
+    login_unchanged: ログイン中のアカウントは切り替わりません。
+    pending_empty: 申請中のものはありません。
+    pending_item: "%{acct} の承認待ち · %{scopes} · %{expires_at} まで"
+    pending_title: 申請中
+    request_admin_only: 新しい連携の申請は、管理者だけができます。
+    request_needs_acceptance: 相手が申請を受け付けていない場合は、申請できません。
+    request_result: 申請すると、相手に渡す連携コードが発行されます。
+    request_submit: 連携を申請する
+    review_attribution: この権限で許可した投稿は、あなたのアカウントとして表示されます。
+    review_expires: 権限の有効期限
+    review_grantee: 権限を受け取るアカウント
+    review_grantor: あなたのアカウント
+    review_revoke: この権限はいつでも撤回できます。
+    review_scopes: 許可する操作
+    review_stage: これは投稿権限の承認です。申請を受け付ける設定とは別です。
+    review_submit: コードの内容を確認する
+    review_title: 承認前の確認
+    revoke: 権限を撤回する
+    revoke_for: "%{acct} の投稿権限を撤回する"
+    revoked: 投稿権限を撤回しました。
+    scopes:
+      group: ローカルグループへの投稿
+      group_extra: グループ投稿は別の追加許可です。新規投稿だけではグループへ投稿できません。
+      joiner: "、"
+      media: 新規投稿用のメディアアップロード
+      post: 新規投稿
+      post_included: 新規投稿は含まれます。メディアのアップロードは別の許可です。
+      quote: 投稿の引用
+      quote_extra: 引用は別の追加許可です。新規投稿だけでは引用できません。
+      reply: 投稿への返信
+      reply_extra: 返信は別の追加許可です。新規投稿だけでは返信できません。
+    sending_not_enabled: このアカウントとしての送信は、まだできません。
+    sending_unavailable: 連携が承認されても、別のアカウントとしての送信はまだできません。
+    stale_hint: これらは以前の受付許可で発行されたコードで、承認できません。
+    stale_item: "%{acct} · %{scopes} · 以前の受付許可"
+    stale_title: 承認できなくなった申請
+    title: 連携アカウント
+    unlink: 連携を解除する
+    unlink_for: "%{acct} との連携を解除する"
+    unlinked: 連携を解除しました。
   preferences:
-    invalid_input: "%{key} を保存できませんでした。"
     beta_features: ベータ機能
     disable_actions: 操作の無効化
     disable_actions_hint: 誤操作による事故を防いだり、用途を限定したアカウント向けに、特定の操作を無効化するための設定です。クライアントアプリに対しても有効です。
-    emoji_reaction_fallback_policy: リアクションをいいねとして送るとき
-    emoji_reaction_fallback_policy_scope: リアクションが相手の投稿の所属サーバー宛に、絵文字リアクションではなくいいね（Like）として送られるときの動作です。ローカルの投稿へのリアクションが、フォロワーのサーバーへいいねとして届く場合は対象外です。あらゆるLikeを止める設定ではありません。
-    emoji_reaction_fallback_policy_enforced: このサーバーは、送信時にこの選択を適用します。
-    emoji_reaction_fallback_policy_not_enforced: 選択は保存されますが、このサーバーはまだ適用していません。適用を始めるまでは、いままでどおり送信されます。
-    emoji_reaction_fallback_policy_ask_unavailable: 「その都度確認」は選べません。確認ダイアログがまだないため、選ぶと確認する手段のないまま拒否されます。
-    emoji_reaction_fallback_policy_ask_stored: 保存されている値は「その都度確認」です。このアプリでは確認を完了できません。送るか、相手のサーバーへ送らないかを選んで保存してください。適用中のサーバーでは、それまで新しいフォールバック送信は拒否されます。
-    emoji_reaction_fallback_policy_choose: 送るか、送らないかを選んでください
-    emoji_reaction_fallback_policy_disable_reactions: 「リアクションを無効にする」は、これまでどおり操作自体を止めます。この設定では緩和されません。
     emoji_reaction_fallback_policies:
       allow: 相手のサーバーへいいねとして送る
-      deny: 相手のサーバーへは送らない
       ask: その都度確認する
+      deny: 相手のサーバーへは送らない
+    emoji_reaction_fallback_policy: リアクションをいいねとして送るとき
+    emoji_reaction_fallback_policy_ask_stored: 保存されている値は「その都度確認」です。このアプリでは確認を完了できません。送るか、相手のサーバーへ送らないかを選んで保存してください。適用中のサーバーでは、それまで新しいフォールバック送信は拒否されます。
+    emoji_reaction_fallback_policy_ask_unavailable: "「その都度確認」は選べません。確認ダイアログがまだないため、選ぶと確認する手段のないまま拒否されます。"
+    emoji_reaction_fallback_policy_choose: 送るか、送らないかを選んでください
+    emoji_reaction_fallback_policy_disable_reactions: "「リアクションを無効にする」は、これまでどおり操作自体を止めます。この設定では緩和されません。"
+    emoji_reaction_fallback_policy_enforced: このサーバーは、送信時にこの選択を適用します。
+    emoji_reaction_fallback_policy_not_enforced: 選択は保存されますが、このサーバーはまだ適用していません。適用を始めるまでは、いままでどおり送信されます。
+    emoji_reaction_fallback_policy_scope: リアクションが相手の投稿の所属サーバー宛に、絵文字リアクションではなくいいね（Like）として送られるときの動作です。ローカルの投稿へのリアクションが、フォロワーのサーバーへいいねとして届く場合は対象外です。あらゆるLikeを止める設定ではありません。
     fedibird_features: Fedibirdの機能
+    invalid_input: "%{key} を保存できませんでした。"
     other: その他
     post_disclosure: 投稿の開示設定
     post_prohibite: 投稿の禁止
@@ -2294,368 +2931,15 @@ ja:
     revoke: 削除
     revoke_success: セッションを削除しました
     title: セッション
-  external_services:
-    about: 個人のDeepLについて
-    add: 追加
-    add_service: サービスを追加
-    add_service_named: "%{service}を追加"
-    actions:
-      deepl:
-        add: APIキーを設定
-        manage: 管理
-      rss:
-        add: フィードを追加
-        manage: フィードを管理
-      bluesky:
-        add: Blueskyアカウントを接続
-        manage: 接続を管理
-        unavailable: 接続の状態を見る
-    back: 外部サービスに戻る
-    catalog_action: "%{action}（%{service}）"
-    catalog_title: サービスを追加
-    content: 翻訳対象
-    contract: 契約
-    empty: 設定済みの外部サービスはまだありません。
-    manage: 管理
-    manage_service: "%{service}を管理"
-    never: なし
-    not_checked: まだありません
-    save_delete: 保存と削除
-    status_label: 状態
-    status:
-      connected: 設定済み
-      unavailable: 利用不可
-      warning: 要確認
-    storage: 保管
-    title: 外部サービス
-    use: 利用
-    providers:
-      deepl:
-        description: 自分のDeepL APIキーを使って投稿を翻訳します。
-        name: DeepL
-        subtitle: 自分専用の翻訳サービス
-      rss:
-        description: 公開のRSSまたはAtomを購読します。項目はあなた専用の非公開投稿扱いになります。
-        name: RSS
-        subtitle: "公開フィード %{count}件（有効 %{active}、一時停止 %{paused}、取得エラー %{error}）"
-      bluesky:
-        description: 自分のAT Protocolアカウントを接続します。この版で行うのは本人確認だけです。投稿の取り込み、いいね、リポスト、返信は行いません。
-        name: Bluesky
-        subtitle: "%{count}件（接続 %{connected}、再ログイン %{reauth}、解除 %{disconnected}）"
-  external_bridge:
-    disabled: このサーバーではRSSの取り込みがオフです。すでに取り込んだ非公開投稿は非公開のままです。
-    tester_only: このサーバーではRSSの取り込みはテスターだけが使えます。すでに取り込んだ非公開投稿は非公開のままです。
-    cadence_note: 下の時刻は、このサーバーが最後に確認した時刻です。いま接続中という意味ではありません。
-    feed_url: フィードURL
-    feed_url_hint: 公開のRSSまたはAtomのURLだけに対応しています。普通のウェブサイトのURLからフィードを探すことはせず、ログインやトークンが必要なアドレスは取得しません。
-    items: 取り込んだ記事
-    items_note: 取り込んだ記事の最新40件です。新しいタイムラインは作りません。
-    last_checked: "最終確認:"
-    next: 次へ
-    no_items: 取り込んだ記事はまだありません。
-    no_subscriptions: まだ購読はありません。上の欄に公開フィードのURLを入力してください。
-    no_subscriptions_blocked: 表示できる購読はありません。この画面から新しく購読することはできません。
-    page_nav: ページ
-    partial_item_failure: このフィードの項目のうち %{count} 件は取り込めませんでした。フィード自体の取得失敗とは別です。
-    pause: 一時停止
-    pause_for: "%{title}を一時停止"
-    previous: 前へ
-    privacy_help: RSSの公開範囲について
-    privacy_note: 取り込んだ投稿はあなた専用です。ActivityPubでは配信されず、ほかの人には見えません。この一覧、投稿そのもの、お気に入り、ブックマークから開けます。外部コンテンツとして保存された投稿は自分限定タイムラインには出ません。
-    presentation:
-      applying: 保存しました。取り込んだ投稿へ反映しています。
-      cw_enabled: 記事タイトルをCWにして本文とメディアを隠す
-      cw_enabled_hint: 各記事のタイトルを内容警告にし、本文とメディアは開くまで折りたたみます。
-      cw_help: CWについて
-      failed: 保存はできましたが、取り込んだ投稿への反映が止まっています。あとで再試行します。
-      heading: 表示設定
-      language: コンテンツの言語
-      language_auto: 記事ごとに自動判定
-      language_help: コンテンツの言語について
-      language_hint: 記事の言語を設定します。言語を選ぶとその言語に固定し、自動判定では記事ごとに推定します。未設定では言語を付けません。
-      language_unspecified: 未設定
-      media_sensitive: この購読のメディアを閲覧注意として表示
-      media_sensitive_help: 閲覧注意について
-      media_sensitive_hint: このフィードの画像・音声・動画は、表示を選ぶまで隠します。
-      save: 表示設定を保存
-      save_for: "%{title}の表示設定を保存"
-      saved: 表示設定を保存しました。
-      saved_applying: 表示設定を保存しました。取り込んだ投稿への反映は後ろで進みます。
-    resume: 再開
-    resume_for: "%{title}を再開"
-    retry_status: "次の確認: %{time}。再試行回数: %{count}。"
-    retry_status_unscheduled: "次の確認はまだ予定されていません。再試行回数: %{count}。"
-    source_deleted: 配信元から削除されました
-    state:
-      active: 有効
-      error: 取得エラー
-      deleting: 削除中
-      paused: 一時停止
-    subscribe: フィードを追加
-    subscribed: フィードを購読しました。
-    subscriptions: 購読しているフィード
-    unsubscribe: 購読解除
-    unsubscribe_confirm: この購読を解除しますか？この購読から取り込んだ自分専用の投稿と、それに紐づくお気に入り・ブックマークなどは削除されます。共有されている公開ソースのキャッシュは残ります。一時停止ではありません。
-    unsubscribe_for: "%{title}の購読を解除"
-    feed_routes:
-      cancel: キャンセル
-      change: 配信先を変更
-      change_for: "%{title}の配信先を変更"
-      choose: 配信先を設定
-      choose_for: "%{title}の配信先を設定"
-      close: 閉じる
-      create: 作成
-      create_list: "+ 新しいリストを作成"
-      description: 指定したタイムラインで新着投稿を受け取ります
-      disabled: このサーバーではホームとリストへの配信はオフです。保存済みの配信先を外すことはできます。
-      heading: 配信先
-      home: ホーム
-      invalid: 配信先を保存できませんでした。変更は行われていません。
-      list_created: "リスト「%{title}」を作成して選択しました。保存すると反映されます。"
-      list_errors:
-        blank: リスト名を入力してください。
-        challenge: このページを読み込み直してパスワードを再確認してから、もう一度お試しください。
-        disabled: このサーバーではホームとリストへの配信はオフです。
-        duplicate: 同じ名前のリストがすでにあります。上の一覧から選択してください。
-        failed: リストを作成できませんでした。変更は行われていません。
-        limit: リストの上限に達しました
-        too_long: リスト名が長すぎます。
-      list_title: リスト名
-      save: 保存
-      save_for: "%{title}の配信先を保存"
-      saved: 配信先を保存しました。
-      stale: 配信先が別の操作で更新されています。最新の配信先を表示しています。選び直してから保存してください。
-      summary: "受信先: %{destinations}"
-      summary_more: "%{names}（ほか%{count}件）"
-      summary_none: "受信先: 未指定"
-      summary_separator: "、"
-      errors:
-        feed_routes_disabled: このサーバーではホームとリストへの配信はオフです。保存済みの配信先を外すことはできます。
-        invalid_feed_route: 配信先を保存できませんでした。変更は行われていません。
-        not_found: そのフィードは見つかりませんでした。
-        stale_feed_routes: 配信先が別の操作で更新されています。最新の配信先を表示しています。選び直してから保存してください。
-    unsubscribe_note: 購読を解除すると、新着の取り込みはすぐに止まり、この購読から取り込んだ自分専用の投稿と、それに紐づくお気に入り・ブックマークなどは順次削除されます。件数が多いと完了まで時間がかかり、進捗はこの画面で確認できます。共有されている公開ソースのキャッシュは残ります。一時停止ではありません。
-    unsubscribed: 購読の解除を受け付けました。新着の取り込みは止まり、取り込んだ自分専用の投稿はこれから順次削除します。完了したかどうかは下の進捗で確認してください。共有されている公開ソースのキャッシュはそのままです。
-    deletion:
-      counters: "%{deleted}件 / %{total}件を削除済み（残り%{remaining}件、%{percent}%）"
-      errors:
-        database_error: データベースで一時的なエラーが起きました。
-        queue_error: 処理の予約で一時的なエラーが起きました。
-        unexpected_error: 予期しないエラーが起きました。
-      eta: "残り時間の目安: 約%{duration}"
-      eta_calculating: "残り時間: 計算中"
-      dismiss: 閉じる
-      dismiss_for: "%{title}の完了した進捗を閉じる"
-      finished_at: "完了:"
-      heading: 購読削除の進捗と履歴
-      message:
-        completed: 削除が完了しました。
-        failed: 削除を一時停止しました。再試行してください。すでに削除されたデータはそのままで、続きから再開します。
-        queued: 削除を受け付けました。まもなく開始します。この購読の新着はもう取り込まれません。
-        retrying: 一時的なエラーで削除が止まりました。自動でやり直します。すでに削除されたデータはそのままで、続きから再開します。
-        running: データを削除しています。この購読の新着は取り込まれず、投稿は順次表示されなくなります。まだ削除は完了していません。
-      note: 購読の解除は受け付けた時点で新着の取り込みが止まり、データの削除はバックグラウンドで進みます。この画面を閉じても削除は続き、開き直すと進捗を確認できます。
-      preparing: 対象の件数を確認しています（準備中）。
-      progress_label: "%{title}の削除の進捗"
-      requested_at: "受付:"
-      retry: 再試行
-      retry_for: "%{title}の削除を再試行"
-      state:
-        completed: 完了
-        failed: 一時停止
-        queued: 待機中
-        retrying: 再試行待ち
-        running: 削除中
-      subscription_note: この購読は削除中です。削除が完了するまで、設定の変更、一時停止、再開、再購読はできません。
-    working: 処理しています…
-    untitled: （無題）
-    untitled_article: 無題の記事
-    errors:
-      account_mismatch: このアカウントにはフィードを保存できませんでした。
-      authenticated_source_rejected: ログインやトークンが必要なアドレスなので取得しませんでした。
-      feature_disabled: このサーバーではRSSの取り込みがオフです。
-      tester_only: このサーバーではRSSの取り込みはテスターだけが使えます。
-      import_failed: 項目の一部を保存できませんでした。
-      invalid_presentation: 表示設定を保存できませんでした。変更は行われていません。
-      fetch_failed: フィードを取得できませんでした。
-      http_status: フィードを取得できませんでした（HTTP %{status}）。
-      invalid_xml: フィードのXMLを読み取れませんでした。
-      malformed_feed: RSS 1.0、RSS 2.0、Atomのいずれのフィードとしても読めませんでした。
-      too_many_redirects: リダイレクトが上限を超えたため取得しませんでした。
-      not_found: そのフィードは見つかりませんでした。
-      subscription_deleting: このフィードは削除中です。削除が完了してから、もう一度購読してください。
-      oversized_feed: フィードが取り込み上限を超えています。
-      private_address: そのアドレスは公開フィードではありません。
-      projection_immutable: 取り込んだ投稿は編集したり公開したりできません。
-      projection_not_target: 取り込んだ投稿への返信、ブースト、引用、リアクションはできません。
-      external_visibility_rejected: 外部コンテンツの公開範囲は投稿時に選べません。
-      external_visibility_shape: 外部コンテンツは自分専用のローカルな投影の形のままにしてください。
-      rate_limited: この配信元へのリクエストが多すぎます。しばらくしてからやり直してください。
-      unsupported_url: 公開のhttpまたはhttpsのフィードURLを入力してください。
-      user_not_functional: このアカウントでは今フィードを取り込めません。
-    atproto:
-      account_hint: "例: alice.bsky.social。公開ハンドルを入力します。アプリパスワードやトークンは入力しません。"
-      account_label: Blueskyのハンドル
-      advanced: 高度な接続方法
-      advanced_hint: 同じ欄に did:plc、did:web、またはPDSかエントリウェイのホスト名も入力できます。トークンの送信先を指定する欄ではありません。
-      check: 接続を確認
-      check_for: "%{name}の接続を確認"
-      checked: 接続を確認しました。
-      connect: Blueskyアカウントを接続
-      connected: Blueskyアカウントを接続しました。
-      connections: 接続したアカウント
-      details: 接続の詳細
-      did: DID
-      disabled: このサーバーではBluesky接続はオフです。保存済みの接続は削除されず残ります。
-      disconnect: 接続を解除
-      disconnect_confirm: このアカウントを切断しますか？Fedibird上の認証情報は無効になります。リモート側の失効は確認できない場合があります。
-      disconnect_for: "%{name}の接続を解除"
-      disconnect_note: 切断すると、Fedibird上の認証情報は無効になります。リモート側の失効は確認できない場合があります。
-      disconnected: このサーバー上のBluesky接続を解除しました。
-      issuer: 認可サーバー
-      live_gate_note: この画面は、実在のPDSやエントリウェイへの接続試験が済んでいることを示すものではありません。その確認は別の有効化手順です。
-      pds: PDS
-      reconnect: 再接続
-      reconnect_for: "%{name}を再接続"
-      return_note: Blueskyの認可画面へ移動します。成功しても失敗しても、このページに戻ります。
-      revocation_label: 失効
-      scope_note: この接続が要求するのは atproto の本人確認だけです。Blueskyの投稿の取り込み、いいね、リポスト、返信、クロスポストは行いません。
-      scopes: 許可された権限
-      sign_in_again: もう一度サインイン
-      sign_in_again_for: "%{name}でもう一度サインイン"
-      no_handle: 確認済みハンドルはありません
-      no_scopes: 記録なし
-      none: 接続したBlueskyアカウントはありません。
-      tester_only: このサーバーではBluesky接続はテスターだけが使えます。
-      revocation:
-        not_attempted: リモートのサーバーには失効を依頼していません。
-        not_supported: このサーバーは失効エンドポイントを公開していません。こちらでのみ解除しました。
-        remote_failed: こちらでは解除しました。リモートのサーバーは失効を確認しませんでした。
-        remote_revoked: このサーバーが送ったトークンについて、リモートのサーバーが失効を確認しました。解除の途中で更新されたトークンまでは含みません。
-        successor_revoked: 解除の途中で発行された更新トークンについて、リモートのサーバーが失効を確認しました。
-        successor_revoke_failed: こちらでは解除しました。解除の途中で発行された更新トークンの失効は確認できませんでした。
-      status:
-        connected: 接続済み
-        disconnected: 解除済み
-        paused: 停止中
-        reauthentication_required: 再ログインが必要
-        warning: 確認が必要
-      errors:
-        account_required: ハンドル、DID、またはサーバーのホスト名を入力してください。
-        attempt_rate_limited: Blueskyのサインイン試行が多すぎます。数分待ってからやり直してください。
-        authorization_failed: Bluesky接続を完了できませんでした。
-        authorization_rejected: Blueskyのサインインが完了しませんでした。何も保存していません。
-        discovery_rejected: そのアカウントまたはサーバーを確認できなかったため、接続していません。
-        feature_disabled: このサーバーではBluesky接続はオフです。既存の接続は保存されたままです。
-        issuer_mismatch: 認可サーバーがアカウントのPDSと一致しないため、保存していません。
-        not_found: その接続は見つかりませんでした。
-        partial_scopes: 要求した権限の一部だけで接続しました。
-        private_address: そのホストは公開サーバーではありません。
-        reauthentication_required: このBluesky接続はサインインが必要です。保存したセッションは別のサーバーへ送っていません。
-        redirect_rejected: サーバーが署名付きリクエストのリダイレクトを試みたため、拒否しました。
-        refresh_unacknowledged: セッションの更新が安全に完了しなかったため、再サインインが必要です。
-        remote_revocation_failed: このサーバーでは接続を解除しました。リモートのサーバーは失効を確認しませんでした。
-        revoked: このBlueskyセッションは失効しています。
-        signing_key_unavailable: このサーバーはまだBlueskyアカウントの接続を行う設定になっていません。
-        stale_callback: より新しいサインインがすでに完了したため、これは破棄しました。
-        state_rejected: そのサインインセッションは無効です。最初からやり直してください。
-        tester_only: このサーバーではBluesky接続はテスターだけが使えます。
-        unsupported_scopes: この接続が受け取らない権限をサーバーが提示しました。
-        vault_unavailable: このサーバーでは資格情報の保管を利用できません。
-  external_credentials:
-    ambiguous: 複数のDeepL credentialが存在するため、個人DeepLは利用できません。不要なcredentialを削除してください。
-    api_key_label: APIキー
-    appearance_link_html: 個人のDeepL APIキーは「<a href="%{path}">外部サービス</a>」で設定できます。
-    billing: DeepLの利用料金・利用上限はあなた自身の契約に従います。
-    cannot_reveal: 保存したAPIキーを再表示することはできません。差し替える場合は新しいAPIキーを入力してください。
-    configured: 設定済み
-    created_at: '作成:'
-    deepl_title: DeepL
-    delete: 削除
-    delete_fallback: 個人APIキーを削除すると、利用可能な場合はサーバー側の翻訳サービスに戻ります。
-    deleted: DeepL APIキーを削除しました。
-    encrypted: このAPIキーは暗号化して保存され、あなた自身の翻訳リクエストにのみ使用されます。
-    expired: 期限切れ
-    invalid_key: APIキーが無効です。
-    last_used: '最終使用:'
-    never_used: '最終使用: なし'
-    no_connection_test: 保存時にはDeepLへの接続確認を行いません。
-    not_e2ee: サーバーは翻訳実行時にAPIキーを復号します。エンドツーエンド暗号化ではありません。
-    operator_decrypt: データベースと保管用の暗号鍵の両方を読めるサーバー管理者は、このAPIキーを復号できます。
-    personal_key: 個人のDeepL APIキー
-    precedence: 個人のDeepL APIキーは、このサーバーの翻訳サービスより優先して使われます。個人DeepLが失敗しても、サーバー側の翻訳サービスへ自動的には切り替えません。
-    replace: APIキーを差し替え
-    revoked: 失効
-    save: APIキーを保存
-    save_failed: APIキーを保存できませんでした。もう一度入力してください。
-    saved: DeepL APIキーを保存しました。
-    storage_unavailable: このサーバーではcredential storageを利用できません。
-    title: 外部サービス
-    updated_at: '更新:'
-    visibility: 現在、個人DeepLでは公開・未収載の投稿と、自分だけに公開したpersonal投稿を翻訳できます。
-  group_role_management:
-    title: "管理しているグループ"
-    lead: "自分がオーナーまたはモデレーターであるローカルグループを管理します。サーバー全体の管理権限にはなりません。"
-    empty: "管理するグループはありません。"
-    group: "グループ"
-    role: "役職"
-    open: "管理する"
-    incoming: "あなた宛の所有権移譲の申し出"
-    no_offers: "受諾できる申し出はありません。"
-    offer_for: "%{owner} さんが %{group} の所有権を申し出ています。有効期限: "
-    accept: "所有権を受諾する"
-    confirm_accept: "所有権を受諾しますか？現在のオーナーは役職を失います。"
-    show: "%{group} の管理"
-    back: "管理しているグループへ"
-    viewer_role: "あなたの役職: %{role}"
-    follow_independent: "グループ管理役職とフォローは独立しています。グループに投稿するには引き続き成立済みのフォローが必要です。"
-    owner: "オーナー"
-    moderators: "モデレーター"
-    no_moderators: "モデレーターはいません。"
-    revoke: "モデレーターを解任"
-    resign: "モデレーターを辞任"
-    confirm_revoke: "このモデレーターを解任しますか？"
-    confirm_resign: "モデレーターを辞任しますか？"
-    appoint: "モデレーターを任命"
-    username: "このサーバーのアカウント名"
-    appoint_button: "任命する"
-    transfer: "所有権の移譲"
-    transfer_hint: "後継者はこのサーバーの有効な個人アカウントである必要があります。本人の受諾後に確定し、申し出は7日で期限切れになります。"
-    pending_to: "%{account} さんに申し出ています。有効期限: "
-    cancel: "申し出を取り消す"
-    confirm_cancel: "この所有権移譲の申し出を取り消しますか？"
-    successor: "後継者のアカウント名"
-    offer_button: "所有権を申し出る"
-    confirm_offer: "この人に所有権を申し出ますか？以前の未確定の申し出は取り消されます。"
-    roles:
-      owner: "オーナー"
-      moderator: "モデレーター"
-    results:
-      appointed: "モデレーターを任命しました。"
-      revoked: "モデレーターを解任しました。"
-      resigned: "モデレーターを辞任しました。"
-      offered: "後継者が「管理しているグループ」から受諾できるようになりました。"
-      cancelled: "申し出を取り消しました。"
-      accepted: "グループのオーナーになりました。"
-      already_assigned: "このアカウントには既にグループ役職があります。"
-      already_pending: "同じ相手への申し出が既に保留中です。"
-      invalid_target: "このサーバーの有効な個人アカウントを指定してください。"
-      not_found: "有効なモデレーター役職が見つかりません。"
-      not_pending: "この申し出はもう保留中ではありません。"
-      expired: "申し出の期限が切れています。オーナーに再度申し出てもらってください。"
-      stale_owner: "申し出た人が現在のオーナーではありません。"
-      unmanaged: "このグループはここでは管理できません。"
-      audit_failed: "監査ログを保存できなかったため、変更を取り消しました。"
-      conflict: "変更を保存できませんでした。グループを読み直して再試行してください。"
   settings:
     account: アカウント
     account_settings: アカウント設定
     account_subscribes: アカウントの購読
     aliases: アカウントエイリアス
     appearance: 外観
-    composer_buttons: コンポーザーのボタン
     authorized_apps: 認証済みアプリ
     back: Mastodon に戻る
+    composer_buttons: コンポーザーのボタン
     delete: アカウントの削除
     development: 開発
     domain_subscribes: ドメインの購読
@@ -2669,10 +2953,12 @@ ja:
     follow_tags: ハッシュタグのフォロー
     followers: フォロワー
     following: フォロー
+    group_creation_requests: グループを作成する
     identity_proofs: Identity proofs
     import: データのインポート
     import_and_export: インポート・エクスポート
     keyword_subscribes: キーワードの購読
+    managed_groups: 管理しているグループ
     migrate: アカウントの引っ越し
     notifications: 通知
     posting_identity_links: 連携アカウント
@@ -2682,396 +2968,22 @@ ja:
     safety: 安全とプライバシー
     statuses_cleanup: 投稿の自動削除
     two_factor_authentication: 二段階認証
-    group_creation_requests: グループを作成する
-    managed_groups: "管理しているグループ"
     user_posting_contexts: 投稿のスタイルと目的
     webauthn_authentication: セキュリティキー
-  posting_identity_links:
-    acct_hint: このサーバーのアカウント
-    acct_label: 連携するアカウント
-    acct_placeholder: alice
-    add_lead: 操作している投稿欄から、別のアカウントとして投稿できるようにします。
-    add_title: ほかのアカウントを追加する
-    allow_lead: 自分のアカウントを、別のアカウントから投稿に使えるようにします。申請の受付と、投稿権限の承認は別の段階です。
-    allow_title: ほかのアカウントからの連携を許可する
-    allowance_acct_label: 申請を受け付ける相手
-    allowance_empty: 受け付ける相手はいません。
-    allowance_item: "%{acct} は %{expires_at} まで %{scopes} の申請ができます。"
-    allowance_keeps_delegation: 受付を停止しても、すでに承認した投稿権限は撤回されません。
-    allowance_revoke: 受付を停止する
-    allowance_revoke_for: "%{acct} からの申請受付を停止する"
-    allowance_revoked: このアカウントからの新しい申請は受け付けません。すでに承認した投稿権限はそのままです。
-    allowance_saved: このアカウントからの連携申請を、表示の期限まで受け付けます。
-    allowance_submit: 申請を受け付ける
-    allowance_title: 受付を許可した相手
-    approve_intro: 受け取った連携コードを入力します。コードの確認だけでは承認になりません。
-    approve_link: 連携コードを入力する
-    approve_submit: この投稿権限を承認する
-    approve_title: 連携アカウントの承認
-    approved: 投稿権限を承認しました。連携アカウントの画面から撤回できます。
-    back: 戻る
-    cancel: 申請を取り消す
-    cancel_for: "%{acct} への申請を取り消す"
-    canceled: 申請を取り消しました。
-    code_entry_lead: コードを確認するだけでは承認になりません。
-    code_entry_title: 受け取った連携コード
-    code_hint: このコードを相手のアカウントに渡してください。一度だけ使え、まもなく期限が切れます。再表示はしません。
-    code_label: 連携コード
-    code_placeholder: "例: aB3xK9mQ_2pL8nR4sT6uV"
-    code_once: 連携コード
-    current_account: ログイン中
-    delegated_unsupported: この連携アカウントからできるのは、公開・未収載・フォロワー限定の投稿だけです。投票と予約はログイン中のアカウントのままです。グループへの投稿は別の許可が必要です。静止画像は、メディアの権限があるときだけ添付できます。
-    delegated_interaction_rejected: この連携アカウントでは、その投稿へ返信または引用できません。
-    delegated_group_rejected: この連携アカウントでは、そのグループへ投稿できません。
-    delegated_group_mention_rejected: この連携アカウントがメンションできるのは、そのグループだけです。
-    delegated_mention_rejected: この連携アカウントが付けられるメンションは、返信先のアカウントと、その投稿に既にあるメンションだけです。
-    delegated_media_type: この連携アカウントに添付できるのは静止画像だけです。
-    description: ほかのアカウントとして投稿するための連携と、自分のアカウントの利用許可を管理します。
+  status_expire:
+    validations:
+      expire_in_the_past: 既に公開期限を過ぎています。投稿時間より前の公開期限は指定できません
+      invalid_expire_action: 不正な公開期限時のアクションが指定されています
+      invalid_expire_at: 不正な公開期限が指定されています
+  status_prohibit:
+    validations:
+      prohibited_visibilities: 禁止された公開範囲を指定しています
+      prohibited_words: 禁止された単語を含んでいます
+  status_references:
     errors:
-      allowance_conflict: 受付許可を保存できませんでした。もう一度お試しください。
-      allowance_inactive: この申請は、現在の受付許可では承認できません。
-      already_delegated: そのアカウントとはすでに連携しています。
-      canceled: この申請は取り消されています。
-      duplicate_request: そのアカウントへの申請は、まだ有効なものが残っています。
-      consumed: このコードはすでに使われています。
-      expired: このコードの期限が切れています。
-      grantor_unavailable: 許可を渡すアカウントは、いま委譲できません。
-      grantee_unavailable: 許可を受けるアカウントは、いま受け取れません。
-      invalid_scopes: その操作は委譲できません。
-      invalid_target: このサーバーの別のローカルアカウントを指定してください。
-      invalid_token: このコードは承認できません。
-      not_administrator: 連携申請は管理者テスターだけが作成できます。
-      not_found: この権限委譲は変更できません。
-      not_owner: この権限委譲を変更できるアカウントではありません。
-      not_target: 承認を依頼されたアカウントでログインしてください。
-      rate_limited: 連携申請が多すぎます。しばらくしてからもう一度お試しください。
-      request_unavailable: このアカウントへの連携申請を作成できません。相手の設定を確認してください。
-      self_target: 自分のアカウントには申請できません。
-    expired_empty: 期限切れや終了した連携はありません。
-    expired_item: "%{acct} · %{scopes} · %{expires_at} まで"
-    expired_title: 期限切れ・終了
-    granted_empty: 利用できる人はいません。
-    granted_item: "%{acct} があなたのアカウントを %{scopes} に使えます。承認 %{approved_at}。%{expires_at} まで。"
-    granted_title: 利用できる人
-    linked_empty: 連携済みのアカウントはありません。
-    linked_item: "%{acct} · %{scopes} · %{expires_at} まで"
-    linked_title: 連携済み
-    login_unchanged: ログイン中のアカウントは切り替わりません。
-    pending_empty: 申請中のものはありません。
-    pending_item: "%{acct} の承認待ち · %{scopes} · %{expires_at} まで"
-    pending_title: 申請中
-    request_admin_only: 新しい連携の申請は、管理者だけができます。
-    request_needs_acceptance: 相手が申請を受け付けていない場合は、申請できません。
-    request_result: 申請すると、相手に渡す連携コードが発行されます。
-    request_submit: 連携を申請する
-    review_attribution: この権限で許可した投稿は、あなたのアカウントとして表示されます。
-    review_expires: 権限の有効期限
-    review_grantee: 権限を受け取るアカウント
-    review_grantor: あなたのアカウント
-    review_revoke: この権限はいつでも撤回できます。
-    review_scopes: 許可する操作
-    review_stage: これは投稿権限の承認です。申請を受け付ける設定とは別です。
-    review_submit: コードの内容を確認する
-    review_title: 承認前の確認
-    revoke: 権限を撤回する
-    revoke_for: "%{acct} の投稿権限を撤回する"
-    revoked: 投稿権限を撤回しました。
-    sending_unavailable: 連携が承認されても、別のアカウントとしての送信はまだできません。
-    stale_hint: これらは以前の受付許可で発行されたコードで、承認できません。
-    stale_item: "%{acct} · %{scopes} · 以前の受付許可"
-    stale_title: 承認できなくなった申請
-    scopes:
-      group: ローカルグループへの投稿
-      group_extra: グループ投稿は別の追加許可です。新規投稿だけではグループへ投稿できません。
-      joiner: "、"
-      media: 新規投稿用のメディアアップロード
-      post: 新規投稿
-      post_included: 新規投稿は含まれます。メディアのアップロードは別の許可です。
-      quote: 投稿の引用
-      quote_extra: 引用は別の追加許可です。新規投稿だけでは引用できません。
-      reply: 投稿への返信
-      reply_extra: 返信は別の追加許可です。新規投稿だけでは返信できません。
-    sending_not_enabled: このアカウントとしての送信は、まだできません。
-    title: 連携アカウント
-    unlink: 連携を解除する
-    unlink_for: "%{acct} との連携を解除する"
-    unlinked: 連携を解除しました。
-  user_posting_context_assignments:
-    all_assignments: すべての既定設定
-    availability:
-      none: スタイルを使わない
-      style: このスタイルを使う
-      unavailable: 利用不可
-    back_to_styles: 投稿スタイルの一覧に戻る
-    decline_style: この場所ではスタイルを使わない
-    decline_style_hint: この場所の設定を残し、投稿スタイルを自動選択しないようにします。投稿スタイル自体は削除しません。
-    declined: この場所ではスタイルを使わない設定にしました。
-    description: グループ、ハッシュタグ、リストで使う既定の投稿スタイルを確認し、場所ごとに解除できます。
-    empty: 既定設定はまだありません。
-    errors:
-      invalid: この場所または投稿スタイルは保存できません。
-      style: この場所で使える、自分の有効な投稿スタイルを選んでください。
-      surface: 使えるグループ、ハッシュタグ、またはリストを選んでください。
-    filtered_description: 「%{name}」を既定にしている場所です。「スタイルを使わない」設定は、すべての既定設定から確認できます。
-    kinds:
-      group: グループ
-      hashtag: ハッシュタグ
-      list: リスト
-    missing_group: "グループ（ID: %{id}）"
-    missing_hashtag: "ハッシュタグ（ID: %{id}）"
-    missing_list: "リスト（ID: %{id}）"
-    missing_place: "場所（ID: %{id}）"
-    no_style: スタイルを使わない
-    open: 既定設定を管理
-    place_summary: "%{kind} · %{name}"
-    place_unavailable: 利用できない場所
-    released: この場所の既定を解除し、自動選択に戻しました。
-    return_to_automatic: 自動選択に戻す
-    return_to_automatic_hint: この場所の既定指定を削除し、未設定に戻します。「スタイルを使わない」とは別です。投稿スタイル自体は削除しません。
-    see_all: すべて見る
-    see_all_for: "%{name} を既定にしている場所をすべて見る"
-    stale: 別の変更が先に保存されたため、解除しませんでした。最新の設定を確認してください。
-    title: 場所ごとの既定設定
-    unavailable_defaults: 利用できない既定設定があります
-    unavailable_defaults_for: "%{name} の利用できない既定設定を確認"
-    used_as_default: "%{count}か所の既定として使用中"
-    used_as_default_for: "%{name} は%{count}か所の既定として使用中"
-  group_creation_requests:
-    acct: アカウント名
-    back: 戻る
-    cancel: 申請を取り下げる
-    cancel_confirm: この申請を取り下げますか？取り下げたあと、新しい申請を出せます。
-    cancel_failed: この申請は、もう取り下げられません。
-    cancelled: 申請を取り下げました。
-    confirm_checkbox: この内容で申請します。承認されれば、自分が初代オーナーになります。承認されるまでグループは存在しません。
-    created: 申請を受け付けました。サーバー管理者が審査するまで保留のままです。
-    default_icon: 既定のアイコン
-    details: 詳細
-    discard_draft: この確認を破棄する
-    draft_discarded: 確認中の内容を破棄しました。
-    duplicate: この申請は、すでに送信されています。
-    edit_again: 内容を修正する
-    empty: グループの申請はまだありません。
-    errors:
-      confirm_required: 送信する前に、確認のチェックを入れてください。
-    expired: 確認の期限が切れました。もう一度入力してください。
-    fields:
-      display_name: 表示名
-      icon: アイコン
-      note: 説明
-      username: ユーザー名
-    group: グループ
-    hints:
-      display_name: 30文字までです。カスタム絵文字は1文字として数えます。
-      icon: 任意です。JPEG、PNG、GIF、WebP、BMP、ICOで、%{size}未満にしてください。付けない場合は既定のアイコンになります。提出後に差し替えはできません。
-      note: 500文字までです。
-      username: '1〜30文字の英数字とアンダースコアです。小文字で保存され、審査中は予約されません。アカウント名のドメインは %{domain} です。'
-    icon_alt: この申請のアイコン
-    icon_errors:
-      corrupt: アイコンが正しい画像ではありません。
-      empty: アイコンファイルが空です。
-      missing: 確認中のアイコンがもうありません。最初からやり直してください。
-      spoofed: アイコンの中身が、許可された画像の種類と一致しません。
-      storage_unavailable: このサーバーはアイコンを非公開の場所に保存できないため、アイコン付きの申請は受け付けていません。アイコンなしで申請できます。
-      too_large: アイコンは4MB未満にしてください。
-      too_many_pixels: アイコンの画素数が多すぎるため、安全に扱えません。
-      type_not_allowed: JPEG、PNG、GIF、WebP、BMP、ICOのいずれかを選んでください。
-      unreadable: アイコンを読み取れませんでした。
-    initial_owner: 初代オーナー
-    initial_owner_you: あなた
-    lead: このサーバーにグループを申請します。表示名、ユーザー名、説明、任意のアイコンを指定します。サーバー管理者が承認するまで、グループは存在しません。
-    new_title: 新しいグループ申請
-    no_display_name: 表示名なし
-    no_note: 説明なし
-    open_new: グループを作成する
-    reapply: 新しい申請として出し直す
-    rejection_reason: 却下理由
-    requested_at: 申請日時
-    review_button: 内容を確認する
-    review_lead: 送信する前に内容を確認してください。確認するまで保存されません。
-    review_title: グループ申請の確認
-    rules:
-      absent: サーバー管理者が承認するまで、グループのアカウントは作られません。
-      immutable: 提出した申請は修正できません。審査中の申請は取り下げてから、新しい申請を出してください。アイコンもその場では差し替えられません。
-      not_reserved: ユーザー名は審査中に予約されません。承認より前に、他の人が同じ名前を取得できます。
-      owner: この申請が承認されると、申請したあなたが初代オーナーになります。
-    show_title: グループ申請
-    state: 状態
-    states:
-      approved: 承認済み
-      cancelled: 取り下げ
-      pending: 審査中
-      rejected: 却下
-    stale: 表示している間に申請の状態が変わりました。読み込み直してから、もう一度操作してください。
-    submit: 申請する
-    successor: 出し直した申請を開く
-  user_posting_contexts:
-    advisory: この投稿スタイルによる参考タグ
-    auto_language: 投稿時に言語を自動判定します。
-    destination_hashtag_missing: 投稿先のハッシュタグ名がまだ有効ではありません。
-    destination_hashtag_origin: 投稿先として指定したハッシュタグです。投稿時には参考タグとして追加される予定です。
-    disabled_spoiler: この投稿スタイルで内容警告を無効にします。
-    allowed_options: 変更できる選択肢は %{options} です。
-    back: 一覧に戻る
-    choices:
-      auto: 言語を自動判定する
-      disabled: 内容警告を無効にする
-      enabled: 内容警告を使う
-      explicit: この投稿スタイルで指定する
-      inherit: 通常の設定を使用
-    conflict_item: "%{field}は投稿先の条件から外れています（%{value}）。選択肢: %{options}"
-    conflicts_empty: 未解決の競合はありません。
-    copy_suffix: "（コピー）"
-    delete: "%{name} を削除"
-    delete_menu: 削除
-    delete_confirm: 投稿スタイル「%{name}」を削除しますか？この操作は取り消せません。
-    delete_confirm_with_defaults: この投稿スタイル「%{name}」は%{count}か所で既定として指定されています。削除すると、それらの場所は「スタイルを使わない」設定になり、自動選択されなくなります。削除しますか？
-    delete_confirm_usual: この投稿スタイル「%{name}」はいつものスタイルです。削除すると、いつものスタイルは未設定になります。
-    usual_title: いつもの投稿スタイル
-    usual_description: 新しい投稿で最初に使うスタイルです。未設定にしても、場所の既定や、その場所に合う専用スタイルが1件だけのときの自動選択は止まりません。他のスタイルの未指定項目は、このスタイルではなくアカウントの通常設定を継承します。
-    usual_label: いつものスタイル
-    usual_none: いつものスタイルを使わない
-    usual_save: いつものスタイルを保存
-    usual_release: いつものスタイルを解除
-    usual_saved: いつもの投稿スタイルを保存しました。
-    usual_released: いつもの投稿スタイルを解除しました。
-    usual_invalid: 有効な自分の投稿スタイルを選ぶか、いつものスタイルなしを指定してください。
-    usual_unavailable: 保存したいつものスタイルは使えません。別のスタイルには置き換えていません。
-    usual_in_use: "%{name} をいつものスタイルとして使用中"
-    deleted: 投稿スタイルを削除しました。
-    description: 投稿する目的や場所に合わせて、自分に合った投稿のしかたを用意できます。
-    discovery:
-      hashtag_target: ハッシュタグの投稿先には、グループの投稿条件はありません。
-      missing_group: 選択したグループが見つかりません。条件は未確認です。
-      no_supported_adapter: このグループには対応した投稿条件の取得元がありません。条件は未確認です。
-      no_target: 投稿先は指定されていません。
-      not_applicable: この投稿先には投稿条件は適用されません。
-      not_group: 選択したアカウントはグループではありません。条件は未確認です。
-      resolved: 投稿先の条件を、現在の情報から読み取りました。
-      target_kind: 投稿先の種類を認識できません。条件は未確認です。
-      unknown: 投稿先の条件を確認できませんでした。
-      unsupported: このグループには対応した投稿条件の取得元がありません。条件は未確認です。
-    duplicate: 複製
-    duplicated: 投稿スタイルを複製しました。
-    edit: 投稿スタイルを編集
-    edit_action: 編集
-    more_actions: "%{name} のその他の操作"
-    empty: まだ投稿スタイルがありません。目的や場所に合わせて作成できます。
-    errors:
-      defaults: 投稿の初期値に保存できない内容があります。
-      duplicate: 投稿スタイルを複製できませんでした。
-      group_invalid: このサーバーに既にあるグループを選んでください。不明なアカウントを取得することはありません。
-      hashtag_list: 自動追加するハッシュタグに使えない名前があるか、件数が多すぎます。
-      icon: アイコンに保存できない文字が含まれています。
-      invalid_hashtag: このサーバーで使えるハッシュタグ名を入力してください。
-      language: このサーバーが対応する言語を選んでください。
-      language_choice: 言語を、通常の設定、自動判定、指定のいずれかにしてください。
-      limit: 投稿スタイルは%{count}件まで保存できます。
-      managed: 自動追加するハッシュタグに保存できない内容があります。
-      name: 名前に保存できない文字が含まれています。
-      purpose: 用途の説明に保存できない文字が含まれています。
-      sensitive: センシティブ設定を、通常の設定を使うかどうか選んでください。
-      sensitive_value: メディアをセンシティブにするかどうかを選んでください。
-      spoiler_choice: 内容警告を、通常の設定、無効、有効のいずれかにしてください。
-      spoiler_shape: 内容警告をその形式では保存できません。
-      spoiler_text: 内容警告の文を保存できません。
-      stale: 別の保存が先に行われたため、今回の変更は反映していません。ページを読み込み直してから編集してください。
-      visibility: このサーバーが対応する公開範囲を選んでください。
-      visibility_choice: 公開範囲を、通常の設定を使うかどうか選んでください。
-    fields:
-      hashtags: 自動追加するハッシュタグ
-      icon: アイコン
-      language: 投稿言語
-      language_code: 言語
-      name: 名前
-      purpose: 用途の説明
-      sensitive: センシティブ設定
-      sensitive_value: センシティブの値
-      spoiler: 内容警告
-      spoiler_text: 内容警告の文
-      target_kind: 投稿先
-      visibility: 公開範囲
-      visibility_value: 公開範囲の値
-    hashtags_hint: この投稿スタイルが付ける参考のタグです。投稿先が必須とするタグとは別です。
-    icon_hint: Unicode絵文字、またはピッカーのカスタム絵文字を使えます。
-    inherit_spoiler: 通常の設定には内容警告がありません。内容警告を無効にする指定とは別です。
-    inherit_value: "通常の設定: %{value}"
-    new: 新しい投稿スタイルを作成
-    no_hashtags: なし
-    no_required_mentions: なし
-    no_known_groups: 選べる既知のグループがまだありません。
-    permissions:
-      conflict: "%{value} は、この投稿先が許可する公開範囲に含まれていません。"
-      not_applicable: この投稿先はグループの投稿条件を持ちません。
-      permitted: この投稿先が許可する公開範囲は %{options} です。
-      undeclared: この投稿先は公開範囲の条件を宣言していません。
-    preview_labels:
-      auto_tags: 自動追加タグ
-      conflicts: 未解決の競合
-      destination: 投稿先
-      required_mentions: 必須メンション
-      destination_hashtag: 投稿先のハッシュタグ
-      discovery: 投稿先の条件
-      language: 言語
-      recommended: 投稿先が明示した推奨値
-      required: 投稿先の必須条件
-      sensitive: センシティブ設定
-      spoiler: 内容警告
-      user_hashtags: この投稿スタイルが追加するタグ
-      usual: "通常の設定: %{value}"
-      visibility: 公開範囲
-    preview_failed: 投稿先の条件を取得できませんでした。取得できなかった条件は、現在の条件として表示していません。
-    preview_details: 継承と制約の詳細
-    preview_note: 適用結果のプレビューです。投稿そのものは実行されません。
-    save_not_posting: スタイルの保存は、その条件で投稿できるかどうかとは別です。競合があっても、この画面では保存できます。
-    preview_pending: 投稿先の条件を更新しています。
-    purpose_hint: 用途は自分のためのメモです。投稿本文には含まれません。
-    recommended_empty: 投稿先は推奨値を明示していません。
-    required_empty: 投稿先は必須条件を宣言していません。
-    rules:
-      audience: "オーディエンス %{label} が必須です"
-      following: "@%{label} のフォローが必須です"
-      hashtag: "ハッシュタグ #%{label} が必須です"
-      mention: "@%{label} へのメンションが必須です"
-    saved: 投稿スタイルを保存しました。
-    sections:
-      preview: 投稿するとどうなる？
-      purpose: 何のために投稿する？
-      style: どんなふうに投稿する？
-      target: どこで使う？
-    sensitive_off: センシティブにしない
-    sensitive_on: センシティブ
-    sensitive_values:
-      'false': メディアをセンシティブにしない
-      'true': メディアをセンシティブにする
-    sources:
-      clear: この投稿スタイルで解除
-      explicit: この投稿スタイルで指定
-      inherit: 通常の設定を使用
-    spoiler_hint: 内容警告を無効にすることと、この項目を未指定のままにすることは別です。
-    spoiler_off: 内容警告なし
-    spoiler_on: 内容警告あり
-    summary:
-      hashtags: "タグ: %{value}"
-      language: "言語: %{value}"
-      sensitive: "センシティブ: %{value}"
-      visibility: "公開範囲: %{value}"
-    target_group: グループ
-    target_group_hint: このサーバーが既に知っているグループから選びます。プレビューで新しいアカウントを取得することはありません。
-    target_group_prompt: グループを選択
-    target_hashtag: ハッシュタグ
-    target_hashtag_hint: ハッシュタグ名を指定します。
-    target_kinds:
-      group: グループ
-      hashtag: ハッシュタグ
-      none: 指定しない
-    title: 投稿のスタイルと目的
-    unset: 未設定
-    unverified_banner: 投稿先の条件は未確認です。未確認の条件は許可済みとして扱いません。
-    unverified_not_postable: 投稿先の条件は未確認です。未確認は、投稿できるという意味ではありません。
-    unverified_short: 未確認
-    unverified_item: "%{field} は未確認であり、許可済みとしては扱いません。"
-    usual_summary: "通常の設定は、公開範囲 %{visibility}、言語 %{language}、センシティブ %{sensitive} です。内容警告は通常の設定には含まれません。"
+      limit: 投稿参照の上限に達しました
+      visibility: 許可されていない公開範囲です
+    link_text: "[参照]"
   statuses:
     attached:
       audio:
@@ -3087,19 +2999,19 @@ ja:
     disallowed_hashtags:
       other: '許可されていないハッシュタグが含まれています: %{tags}'
     errors:
+      audience_on_reply: audience対象は返信には使用できません
       duration_too_long: が長過ぎます
       duration_too_short: が短過ぎます
       in_reply_not_found: あなたが返信しようとしている投稿は存在しないようです。
-      redraft_reported: この投稿は通報の確認対象となっているため、削除して下書きに戻すことはできません。通常の編集を利用してください。
+      invalid_ap_object_type: Activityオブジェクト型はnoteまたはpageである必要があります
       invalid_audience_account: audience対象はリモートのActivityPubグループである必要があります
       invalid_audience_visibility: audience対象は公開または未収載の投稿でのみ使用できます
-      audience_on_reply: audience対象は返信には使用できません
-      unreleased_activity_object: このActivityオブジェクトはまだ利用できません
-      invalid_ap_object_type: Activityオブジェクト型はnoteまたはpageである必要があります
-      page_title_required: ページにはタイトルが必要です
       page_shape_unsupported: ページは返信、ブースト、引用、投票、リモート投稿にはできません
+      page_title_required: ページにはタイトルが必要です
       post_title_invalid: タイトルに改行や制御文字は使えません
       post_title_too_long: タイトルは%{max}文字までです
+      redraft_reported: この投稿は通報の確認対象となっているため、削除して下書きに戻すことはできません。通常の編集を利用してください。
+      unreleased_activity_object: このActivityオブジェクトはまだ利用できません
     language_detection: 自動検出
     open_in_web: Webで開く
     over_character_limit: 上限は %{max}文字までです
@@ -3115,13 +3027,13 @@ ja:
         other: "%{count}票"
       vote: 投票
     references_ogp_title:
-      one: '投稿の参照 by %{username}'
-      other: '投稿の参照（%{count}件） by %{username}'
+      one: 投稿の参照 by %{username}
+      other: 投稿の参照（%{count}件） by %{username}
     references_only: 参照のみ
     references_others:
-      zero: ''
       other: '他%{count}件 / '
-    references_private: （限定公開の参照）
+      zero: ''
+    references_private: "（限定公開の参照）"
     searchabilities:
       direct: リアクション限定
       direct_long: あなたの投稿にメンションやリアクションした相手だけがあなたの投稿を検索できます
@@ -3138,41 +3050,27 @@ ja:
     title: '%{name}: "%{quote}"'
     visibilities:
       direct: ダイレクト
-      direct_hint: ""
+      direct_hint: ''
       direct_long: 送信した相手のみ閲覧可
+      external: 外部コンテンツ（自分専用）
       limited: サークル
-      limited_hint: （相互フォロー限定も同時に禁止されます）
+      limited_hint: "（相互フォロー限定も同時に禁止されます）"
       limited_long: サークルで指定したユーザーのみ閲覧可
       mutual: 相互フォロー限定
-      mutual_hint: ""
+      mutual_hint: ''
       mutual_long: 相互フォロー相手にのみ表示されます
       personal: 自分限定
-      external: 外部コンテンツ（自分専用）
-      personal_hint: ""
+      personal_hint: ''
       personal_long: 自分にのみ表示されます
       private: フォロワー限定
-      private_hint: ""
+      private_hint: ''
       private_long: フォロワーにのみ表示されます
       public: 公開
-      public_hint: ""
+      public_hint: ''
       public_long: 誰でも見ることができ、かつ公開タイムラインに表示されます
       unlisted: 未収載
-      unlisted_hint: ""
+      unlisted_hint: ''
       unlisted_long: 誰でも見ることができますが、公開タイムラインには表示されません
-  status_prohibit:
-    validations:
-      prohibited_visibilities: 禁止された公開範囲を指定しています
-      prohibited_words: 禁止された単語を含んでいます
-  status_expire:
-    validations:
-      expire_in_the_past: 既に公開期限を過ぎています。投稿時間より前の公開期限は指定できません
-      invalid_expire_at: 不正な公開期限が指定されています
-      invalid_expire_action: 不正な公開期限時のアクションが指定されています
-  status_references:
-    errors:
-      limit: 投稿参照の上限に達しました
-      visibility: 許可されていない公開範囲です
-    link_text: '[参照]'
   statuses_cleanup:
     enabled: 古い投稿を自動的に削除する
     enabled_hint: 設定した期間を過ぎた投稿は、以下の例外に該当しない限り、自動的に削除されます
@@ -3301,10 +3199,10 @@ ja:
   themes:
     contrast: Mastodon (ハイコントラスト)
     default: Mastodon (ダーク)
-    hmt-blue: hanubeki (ブルー) 
-    hmt-cream: hanubeki (クリーム) 
-    hmt-mint: hanubeki (ミント) 
-    hmt-pink: hanubeki (ピンク) 
+    hmt-blue: hanubeki (ブルー)
+    hmt-cream: hanubeki (クリーム)
+    hmt-mint: hanubeki (ミント)
+    hmt-pink: hanubeki (ピンク)
     mastodon-light: Mastodon (ライト)
     mastodon-material: マテリアル (v1-light)
     mastodon-material-google-plus: マテリアル (google-plus)
@@ -3320,6 +3218,7 @@ ja:
     mobile-small: Mobile 小 / Mastodon (ダーク)
     modern-dark: モダン（ダーク）
     modern-light: モダン（ライト）
+    system: Mastodon (システムに合わせる)
     takibi: takibi(WIP)
   thread_mark:
     ancestor: 参照あり
@@ -3413,6 +3312,213 @@ ja:
       tip_mobile_webapp: お使いのモバイル端末で、ブラウザから Mastodon をホーム画面に追加できますか？ もし追加できる場合、プッシュ通知の受け取りなど、まるで「普通の」アプリのような機能が楽しめます！
       tips: 豆知識
       title: ようこそ、%{name}！
+  user_posting_context_assignments:
+    all_assignments: すべての既定設定
+    availability:
+      none: スタイルを使わない
+      style: このスタイルを使う
+      unavailable: 利用不可
+    back_to_styles: 投稿スタイルの一覧に戻る
+    decline_style: この場所ではスタイルを使わない
+    decline_style_hint: この場所の設定を残し、投稿スタイルを自動選択しないようにします。投稿スタイル自体は削除しません。
+    declined: この場所ではスタイルを使わない設定にしました。
+    description: グループ、ハッシュタグ、リストで使う既定の投稿スタイルを確認し、場所ごとに解除できます。
+    empty: 既定設定はまだありません。
+    errors:
+      invalid: この場所または投稿スタイルは保存できません。
+      style: この場所で使える、自分の有効な投稿スタイルを選んでください。
+      surface: 使えるグループ、ハッシュタグ、またはリストを選んでください。
+    filtered_description: "「%{name}」を既定にしている場所です。「スタイルを使わない」設定は、すべての既定設定から確認できます。"
+    kinds:
+      group: グループ
+      hashtag: ハッシュタグ
+      list: リスト
+    missing_group: 'グループ（ID: %{id}）'
+    missing_hashtag: 'ハッシュタグ（ID: %{id}）'
+    missing_list: 'リスト（ID: %{id}）'
+    missing_place: '場所（ID: %{id}）'
+    no_style: スタイルを使わない
+    open: 既定設定を管理
+    place_summary: "%{kind} · %{name}"
+    place_unavailable: 利用できない場所
+    released: この場所の既定を解除し、自動選択に戻しました。
+    return_to_automatic: 自動選択に戻す
+    return_to_automatic_hint: この場所の既定指定を削除し、未設定に戻します。「スタイルを使わない」とは別です。投稿スタイル自体は削除しません。
+    see_all: すべて見る
+    see_all_for: "%{name} を既定にしている場所をすべて見る"
+    stale: 別の変更が先に保存されたため、解除しませんでした。最新の設定を確認してください。
+    title: 場所ごとの既定設定
+    unavailable_defaults: 利用できない既定設定があります
+    unavailable_defaults_for: "%{name} の利用できない既定設定を確認"
+    used_as_default: "%{count}か所の既定として使用中"
+    used_as_default_for: "%{name} は%{count}か所の既定として使用中"
+  user_posting_contexts:
+    advisory: この投稿スタイルによる参考タグ
+    allowed_options: 変更できる選択肢は %{options} です。
+    auto_language: 投稿時に言語を自動判定します。
+    back: 一覧に戻る
+    choices:
+      auto: 言語を自動判定する
+      disabled: 内容警告を無効にする
+      enabled: 内容警告を使う
+      explicit: この投稿スタイルで指定する
+      inherit: 通常の設定を使用
+    conflict_item: "%{field}は投稿先の条件から外れています（%{value}）。選択肢: %{options}"
+    conflicts_empty: 未解決の競合はありません。
+    copy_suffix: "（コピー）"
+    delete: "%{name} を削除"
+    delete_confirm: 投稿スタイル「%{name}」を削除しますか？この操作は取り消せません。
+    delete_confirm_usual: この投稿スタイル「%{name}」はいつものスタイルです。削除すると、いつものスタイルは未設定になります。
+    delete_confirm_with_defaults: この投稿スタイル「%{name}」は%{count}か所で既定として指定されています。削除すると、それらの場所は「スタイルを使わない」設定になり、自動選択されなくなります。削除しますか？
+    delete_menu: 削除
+    deleted: 投稿スタイルを削除しました。
+    description: 投稿する目的や場所に合わせて、自分に合った投稿のしかたを用意できます。
+    destination_hashtag_missing: 投稿先のハッシュタグ名がまだ有効ではありません。
+    destination_hashtag_origin: 投稿先として指定したハッシュタグです。投稿時には参考タグとして追加される予定です。
+    disabled_spoiler: この投稿スタイルで内容警告を無効にします。
+    discovery:
+      hashtag_target: ハッシュタグの投稿先には、グループの投稿条件はありません。
+      missing_group: 選択したグループが見つかりません。条件は未確認です。
+      no_supported_adapter: このグループには対応した投稿条件の取得元がありません。条件は未確認です。
+      no_target: 投稿先は指定されていません。
+      not_applicable: この投稿先には投稿条件は適用されません。
+      not_group: 選択したアカウントはグループではありません。条件は未確認です。
+      resolved: 投稿先の条件を、現在の情報から読み取りました。
+      target_kind: 投稿先の種類を認識できません。条件は未確認です。
+      unknown: 投稿先の条件を確認できませんでした。
+      unsupported: このグループには対応した投稿条件の取得元がありません。条件は未確認です。
+    duplicate: 複製
+    duplicated: 投稿スタイルを複製しました。
+    edit: 投稿スタイルを編集
+    edit_action: 編集
+    empty: まだ投稿スタイルがありません。目的や場所に合わせて作成できます。
+    errors:
+      defaults: 投稿の初期値に保存できない内容があります。
+      duplicate: 投稿スタイルを複製できませんでした。
+      group_invalid: このサーバーに既にあるグループを選んでください。不明なアカウントを取得することはありません。
+      hashtag_list: 自動追加するハッシュタグに使えない名前があるか、件数が多すぎます。
+      icon: アイコンに保存できない文字が含まれています。
+      invalid_hashtag: このサーバーで使えるハッシュタグ名を入力してください。
+      language: このサーバーが対応する言語を選んでください。
+      language_choice: 言語を、通常の設定、自動判定、指定のいずれかにしてください。
+      limit: 投稿スタイルは%{count}件まで保存できます。
+      managed: 自動追加するハッシュタグに保存できない内容があります。
+      name: 名前に保存できない文字が含まれています。
+      purpose: 用途の説明に保存できない文字が含まれています。
+      sensitive: センシティブ設定を、通常の設定を使うかどうか選んでください。
+      sensitive_value: メディアをセンシティブにするかどうかを選んでください。
+      spoiler_choice: 内容警告を、通常の設定、無効、有効のいずれかにしてください。
+      spoiler_shape: 内容警告をその形式では保存できません。
+      spoiler_text: 内容警告の文を保存できません。
+      stale: 別の保存が先に行われたため、今回の変更は反映していません。ページを読み込み直してから編集してください。
+      visibility: このサーバーが対応する公開範囲を選んでください。
+      visibility_choice: 公開範囲を、通常の設定を使うかどうか選んでください。
+    fields:
+      hashtags: 自動追加するハッシュタグ
+      icon: アイコン
+      language: 投稿言語
+      language_code: 言語
+      name: 名前
+      purpose: 用途の説明
+      sensitive: センシティブ設定
+      sensitive_value: センシティブの値
+      spoiler: 内容警告
+      spoiler_text: 内容警告の文
+      target_kind: 投稿先
+      visibility: 公開範囲
+      visibility_value: 公開範囲の値
+    hashtags_hint: この投稿スタイルが付ける参考のタグです。投稿先が必須とするタグとは別です。
+    icon_hint: Unicode絵文字、またはピッカーのカスタム絵文字を使えます。
+    inherit_spoiler: 通常の設定には内容警告がありません。内容警告を無効にする指定とは別です。
+    inherit_value: '通常の設定: %{value}'
+    more_actions: "%{name} のその他の操作"
+    new: 新しい投稿スタイルを作成
+    no_hashtags: なし
+    no_known_groups: 選べる既知のグループがまだありません。
+    no_required_mentions: なし
+    permissions:
+      conflict: "%{value} は、この投稿先が許可する公開範囲に含まれていません。"
+      not_applicable: この投稿先はグループの投稿条件を持ちません。
+      permitted: この投稿先が許可する公開範囲は %{options} です。
+      undeclared: この投稿先は公開範囲の条件を宣言していません。
+    preview_details: 継承と制約の詳細
+    preview_failed: 投稿先の条件を取得できませんでした。取得できなかった条件は、現在の条件として表示していません。
+    preview_labels:
+      auto_tags: 自動追加タグ
+      conflicts: 未解決の競合
+      destination: 投稿先
+      destination_hashtag: 投稿先のハッシュタグ
+      discovery: 投稿先の条件
+      language: 言語
+      recommended: 投稿先が明示した推奨値
+      required: 投稿先の必須条件
+      required_mentions: 必須メンション
+      sensitive: センシティブ設定
+      spoiler: 内容警告
+      user_hashtags: この投稿スタイルが追加するタグ
+      usual: '通常の設定: %{value}'
+      visibility: 公開範囲
+    preview_note: 適用結果のプレビューです。投稿そのものは実行されません。
+    preview_pending: 投稿先の条件を更新しています。
+    purpose_hint: 用途は自分のためのメモです。投稿本文には含まれません。
+    recommended_empty: 投稿先は推奨値を明示していません。
+    required_empty: 投稿先は必須条件を宣言していません。
+    rules:
+      audience: オーディエンス %{label} が必須です
+      following: "@%{label} のフォローが必須です"
+      hashtag: 'ハッシュタグ #%{label} が必須です'
+      mention: "@%{label} へのメンションが必須です"
+    save_not_posting: スタイルの保存は、その条件で投稿できるかどうかとは別です。競合があっても、この画面では保存できます。
+    saved: 投稿スタイルを保存しました。
+    sections:
+      preview: 投稿するとどうなる？
+      purpose: 何のために投稿する？
+      style: どんなふうに投稿する？
+      target: どこで使う？
+    sensitive_off: センシティブにしない
+    sensitive_on: センシティブ
+    sensitive_values:
+      'false': メディアをセンシティブにしない
+      'true': メディアをセンシティブにする
+    sources:
+      clear: この投稿スタイルで解除
+      explicit: この投稿スタイルで指定
+      inherit: 通常の設定を使用
+    spoiler_hint: 内容警告を無効にすることと、この項目を未指定のままにすることは別です。
+    spoiler_off: 内容警告なし
+    spoiler_on: 内容警告あり
+    summary:
+      hashtags: 'タグ: %{value}'
+      language: '言語: %{value}'
+      sensitive: 'センシティブ: %{value}'
+      visibility: '公開範囲: %{value}'
+    target_group: グループ
+    target_group_hint: このサーバーが既に知っているグループから選びます。プレビューで新しいアカウントを取得することはありません。
+    target_group_prompt: グループを選択
+    target_hashtag: ハッシュタグ
+    target_hashtag_hint: ハッシュタグ名を指定します。
+    target_kinds:
+      group: グループ
+      hashtag: ハッシュタグ
+      none: 指定しない
+    title: 投稿のスタイルと目的
+    unset: 未設定
+    unverified_banner: 投稿先の条件は未確認です。未確認の条件は許可済みとして扱いません。
+    unverified_item: "%{field} は未確認であり、許可済みとしては扱いません。"
+    unverified_not_postable: 投稿先の条件は未確認です。未確認は、投稿できるという意味ではありません。
+    unverified_short: 未確認
+    usual_description: 新しい投稿で最初に使うスタイルです。未設定にしても、場所の既定や、その場所に合う専用スタイルが1件だけのときの自動選択は止まりません。他のスタイルの未指定項目は、このスタイルではなくアカウントの通常設定を継承します。
+    usual_in_use: "%{name} をいつものスタイルとして使用中"
+    usual_invalid: 有効な自分の投稿スタイルを選ぶか、いつものスタイルなしを指定してください。
+    usual_label: いつものスタイル
+    usual_none: いつものスタイルを使わない
+    usual_release: いつものスタイルを解除
+    usual_released: いつもの投稿スタイルを解除しました。
+    usual_save: いつものスタイルを保存
+    usual_saved: いつもの投稿スタイルを保存しました。
+    usual_summary: 通常の設定は、公開範囲 %{visibility}、言語 %{language}、センシティブ %{sensitive} です。内容警告は通常の設定には含まれません。
+    usual_title: いつもの投稿スタイル
+    usual_unavailable: 保存したいつものスタイルは使えません。別のスタイルには置き換えていません。
   users:
     follow_limit_reached: あなたは現在 %{limit} 人以上フォローできません
     generic_access_help_html: アクセスできませんか？ %{email} に問い合わせることができます。
@@ -3442,90 +3548,3 @@ ja:
     not_supported: このブラウザはセキュリティキーに対応していないようです
     otp_required: セキュリティキーを使用するには、まず二段階認証を有効にしてください。
     registered_on: "%{date} に登録"
-  activerecord:
-    attributes:
-      group_creation_request:
-        username: ユーザー名
-        display_name: 表示名
-        note: 説明
-        previous_request_id: 前回の申請
-      group_registration_invite_policy:
-        issuance_enabled: 登録招待の発行を許可する
-        per_link_indefinite: 期限のないリンクを許可する
-        per_link_lifetime_seconds: リンクごとの有効期限（秒）
-        per_link_max_uses: リンクごとの最大利用人数
-        per_link_unlimited_uses: 利用人数が無制限のリンクを許可する
-        shared_quota_unlimited: 共有の登録人数枠を無制限にする
-        shared_registration_quota: 共有の登録人数枠
-    errors:
-      models:
-        user:
-          attributes:
-            role_id:
-              elevated: 自分より上位のロールは割り当てできません
-        group_creation_request:
-          attributes:
-            username:
-              immutable: は申請後に変更できません
-              taken: は、このサーバーのアカウントが既に使っています
-              reserved: は、このサーバーで予約されています
-              invalid: は英数字とアンダースコアで30文字以内にしてください
-            icon_storage_key:
-              immutable: は申請後に変更できません
-              invalid: は非公開のアイコンではありません
-            icon_content_type:
-              immutable: は申請後に変更できません
-              invalid: は許可された画像の種類ではありません
-            icon_byte_size:
-              immutable: は申請後に変更できません
-              invalid: は許可されたアイコンの大きさではありません
-            icon_purged_at:
-              immutable: は既に削除されています
-              invalid: はアイコンがない申請には設定できません
-            submission_token:
-              immutable: は申請後に変更できません
-              invalid: が正しくありません
-            display_name:
-              immutable: は申請後に変更できません
-            note:
-              immutable: は申請後に変更できません
-            requester_account_id:
-              immutable: は申請後に変更できません
-            requested_at:
-              immutable: は申請後に変更できません
-            previous_request_id:
-              immutable: は申請後に変更できません
-              invalid: は、まだ出し直していない、自分の却下または取り下げ済みの申請である必要があります
-            initial_owner_account_id:
-              immutable: は承認後の申請に残ります
-            reviewer_account:
-              invalid: はサーバー管理者が決める必要があります
-            requester_account:
-              invalid: はログインできるローカルの個人アカウントである必要があります
-        group_role_assignment:
-          attributes:
-            revoked_at:
-              owner_required: 承認済みグループの唯一のオーナーは外せません
-            group_account_id:
-              immutable: は変更できません。この行を解除して別の行を追加してください
-            member_account_id:
-              immutable: は変更できません。この行を解除して別の行を追加してください
-              taken: はこのグループで既に有効な役職を持っています
-            role:
-              immutable: は変更できません。この行を解除して別の行を追加してください
-              taken: には既に有効なオーナーがいます
-            granted_at:
-              immutable: は変更できません
-            granted_by_account_id:
-              immutable: は変更できません
-        user_role:
-          attributes:
-            name:
-              reserved: はレガシーのOwner、Admin、Moderator連携が残っている間は予約されています
-            permissions_as_keys:
-              dangerous: は基本ロールには付与できません
-              elevated: に自分の持たない権限は含められません
-              own_role: は自分のロールでは変更できません
-            position:
-              elevated: は自分より高くできません
-              own_role: は自分のロールでは変更できません

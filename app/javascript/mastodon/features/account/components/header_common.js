@@ -11,6 +11,8 @@ import IconButton from 'mastodon/components/icon_button';
 import Avatar from 'mastodon/components/avatar';
 import DropdownMenuContainer from 'mastodon/containers/dropdown_menu_container';
 import NotificationSettings from './notification_settings';
+import EmojiMutedHtml, { bindCustomEmojiClick, unbindCustomEmojiClick, customEmojiTarget } from 'mastodon/components/emoji_muted_html';
+import { attachInlineEmojiMenus, handleInlineEmojiClick } from 'mastodon/features/emoji/emoji_actions/inline_emoji';
 
 const messages = defineMessages({
   unfollow: { id: 'account.unfollow', defaultMessage: 'Unfollow' },
@@ -88,31 +90,26 @@ class HeaderCommon extends ImmutablePureComponent {
     this._updateEmojiLinks();
   }
 
-  _updateEmojiLinks () {
-    const node = this.node;
-
-    if (!node) {
-      return;
-    }
-
-    const emojis = node.querySelectorAll('.custom-emoji');
-
-    for (var i = 0; i < emojis.length; i++) {
-      let emoji = emojis[i];
-      emoji.addEventListener('click', this.handleEmojiClick, false);
-      emoji.style.cursor = 'pointer';
-    }
+  componentWillUnmount () {
+    this.detachInlineEmojiMenus?.();
+    unbindCustomEmojiClick(this.node, this.handleEmojiClick);
   }
 
+  _updateEmojiLinks () {
+    bindCustomEmojiClick(this.node, this.handleEmojiClick);
+    this.detachInlineEmojiMenus?.();
+    const context = { source: 'inline_account_header', accountId: this.props.account?.get('id') };
+    const detachMain = attachInlineEmojiMenus(this.node, context);
+    this.detachInlineEmojiMenus = () => {
+      detachMain();
+    };
+  }
   handleEmojiClick = e => {
-    const shortcode = e.target.dataset.shortcode;
-    const domain = e.target.dataset.domain;
-
-    if (this.context.router) {
-      e.preventDefault();
-      e.stopPropagation();
-      this.context.router.history.push(`/emoji_detail/${shortcode}${domain ? `@${domain}` : ''}`);
-    }
+    const emoji = customEmojiTarget(e);
+    handleInlineEmojiClick(e, emoji, this.context.router, {
+      source: 'inline_account_header',
+      accountId: this.props.account?.get('id'),
+    });
   }
 
   openEditProfile = () => {
@@ -327,7 +324,6 @@ class HeaderCommon extends ImmutablePureComponent {
       menu.push({ text: intl.formatMessage(messages.admin_account, { name: account.get('username') }), href: `/admin/accounts/${account.get('id')}` });
     }
 
-    const displayNameHtml = { __html: account.get('display_name_html') };
     const acct            = account.get('acct').indexOf('@') === -1 && domain ? `${account.get('acct')}@${domain}` : account.get('acct');
 
     let badge;
@@ -421,7 +417,7 @@ class HeaderCommon extends ImmutablePureComponent {
 
           <div className='account__header__tabs__name'>
             <h1 ref={this.setRef}>
-              <span dangerouslySetInnerHTML={displayNameHtml} /> {badge}
+              <EmojiMutedHtml html={account.get('display_name_html') || ''} /> {badge}
               <small>@{acct} {lockedIcon}</small>
             </h1>
             <div className='account__header__tabs__name__relationship account__relationship'>

@@ -1,0 +1,821 @@
+.emoji-mute-settings {
+  --ems-surface: #{lighten($ui-base-color, 4%)};
+  --ems-soft: #{darken($ui-base-color, 1%)};
+  --ems-input: #{darken($ui-base-color, 4%)};
+  --ems-line: #{lighten($ui-base-color, 12%)};
+  --ems-accent: #{$highlight-text-color};
+
+  box-sizing: border-box;
+  color: $primary-text-color;
+  font-size: 14px;
+  line-height: 1.5;
+  width: 100%;
+  max-width: 1180px;
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  h2,
+  h3,
+  p {
+    overflow-wrap: anywhere;
+  }
+
+  h2,
+  h3 {
+    margin: 0 0 8px;
+  }
+
+  button,
+  input,
+  select {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+
+    &:disabled {
+      cursor: default;
+      opacity: .5;
+    }
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 3px solid var(--ems-accent);
+    outline-offset: 2px;
+  }
+
+  input[type='text'],
+  input[type='search'],
+  select {
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 9px;
+    border: 1px solid var(--ems-line);
+    border-radius: 6px;
+    background: var(--ems-input);
+    color: $primary-text-color;
+  }
+
+  .button {
+    min-height: 36px;
+  }
+}
+
+.emoji-mute-settings__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+
+  p {
+    margin: 4px 0 0;
+    color: $darker-text-color;
+  }
+
+  > span {
+    white-space: nowrap;
+    color: $darker-text-color;
+  }
+}
+
+.emoji-mute-settings__external {
+  padding: 10px 12px;
+  border: 1px solid $warning-red;
+  border-radius: 7px;
+}
+
+.emoji-mute-settings__toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 16px;
+  align-items: center;
+  padding: 10px;
+  margin-bottom: 12px;
+  border: 1px solid var(--ems-line);
+  border-radius: 9px;
+  background: var(--ems-soft);
+}
+
+.emoji-mute-settings__tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+
+  button {
+    min-height: 38px;
+    padding: 7px 12px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: $darker-text-color;
+    font-weight: 600;
+  }
+
+  button[aria-selected='true'] {
+    border-bottom-color: $ui-highlight-color;
+    color: $primary-text-color;
+  }
+}
+
+.emoji-mute-settings__display-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  font-weight: 600;
+
+  input {
+    width: 42px;
+    height: 22px;
+  }
+}
+
+.emoji-mute-settings__selection-summary {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  strong {
+    margin-right: 4px;
+  }
+
+  button {
+    min-height: 32px;
+    padding: 5px 10px;
+    border: 1px solid var(--ems-line);
+    border-radius: 6px;
+    background: var(--ems-surface);
+    color: $primary-text-color;
+  }
+}
+
+.emoji-mute-settings__workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 290px);
+  gap: 14px;
+  align-items: start;
+
+  > main {
+    min-width: 0;
+  }
+}
+
+.emoji-mute-settings__search-line {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 10px;
+
+  .emoji-mute-settings__field {
+    flex: 1;
+  }
+
+  > span {
+    padding-bottom: 8px;
+    white-space: nowrap;
+    color: $darker-text-color;
+  }
+}
+
+.emoji-mute-settings__field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+
+  > span {
+    font-size: 11px;
+    color: $darker-text-color;
+  }
+
+  small {
+    color: $error-red;
+  }
+}
+
+.emoji-mute-settings__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.emoji-mute-settings__rule {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 150px 92px;
+  grid-template-areas:
+    'select main effects actions'
+    '. notice notice notice';
+  gap: 4px 10px;
+  align-items: stretch;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--ems-line);
+  border-radius: 8px;
+  background: var(--ems-soft);
+
+  &--selected {
+    border-color: $ui-highlight-color;
+    box-shadow: inset 3px 0 0 $ui-highlight-color;
+  }
+}
+
+.emoji-mute-settings__rule-select {
+  grid-area: select;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.emoji-mute-settings__rule-main {
+  grid-area: main;
+  display: grid;
+  grid-template-rows: 34px auto 30px;
+  gap: 2px;
+  min-width: 0;
+}
+
+.emoji-mute-settings__rule-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+  width: 100%;
+  height: 34px;
+  overflow: hidden;
+}
+
+.emoji-mute-settings__rule-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  line-height: 1.1;
+
+  strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+
+  span {
+    flex: 0 0 auto;
+    color: $darker-text-color;
+    font-size: 10px;
+  }
+
+  .emoji-mute-settings__dirty {
+    color: $highlight-text-color;
+  }
+}
+
+.emoji-mute-settings__rule-replacement {
+  display: block;
+  min-width: 0;
+
+  input {
+    width: 100%;
+    min-height: 30px;
+    height: 30px;
+    padding: 3px 7px;
+  }
+
+  small {
+    display: block;
+    margin-top: 2px;
+    color: $error-red;
+  }
+}
+
+.emoji-mute-settings__effects {
+  grid-area: effects;
+  display: grid;
+  grid-template-columns: 1fr;
+  align-content: center;
+  gap: 1px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    min-height: 24px;
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.1;
+
+    input {
+      flex: 0 0 auto;
+      margin: 0;
+    }
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}
+
+.emoji-mute-settings__actions {
+  grid-area: actions;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  align-items: stretch;
+  gap: 4px;
+
+  button {
+    width: 100%;
+    min-height: 28px;
+    padding: 2px 6px;
+    border: 1px solid var(--ems-line);
+    border-radius: 5px;
+    background: var(--ems-surface);
+    color: $primary-text-color;
+    white-space: nowrap;
+  }
+}
+
+.emoji-mute-settings__row-notice {
+  grid-area: notice;
+  margin: 0;
+  color: $darker-text-color;
+}
+
+.emoji-mute-settings__replacement-glyph,
+.emoji-mute-settings__original-glyph {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  align-items: center;
+  justify-content: flex-start;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.emoji-mute-settings__replacement-glyph {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.emoji-mute-settings__replacement-glyph--empty,
+.emoji-mute-settings__original-placeholder {
+  color: $darker-text-color;
+  font-size: 11px;
+}
+
+.emoji-mute-settings__original-glyph {
+  img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: 30px;
+    object-fit: contain;
+    object-position: left center;
+  }
+
+}
+
+.emoji-mute-settings__original-glyph--compact img {
+  max-width: 100%;
+  height: 30px;
+}
+
+.emoji-mute-settings__grid-wrap {
+  min-width: 0;
+}
+
+.emoji-mute-settings__hint {
+  margin: 4px 0 10px;
+  color: $darker-text-color;
+}
+
+.emoji-mute-settings__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+  user-select: none;
+}
+
+.emoji-mute-settings__grid-item {
+  position: relative;
+  min-width: 0;
+  min-height: 52px;
+  padding: 5px 8px;
+  border: 1px solid var(--ems-line);
+  border-radius: 7px;
+  background: var(--ems-soft);
+  color: $primary-text-color;
+  touch-action: manipulation;
+
+  &:hover {
+    border-color: lighten($ui-base-color, 22%);
+  }
+
+  &--selected {
+    border-color: $ui-highlight-color;
+    background: rgba($ui-highlight-color, .18);
+    box-shadow: inset 0 0 0 2px $ui-highlight-color;
+  }
+
+  .emoji-mute-settings__replacement-glyph,
+  .emoji-mute-settings__original-glyph {
+    min-width: 0;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .emoji-mute-settings__original-glyph img {
+    max-width: 100%;
+    height: 32px;
+  }
+}
+
+.emoji-mute-settings__bulk {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--ems-line);
+  border-radius: 9px;
+  background: var(--ems-soft);
+
+  h3,
+  p {
+    margin: 0;
+  }
+
+  .button {
+    width: 100%;
+  }
+
+  .button--destructive {
+    border-color: rgba($error-red, .55);
+    color: $error-red;
+  }
+}
+
+.emoji-mute-settings__bulk-replacement-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.emoji-mute-settings__bulk-effects {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+
+  label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 105px;
+    gap: 8px;
+    align-items: center;
+    font-size: 12px;
+  }
+}
+
+.emoji-mute-settings__add {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--ems-line);
+  border-radius: 9px;
+  background: var(--ems-soft);
+}
+
+.emoji-mute-settings__picker {
+  margin-top: 10px;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+
+  .emoji-picker-shell,
+  .emoji-mart,
+  .emoji-stock-picker {
+    width: 100% !important;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 1100px) {
+  .emoji-mute-settings__workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .emoji-mute-settings__bulk {
+    position: static;
+  }
+
+  .emoji-mute-settings__rule {
+    grid-template-columns: 28px minmax(0, 1fr) 140px 84px;
+  }
+}
+
+@media (max-width: 629px) {
+  .emoji-mute-settings__header,
+  .emoji-mute-settings__search-line {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .emoji-mute-settings__toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .emoji-mute-settings__display-toggle {
+    justify-content: flex-start;
+  }
+
+  .emoji-mute-settings__tabs {
+    button {
+      flex: 1;
+    }
+  }
+
+  .emoji-mute-settings__search-line > span {
+    padding-bottom: 0;
+  }
+
+  .emoji-mute-settings__rule {
+    grid-template-columns: 26px minmax(0, 1fr);
+    grid-template-areas:
+      'select main'
+      'effects effects'
+      'actions actions'
+      'notice notice';
+    gap: 4px 8px;
+  }
+
+  .emoji-mute-settings__rule-main {
+    grid-template-rows: 32px auto 30px;
+  }
+
+  .emoji-mute-settings__effects {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .emoji-mute-settings__actions {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: none;
+  }
+
+  .emoji-mute-settings__actions button {
+    width: 100%;
+  }
+
+  .emoji-mute-settings__bulk-effects label {
+    grid-template-columns: 1fr;
+  }
+
+  .emoji-mute-settings__grid {
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  }
+
+  .emoji-mute-settings__picker {
+    margin-left: -8px;
+    margin-right: -8px;
+  }
+}
+
+.emoji-actions-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: $darker-text-color;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    color: $highlight-text-color;
+    background: rgba($ui-highlight-color, .12);
+  }
+
+  &:disabled {
+    opacity: .45;
+    cursor: default;
+  }
+}
+
+// P3-A long-press hosts only: suppress iOS/WebKit image callout menus.
+// Do not apply to status media, link previews, or other attachments.
+// Avoid touch-action: none here — that would break picker scrolling.
+.emoji-mart-emoji,
+.emoji-mart-emoji img,
+.emoji-mart-emoji span,
+.emoji-stock-picker .emoji-mart-emoji,
+.emoji-stock-picker__image,
+.emoji-mart-emoji-cell,
+.emoji-mart-emoji-actions,
+.reactions-bar__item,
+.reactions-bar__item__emoji,
+.reactions-bar__item__emoji img,
+.custom-emoji__image,
+.custom-emoji__image img {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.emoji-stock-picker__item {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-start;
+}
+
+.emoji-stock-picker__actions {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 18px;
+  min-height: 18px;
+  font-size: 12px;
+  line-height: 1;
+  background: var(--ems-surface, #{$ui-base-color});
+  opacity: .92;
+}
+
+.emoji-standard-picker-with-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.emoji-picker-actions-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 8px 6px;
+}
+
+.emoji-mart-emoji-cell {
+  position: relative;
+}
+
+.emoji-mart-emoji-actions {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  z-index: 2;
+  min-width: 18px;
+  min-height: 18px;
+  font-size: 12px;
+  line-height: 1;
+  background: var(--ems-surface, #{$ui-base-color});
+  opacity: .92;
+}
+
+.emoji-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.emoji-detail-actions .button {
+  margin: 0;
+}
+
+// Dedicated body portal for the shared actions Overlay. Stacks above
+// `.modal-root` (9999) so mobile modal pickers can receive menu taps.
+// `pointer-events: auto` keeps items hittable while `.ui` is none for
+// desktop dropdownMenuIsOpen.
+#emoji-actions-overlay-root {
+  position: relative;
+  z-index: 10000;
+  pointer-events: none;
+}
+
+#emoji-actions-overlay-root .emoji-actions-menu-portal,
+#emoji-actions-overlay-root .dropdown-menu {
+  pointer-events: auto;
+}
+
+// Long-press slide-to-select hover candidate (finger/pointer still down).
+#emoji-actions-overlay-root .emoji-actions-menu__slide-target {
+  background: var(--dropdown-border-color);
+  outline: 0;
+}
+
+// Suppress image callouts only on actionable inline emojis, not all images.
+img.custom-emoji[data-emoji-actions='1'] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+// The preview is outside dropdown flow: Popper positions the existing action
+// list as before. Only the preview moves to a spare area of the viewport.
+#emoji-actions-overlay-root {
+  .dropdown-animation {
+    position: relative;
+    z-index: 1;
+  }
+
+  .dropdown-menu__item > a {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .emoji-actions-menu__item-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 16px;
+    width: 16px;
+    color: inherit;
+  }
+
+  .emoji-actions-menu__item-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  // Independent fixed-position sibling of Popper's transformed menu: layout
+  // changes in the menu never drag an already visible preview around.
+  .emoji-actions-menu__preview {
+    position: fixed;
+    box-sizing: border-box;
+    width: 304px;
+    max-width: calc(100vw - 16px);
+    padding: 11px;
+    border-radius: 12px;
+    border: 1px solid rgba($primary-text-color, .15);
+    background: $ui-base-color;
+    color: $primary-text-color;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .28);
+    // Intercept pointer/touch over the entire preview, including empty space.
+    pointer-events: auto;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .emoji-actions-menu__preview-media {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 176px;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .emoji-actions-menu__preview-media img {
+    display: block;
+    width: 100%;
+    height: 176px;
+    max-width: 280px;
+    object-fit: contain;
+  }
+
+  .emoji-actions-menu__preview-media span {
+    max-width: 100%;
+    font-size: 128px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .emoji-actions-menu__preview-meta {
+    margin-top: 5px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .emoji-actions-menu__preview-name {
+    font-weight: 600;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .emoji-actions-menu__preview-shortcode {
+    margin-top: 2px;
+    font-size: 11px;
+    color: $darker-text-color;
+    overflow-wrap: anywhere;
+  }
+}

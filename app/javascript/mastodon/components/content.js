@@ -2,6 +2,15 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { injectIntl, defineMessages } from 'react-intl';
 import { autoPlayEmoji } from 'mastodon/initial_state';
+import { customEmojiTarget, withEmojiMuteTextIndex } from 'mastodon/components/emoji_muted_html';
+import { attachInlineEmojiMenus, isInlineEmojiLongPressClick, openInlineEmojiMenu } from 'mastodon/features/emoji/emoji_actions/inline_emoji';
+import { linkTargetEmojiRemains, replaceEmojiInDisplayHtml, retainMutedEmojiLinkLabel } from 'mastodon/features/emoji/emoji_mute_text';
+
+// Profile note, follow message, and profile field values. Status bodies do
+// not render through here. The stored emojify HTML is left unchanged; only
+// this span's HTML is a viewer-specific projection. Link handlers are rebound
+// after that projection changes. Emoji clicks stay on the span (capture, once)
+// so a rules update cannot stack listeners or revive a removed image.
 
 const messages = defineMessages({
   linkToAcct: { id: 'status.link_to_acct', defaultMessage: 'Link to @{acct}' },
@@ -11,7 +20,7 @@ const messages = defineMessages({
 });
 
 @injectIntl
-export default class Content extends React.PureComponent {
+class Content extends React.PureComponent {
 
   static contextTypes = {
     router: PropTypes.object,
@@ -24,27 +33,32 @@ export default class Content extends React.PureComponent {
     onClick: PropTypes.func,
     className: PropTypes.string,
     intl: PropTypes.object.isRequired,
+    emojiMuteTextIndex: PropTypes.object,
   };
 
-  _updateEmojiLinks () {
-    const node = this.node;
+  handleEmojiClick = e => {
+    const emoji = customEmojiTarget(e);
 
-    if (!node) {
+    if (!emoji || !this.clickNode || !this.clickNode.contains(emoji)) {
       return;
     }
 
-    const emojis = node.querySelectorAll('.custom-emoji');
+    const shortcode = emoji.getAttribute('data-shortcode');
+    const domain = emoji.getAttribute('data-domain');
 
-    for (var i = 0; i < emojis.length; i++) {
-      let emoji = emojis[i];
-      emoji.addEventListener('click', this.handleEmojiClick, false);
-      emoji.style.cursor = 'pointer';
+    emoji.style.cursor = 'pointer';
+
+    if (isInlineEmojiLongPressClick(e, emoji)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
     }
-  }
 
-  handleEmojiClick = e => {
-    const shortcode = e.target.dataset.shortcode;
-    const domain = e.target.dataset.domain;
+    if (openInlineEmojiMenu(emoji, { source: 'inline_profile' })) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
 
     if (this.context.router) {
       e.preventDefault();
@@ -71,10 +85,14 @@ export default class Content extends React.PureComponent {
       link.classList.add('status-link');
 
       if (link.classList.contains('custom-emoji-url-link') && link.dataset.shortcode) {
-        if (link.dataset.domain) {
-          link.setAttribute('title', intl.formatMessage(messages.linkToCustomEmojiInRemote, { shortcode: link.dataset.shortcode, domain: link.dataset.domain }));
+        if (linkTargetEmojiRemains(link)) {
+          if (link.dataset.domain) {
+            link.setAttribute('title', intl.formatMessage(messages.linkToCustomEmojiInRemote, { shortcode: link.dataset.shortcode, domain: link.dataset.domain }));
+          } else {
+            link.setAttribute('title', intl.formatMessage(messages.linkToCustomEmojiInLocal, { shortcode: link.dataset.shortcode }));
+          }
         } else {
-          link.setAttribute('title', intl.formatMessage(messages.linkToCustomEmojiInLocal, { shortcode: link.dataset.shortcode }));
+          retainMutedEmojiLinkLabel(link);
         }
         link.addEventListener('click', this.onCustomEmojiUrlClick.bind(this, link.dataset.shortcode, link.dataset.domain), false);
       } else if ((link.classList.contains('account-url-link') || link.classList.contains('mention')) && link.dataset.accountId) {
@@ -86,7 +104,9 @@ export default class Content extends React.PureComponent {
       } else if (link.textContent[0] === '#' || (link.previousSibling && link.previousSibling.textContent && link.previousSibling.textContent[link.previousSibling.textContent.length - 1] === '#')) {
         link.addEventListener('click', this.onHashtagClick.bind(this, link.text), false);
       } else {
-        link.setAttribute('title', link.href);
+        if (!link.getAttribute('title')) {
+          link.setAttribute('title', link.href);
+        }
         link.classList.add('unhandled-link');
       }
 
@@ -104,6 +124,7 @@ export default class Content extends React.PureComponent {
 
     for (var i = 0; i < emojis.length; i++) {
       let emoji = emojis[i];
+      emoji.style.cursor = 'pointer';
       emoji.src = emoji.getAttribute('data-original');
     }
   }
@@ -123,13 +144,25 @@ export default class Content extends React.PureComponent {
 
   componentDidMount () {
     this._updateContentLinks();
-    this._updateEmojiLinks();
+    this.updateInlineEmojiMenus();
   }
 
   componentDidUpdate () {
     this._updateContentLinks();
-    this._updateEmojiLinks();
+    this.updateInlineEmojiMenus();
   }
+
+  componentWillUnmount () {
+    this.detachInlineEmojiMenus?.();
+    if (this.node) {
+      this.node.removeEventListener('click', this.handleEmojiClick, true);
+    }
+  }
+
+  updateInlineEmojiMenus = () => {
+    this.detachInlineEmojiMenus?.();
+    this.detachInlineEmojiMenus = attachInlineEmojiMenus(this.node, { source: 'inline_profile' });
+  };
 
   onMentionClick = (mention, e) => {
     if (this.context.router && e.button === 0 && !(e.ctrlKey || e.metaKey)) {
@@ -157,7 +190,7 @@ export default class Content extends React.PureComponent {
   onAccountUrlClick = (accountId, path, accountActorType, e) => {
     if (this.context.router && e.button === 0 && !(e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      this.context.router.history.push(`${accountActorType == 'Group' ? '/timelines/groups/' : '/accounts/'}${accountId}${path}`);
+      this.context.router.history.push(`${accountActorType === 'Group' ? '/timelines/groups/' : '/accounts/'}${accountId}${path}`);
     }
   }
 
@@ -169,7 +202,13 @@ export default class Content extends React.PureComponent {
   }
 
   onCustomEmojiUrlClick = (shortcode, domain, e) => {
-    if (this.context.router && e.button === 0 && !(e.ctrlKey || e.metaKey)) {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey) return;
+    if (openInlineEmojiMenu(e.currentTarget, { source: 'inline_profile' })) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (this.context.router) {
       e.preventDefault();
       this.context.router.history.push(`/emoji_detail/${shortcode}${domain ? `@${domain}` : ''}`);
     }
@@ -181,6 +220,11 @@ export default class Content extends React.PureComponent {
 
   handleMouseUp = (e) => {
     if (!this.startXY) {
+      return;
+    }
+
+    if (e.target?.closest?.('.custom-emoji')) {
+      this.startXY = null;
       return;
     }
 
@@ -202,21 +246,43 @@ export default class Content extends React.PureComponent {
     this.startXY = null;
   }
 
-  setRef = (c) => {
-    this.node = c;
-  }
+  setRef = (node) => {
+    if (node === this.node) {
+      return;
+    }
 
-  render () {
-    if (this.props.onClick) {
-      return (
-        <span ref={this.setRef} tabIndex='0' onMouseEnter={this.handleMouseEnter} onMouseLeave={this.handleMouseLeave} dangerouslySetInnerHTML={this.props.contentHtml}
-          onMouseDown={this.handleMouseDown} onMouseUp={this.handleMouseUp} key='content' />
-      );
-    } else {
-      return (
-        <span ref={this.setRef} tabIndex='0' onMouseEnter={this.handleMouseEnter} onMouseLeave={this.handleMouseLeave} dangerouslySetInnerHTML={this.props.contentHtml} />
-      );
+    if (this.node) {
+      this.node.removeEventListener('click', this.handleEmojiClick, true);
+    }
+    this.detachInlineEmojiMenus?.();
+    this.detachInlineEmojiMenus = null;
+
+    this.node = node;
+    this.clickNode = node;
+
+    if (node) {
+      node.addEventListener('click', this.handleEmojiClick, true);
     }
   }
 
+  render () {
+    const source = this.props.contentHtml && this.props.contentHtml.__html;
+    const presented = replaceEmojiInDisplayHtml(source, this.props.emojiMuteTextIndex);
+    const contentHtml = presented === source ? this.props.contentHtml : { __html: presented };
+
+    return (
+      <span
+        ref={this.setRef}
+        tabIndex='0'
+        onMouseEnter={this.handleMouseEnter}
+        onMouseLeave={this.handleMouseLeave}
+        dangerouslySetInnerHTML={contentHtml}
+        onMouseDown={this.props.onClick ? this.handleMouseDown : undefined}
+        onMouseUp={this.props.onClick ? this.handleMouseUp : undefined}
+      />
+    );
+  }
+
 }
+
+export default withEmojiMuteTextIndex(Content);

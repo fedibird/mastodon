@@ -1,0 +1,10 @@
+---
+ja:
+  personal_emoji_sets:
+    appearance_link: 個人セットの編集は「カスタム絵文字 → 個人セット」から行えます
+    javascript_required: 個人セットを編集するにはJavaScriptを有効にしてください。
+    loading: 個人セットを読み込んでいます…
+    title: 個人セット
+  settings:
+    custom_emojis: カスタム絵文字
+    personal_emoji_set: 個人セット

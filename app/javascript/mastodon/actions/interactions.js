@@ -2,6 +2,9 @@ import api, { getLinks } from '../api';
 import { importFetchedAccounts, importFetchedStatus, importFetchedStatuses } from './importer';
 import { fetchRelationshipsSuccess, fetchRelationships, fetchRelationshipsFromStatuses } from './accounts';
 import { me } from '../initial_state';
+import { reactionNameHidden } from '../features/emoji/emoji_mute_projection';
+import { currentEmojiMutes, emojiReactionEventsAccepted } from '../features/emoji/emoji_mute_store';
+import { emojiReactionsForStatus, emojiReactionAccountIds } from '../utils/emoji_reactions';
 
 export const REBLOG_REQUEST = 'REBLOG_REQUEST';
 export const REBLOG_SUCCESS = 'REBLOG_SUCCESS';
@@ -831,13 +834,19 @@ export function unpinFail(status, error) {
 
 export function addEmojiReaction(status, name, domain, url, static_url) {
   return function (dispatch, getState) {
-    dispatch(emojiReactionRequest(status, name, domain, url, static_url));
+    const hidden = !emojiReactionEventsAccepted() || reactionNameHidden(name, domain, currentEmojiMutes());
+
+    if (!hidden) {
+      dispatch(emojiReactionRequest(status, name, domain, url, static_url));
+    }
 
     api(getState).put(`/api/v1/statuses/${status.get('id')}/emoji_reactions/${name}${domain ? `@${domain}` : ''}`).then(function (response) {
       dispatch(importFetchedStatus(response.data));
       dispatch(emojiReactionSuccess(status, name, domain, url, static_url));
     }).catch(function (error) {
-      dispatch(emojiReactionFail(status, name, domain, url, static_url, error));
+      if (!hidden) {
+        dispatch(emojiReactionFail(status, name, domain, url, static_url, error));
+      }
     });
   };
 };
@@ -879,9 +888,9 @@ export function emojiReactionFail(status, name, domain, url, static_url, error) 
   };
 };
 
-const findMyEmojiReaction = (status, name) => {
-  return status.get('emoji_reactions').find(emoji_reaction => emoji_reaction.get('account_ids').includes(me) && emoji_reaction.get('name') === name);
-};
+const findMyEmojiReaction = (status, name) => emojiReactionsForStatus(status).find(
+  emojiReaction => emojiReactionAccountIds(emojiReaction).includes(me) && emojiReaction.get('name') === name,
+);
 
 export function removeEmojiReaction(status, name) {
   return function (dispatch, getState) {
@@ -940,9 +949,16 @@ export function unEmojiReactionFail(status, name, domain, url, static_url, error
 };
 
 export const updateEmojiReaction = emoji_reaction => {
-  return {
-    type: EMOJI_REACTION_UPDATE,
-    emojiReaction: emoji_reaction,
-    skipLoading: true,
+  return (dispatch) => {
+    if (!emojiReactionEventsAccepted()) {
+      return;
+    }
+
+    dispatch({
+      type: EMOJI_REACTION_UPDATE,
+      emojiReaction: emoji_reaction,
+      emojiMuteRules: currentEmojiMutes(),
+      skipLoading: true,
+    });
   };
 };

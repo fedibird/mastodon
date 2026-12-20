@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_11_14_120000) do
+ActiveRecord::Schema.define(version: 2026_12_09_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -454,6 +454,16 @@ ActiveRecord::Schema.define(version: 2026_11_14_120000) do
     t.index ["status_id"], name: "index_custom_filter_statuses_on_status_id"
   end
 
+  create_table "custom_filter_tags", force: :cascade do |t|
+    t.bigint "custom_filter_id", null: false
+    t.bigint "account_id", null: false
+    t.text "name", null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["account_id", "name"], name: "index_custom_filter_tags_on_account_id_and_name", unique: true
+    t.index ["custom_filter_id"], name: "index_custom_filter_tags_on_custom_filter_id"
+  end
+
   create_table "custom_filters", force: :cascade do |t|
     t.bigint "account_id"
     t.datetime "expires_at"
@@ -517,6 +527,37 @@ ActiveRecord::Schema.define(version: 2026_11_14_120000) do
     t.bigint "parent_id"
     t.boolean "allow_with_approval", default: false, null: false
     t.index ["domain"], name: "index_email_domain_blocks_on_domain", unique: true
+  end
+
+
+  create_table "emoji_mute_collections", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.bigint "revision", default: 0, null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["user_id"], name: "index_emoji_mute_collections_on_user_id", unique: true
+  end
+
+  create_table "emoji_mutes", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.string "kind", null: false
+    t.text "native"
+    t.bigint "custom_emoji_id"
+    t.string "domain"
+    t.string "shortcode"
+    t.boolean "replace_in_text", default: true, null: false
+    t.boolean "reject_reactions_to_own_posts", default: true, null: false
+    t.boolean "hide_reactions", default: true, null: false
+    t.boolean "hide_in_picker", default: true, null: false
+    t.string "replacement", default: "◻", null: false
+    t.bigint "revision", default: 1, null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["user_id", "custom_emoji_id"], name: "index_emoji_mutes_local_identity", unique: true, where: "((kind)::text = 'local'::text)"
+    t.index ["user_id", "domain", "shortcode"], name: "index_emoji_mutes_remote_identity", unique: true, where: "((kind)::text = 'remote'::text)"
+    t.index ["user_id", "native"], name: "index_emoji_mutes_unicode_identity", unique: true, where: "((kind)::text = 'unicode'::text)"
+    t.index ["user_id"], name: "index_emoji_mutes_on_user_id"
+    t.check_constraint "(((kind)::text = 'unicode'::text) AND (native IS NOT NULL) AND (custom_emoji_id IS NULL) AND (domain IS NULL) AND (shortcode IS NULL)) OR (((kind)::text = 'local'::text) AND (native IS NULL) AND (custom_emoji_id IS NOT NULL) AND (domain IS NULL)) OR (((kind)::text = 'remote'::text) AND (native IS NULL) AND (custom_emoji_id IS NULL) AND (domain IS NOT NULL) AND (shortcode IS NOT NULL))", name: "emoji_mutes_identity_shape"
   end
 
   create_table "emoji_reactions", id: :bigint, default: -> { "timestamp_id('emoji_reactions'::text)" }, force: :cascade do |t|
@@ -1976,6 +2017,15 @@ create_table "managed_groups", force: :cascade do |t|
     t.index ["key_id"], name: "index_one_time_keys_on_key_id"
   end
 
+  create_table "personal_emoji_sets", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.jsonb "categories", default: [], null: false
+    t.bigint "revision", default: 0, null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["user_id"], name: "index_personal_emoji_sets_on_user_id", unique: true
+  end
+
   create_table "pghero_space_stats", force: :cascade do |t|
     t.text "database"
     t.text "schema"
@@ -2012,6 +2062,29 @@ create_table "managed_groups", force: :cascade do |t|
     t.bigint "voters_count"
     t.index ["account_id"], name: "index_polls_on_account_id"
     t.index ["status_id"], name: "index_polls_on_status_id"
+  end
+
+  create_table "post_drafts", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.string "client_uuid", limit: 36, null: false
+    t.integer "schema_version", null: false
+    t.integer "revision", default: 1, null: false
+    t.jsonb "payload", default: {}, null: false
+    t.string "state", limit: 16, default: "active", null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["account_id", "client_uuid"], name: "index_post_drafts_on_account_id_and_client_uuid", unique: true
+    t.index ["account_id", "updated_at", "id"], name: "index_post_drafts_on_account_updated_at_and_id"
+    t.check_constraint "((((client_uuid)::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (schema_version = 1) AND (revision >= 1) AND ((state)::text = 'active'::text) AND (octet_length((payload)::text) <= 262144)))", name: "post_drafts_shape"
+  end
+
+  create_table "post_draft_media_attachments", force: :cascade do |t|
+    t.bigint "post_draft_id", null: false
+    t.bigint "media_attachment_id", null: false
+    t.integer "position", null: false
+    t.index ["media_attachment_id"], name: "index_post_draft_media_on_media_attachment_id", unique: true
+    t.index ["post_draft_id", "position"], name: "index_post_draft_media_on_draft_and_position", unique: true
+    t.check_constraint "position >= 0 AND position < 20", name: "post_draft_media_attachments_position"
   end
 
   create_table "posting_identity_delegations", force: :cascade do |t|
@@ -2179,6 +2252,14 @@ create_table "managed_groups", force: :cascade do |t|
     t.integer "state", default: 0, null: false
   end
 
+  create_table "remote_status_expiry_markers", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.string "uri_digest", limit: 64, null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["account_id", "uri_digest"], name: "index_remote_status_expiry_markers_on_account_and_uri", unique: true
+  end
+
   create_table "report_notes", force: :cascade do |t|
     t.text "content", null: false
     t.bigint "report_id", null: false
@@ -2279,6 +2360,7 @@ create_table "managed_groups", force: :cascade do |t|
     t.text "media_descriptions", array: true
     t.string "poll_options", array: true
     t.boolean "sensitive"
+    t.jsonb "emoji_identities"
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
     t.index ["account_id"], name: "index_status_edits_on_account_id"
@@ -2369,6 +2451,7 @@ create_table "managed_groups", force: :cascade do |t|
     t.text "post_title"
     t.string "ap_object_type"
     t.boolean "external_projection"
+    t.jsonb "emoji_identities"
     t.index ["account_id", "id", "visibility", "updated_at"], name: "index_statuses_20210710", order: { id: :desc }, where: "((deleted_at IS NULL) AND (expired_at IS NULL))"
     t.index ["account_id", "id"], name: "index_statuses_private_searchable", order: { id: :desc }, where: "((deleted_at IS NULL) AND (expired_at IS NULL) AND (reblog_of_id IS NULL) AND (searchability = ANY (ARRAY[0, 1, 2])))"
     t.index ["audience_account_id"], name: "index_statuses_on_audience_account_id"
@@ -2701,12 +2784,16 @@ create_table "managed_groups", force: :cascade do |t|
   add_foreign_key "custom_filter_keywords", "custom_filters", on_delete: :cascade
   add_foreign_key "custom_filter_statuses", "custom_filters", on_delete: :cascade
   add_foreign_key "custom_filter_statuses", "statuses", on_delete: :cascade
+  add_foreign_key "custom_filter_tags", "accounts", on_delete: :cascade
+  add_foreign_key "custom_filter_tags", "custom_filters", on_delete: :cascade
   add_foreign_key "custom_filters", "accounts", on_delete: :cascade
   add_foreign_key "devices", "accounts", on_delete: :cascade
   add_foreign_key "devices", "oauth_access_tokens", column: "access_token_id", on_delete: :cascade
   add_foreign_key "domain_subscribes", "accounts", on_delete: :cascade
   add_foreign_key "domain_subscribes", "lists", on_delete: :cascade
   add_foreign_key "email_domain_blocks", "email_domain_blocks", column: "parent_id", on_delete: :cascade
+  add_foreign_key "emoji_mute_collections", "users", on_delete: :cascade
+  add_foreign_key "emoji_mutes", "users", on_delete: :cascade
   add_foreign_key "emoji_reactions", "accounts", on_delete: :cascade
   add_foreign_key "emoji_reactions", "custom_emojis", on_delete: :cascade
   add_foreign_key "emoji_reactions", "statuses", on_delete: :cascade
@@ -2827,10 +2914,14 @@ create_table "managed_groups", force: :cascade do |t|
   add_foreign_key "oauth_access_tokens", "users", column: "resource_owner_id", name: "fk_e84df68546", on_delete: :cascade
   add_foreign_key "oauth_applications", "users", column: "owner_id", name: "fk_b0988c7c0a", on_delete: :cascade
   add_foreign_key "one_time_keys", "devices", on_delete: :cascade
+  add_foreign_key "personal_emoji_sets", "users", on_delete: :cascade
   add_foreign_key "poll_votes", "accounts", on_delete: :cascade
   add_foreign_key "poll_votes", "polls", on_delete: :cascade
   add_foreign_key "polls", "accounts", on_delete: :cascade
   add_foreign_key "polls", "statuses", on_delete: :cascade
+  add_foreign_key "post_draft_media_attachments", "media_attachments", on_delete: :restrict
+  add_foreign_key "post_draft_media_attachments", "post_drafts", on_delete: :cascade
+  add_foreign_key "post_drafts", "accounts", on_delete: :cascade
   add_foreign_key "posting_identity_delegations", "accounts", column: "posting_account_id", on_delete: :cascade
   add_foreign_key "posting_identity_delegations", "users", column: "grantee_user_id", on_delete: :cascade
   add_foreign_key "posting_identity_delegations", "users", column: "grantor_user_id", on_delete: :cascade
@@ -2847,6 +2938,7 @@ create_table "managed_groups", force: :cascade do |t|
 
   add_foreign_key "posting_identity_link_requests", "users", column: "target_user_id", on_delete: :cascade
   add_foreign_key "preview_card_trends", "preview_cards", on_delete: :cascade
+  add_foreign_key "remote_status_expiry_markers", "accounts", on_delete: :cascade
   add_foreign_key "report_notes", "accounts", on_delete: :cascade
   add_foreign_key "report_notes", "reports", on_delete: :cascade
   add_foreign_key "reports", "accounts", column: "action_taken_by_account_id", name: "fk_bca45b75fd", on_delete: :nullify

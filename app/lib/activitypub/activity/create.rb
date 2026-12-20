@@ -60,9 +60,12 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     return reject_payload! if unsupported_object_type? || non_matching_uri_hosts?(@account.uri, object_uri) || tombstone_exists? || !related_to_local_activity? || reject_pattern?(content)
 
     with_redis_lock("create:#{object_uri}") do
-      return if delete_arrived_first?(object_uri) || poll_vote?
+      return if delete_arrived_first?(object_uri) || RemoteStatusExpiryMarker.recorded?(@account, object_uri)
 
       @status = find_existing_status
+
+      # A retained expired status is not a new post or a new audience delivery.
+      return if @status&.expired? || poll_vote?
 
       if @status.nil?
         process_status
@@ -188,9 +191,15 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
   end
 
   def find_existing_status
-    status   = status_from_uri(object_uri)
-    status ||= Status.find_by(uri: @object['atomUri']) if @object['atomUri'].present?
-    status if status&.account_id == @account.id
+    # Check the exact, actor-owned URI first, including retained expired rows.
+    # Keep the legacy local/fragment lookup and atomUri fallback for old posts.
+    status = Status.include_expired.find_by(uri: object_uri, account: @account)
+    return status if status
+
+    status = status_from_uri(object_uri) if object_uri.include?('#') || ActivityPub::TagManager.instance.local_uri?(object_uri)
+    return status if status&.account_id == @account.id
+
+    Status.include_expired.find_by(uri: @object['atomUri'], account: @account) if @object['atomUri'].present?
   end
 
   def process_status_params
@@ -363,16 +372,16 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     emoji.copy_permission  = case tag['copyPermission'] when 'allow', true, '1' then 'allow' when 'deny', false, '0' then 'deny' when 'conditional' then 'conditional' else 'none' end
     emoji.license          = tag['license']
     emoji.misskey_license  = value_or_hash_value(tag['_misskey_license'], 'freeText')
-    emoji.alternate_name   = tag['alternate_name']
+    emoji.alternate_name   = tag.key?('alternate_name') ? tag['alternate_name'] : tag['alternateName']
     emoji.ruby             = tag['ruby']
     emoji.aliases          = as_array(tag['keywords'])
     emoji.copyright_notice = tag['copyrightNotice']
     emoji.credit_text      = tag['creditText']
     emoji.usage_info       = tag['usageInfo']
-    emoji.related_links    = as_array(tag['relatedLink'])
+    emoji.related_links    = as_array(tag.key?('relatedLink') ? tag['relatedLink'] : tag['relatedLinks'])
     emoji.creator          = tag['creator']
     emoji.description      = tag['description']
-    emoji.is_based_on      = tag['isBasedOn']
+    emoji.is_based_on      = tag.key?('isBasedOn') ? tag['isBasedOn'] : tag['isBasedOnUrl']
     emoji.sensitive        = !!tag['sensitive']
     emoji.image_remote_url = tag['icon']['url']
     emoji.updated_at       = tag['updated'] if tag['updated']
