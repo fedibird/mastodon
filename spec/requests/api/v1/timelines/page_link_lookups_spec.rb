@@ -408,3 +408,58 @@ RSpec.describe REST::StatusSerializer, 'timeline tag links' do
     expect(TimelineLinkLookups.tag_url_for('a') { 'new' }).to eq('new')
   end
 end
+
+RSpec.describe Formatter::ProfileBodies do
+  subject(:cache) { described_class.new }
+
+  let(:formatter) { Formatter.instance }
+  let(:account) { Fabricate(:account, domain: 'remote.example') }
+
+  before do
+    stub_const('Formatter::PROFILE_BODIES', cache)
+    stub_const('Formatter::PROFILE_FRAGMENTS', Formatter::ProfileFragments.new)
+  end
+
+  def render_note(**options)
+    TimelineLinkLookups.for_page([]) { formatter.simplified_format(account, rest: true, **options) }
+  end
+
+  it 'keeps the exact parser output for plain text and skips repeat parsing' do
+    account.note = 'Plain &amp; simple'
+    expected = formatter.simplified_format(account, rest: true)
+    expect(render_note).to eq(expected)
+    expect(Nokogiri::HTML).not_to receive(:parse)
+    expect(render_note).to eq(expected)
+  end
+
+  it 'rechecks every href, lazily edits the correct anchors and never shares edits' do
+    first = 'https://first.example/path'
+    second = 'https://second.example/?a=1&b=2'
+    target = 'https://target.example/new'
+    account.note = %(<p><a href="#{first}">one</a><a href="https://second.example/?a=1&amp;b=2">two</a><a href="https://second.example/?a=1&amp;b=2">three</a></p>)
+    original = render_note
+    expect(original).to eq(formatter.simplified_format(account, rest: true))
+    redirects = { second => target }
+    edited = render_note(redirected_urls: redirects)
+    expect(edited).to eq(formatter.simplified_format(account, rest: true, redirected_urls: redirects))
+    expect(Nokogiri::HTML.fragment(edited).css('a').map { |node| node['href'] }).to eq([first, target, target])
+    expect(render_note).to eq(original)
+    account.note = '<p>changed</p>'
+    expect(render_note).to include('changed')
+  end
+
+  it 'bounds retained bodies and bypasses excessive anchor lists' do
+    stub_const('Formatter::ProfileBodies::MAX_ENTRIES', 1)
+    stub_const('Formatter::ProfileBodies::MAX_LINKS', 1)
+    first = 'first'.freeze
+    second = 'second'.freeze
+    cache.remember(first, 'one', [])
+    cache.remember(second, 'two', [])
+    expect(cache[first]).to be_nil
+    expect(cache[second].html).to be_frozen
+    expect(cache[second].hrefs).to be_frozen
+    cache.remember(first, 'many', [nil, nil])
+    expect(cache[first]).to be_nil
+    expect(cache[second].html).to eq('two')
+  end
+end
