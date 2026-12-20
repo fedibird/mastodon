@@ -61,6 +61,30 @@ RSpec.describe TimelineEmojis do
   end
 end
 
+RSpec.describe TimelineEmojis, 'multi-domain lookup' do
+  def post_for(domain, text)
+    Fabricate(:status, account: Fabricate(:account, domain: domain), text: text)
+  end
+
+  it 'matches exact remote pairs without requiring local codes or fetching the cross product' do
+    first = Fabricate(:custom_emoji, domain: 'a.example', shortcode: 'One')
+    second = Fabricate(:custom_emoji, domain: 'b.example', shortcode: 'two')
+    Fabricate(:custom_emoji, domain: 'a.example', shortcode: 'two')
+    Fabricate(:custom_emoji, domain: 'a.example', shortcode: 'one', disabled: true)
+    page = described_class.new([post_for('a.example', ':One::one:'), post_for('b.example', ':two:')])
+
+    expect(page.fetch(%w(one One), 'a.example')).to eq([first])
+    expect(page.fetch(['two'], 'b.example')).to eq([second])
+    expect(page.fetch(['two'], 'a.example') { :fallback }).to eq(:fallback)
+  end
+
+  it 'preserves the local-only lookup with missing codes' do
+    local = Fabricate(:custom_emoji, domain: nil, shortcode: 'local')
+    page = described_class.new([post_for(nil, ':local::absent:')])
+    expect(page.fetch(%w(local absent), nil)).to eq([local])
+  end
+end
+
 RSpec.describe TimelineEmojis, '#image_url' do
   let(:domain) { 'emoji.example' }
   let(:post) { Fabricate(:status, account: Fabricate(:account, domain: domain), text: ':blob:') }

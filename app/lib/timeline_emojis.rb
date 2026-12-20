@@ -66,10 +66,31 @@ class TimelineEmojis
   end
 
   def load_rows
-    # Group by domain to avoid the cross product of names and domains.
-    scope = @rows.keys.group_by(&:first).map do |domain, pairs|
-      CustomEmoji.where(domain: domain, shortcode: pairs.map(&:last))
-    end.reduce(:or)
-    @rows.merge!(scope.where(disabled: false).index_by { |emoji| [emoji.domain, emoji.shortcode] })
+    pairs = @rows.keys
+    domain = pairs.first.first
+    rows = if pairs.all? { |host, _| host == domain }
+             CustomEmoji.where(domain: domain, shortcode: pairs.map(&:last), disabled: false)
+           else
+             rows_across_domains(pairs)
+           end
+
+    @rows.merge!(rows.index_by { |emoji| [emoji.domain, emoji.shortcode] })
+  end
+
+  # Expand the two arrays in lockstep to use the (shortcode, domain) index
+  # without planning an OR branch per domain. Local domains are SQL NULL.
+  def rows_across_domains(pairs)
+    local, remote = pairs.partition { |host, _| host.nil? }
+    domains, codes = remote.transpose
+    sql = <<~SQL
+      SELECT custom_emojis.* FROM "custom_emojis"
+      JOIN unnest(ARRAY[?]::text[], ARRAY[?]::text[]) AS wanted(code, host)
+        ON custom_emojis.shortcode = wanted.code AND custom_emojis.domain = wanted.host
+      WHERE NOT custom_emojis.disabled
+      UNION ALL
+      SELECT custom_emojis.* FROM "custom_emojis"
+      WHERE domain IS NULL AND shortcode IN (?) AND NOT disabled
+    SQL
+    CustomEmoji.find_by_sql([sql, codes, domains, local.map(&:last)])
   end
 end
