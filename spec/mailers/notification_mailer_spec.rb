@@ -160,6 +160,12 @@ RSpec.describe NotificationMailer, type: :mailer do
       end
     end
 
+    it 'does not send a digest when the mention predates the explicit cutoff' do
+      mail = NotificationMailer.digest(receiver.account, since: 1.minute.from_now)
+
+      expect { mail.deliver_now }.not_to change(ActionMailer::Base.deliveries, :count)
+    end
+
     it 'includes activities since the receiver last signed in' do
       receiver.update!(last_emailed_at: nil, current_sign_in_at: '2000-03-01T00:00:00Z')
       mail = NotificationMailer.digest(receiver.account)

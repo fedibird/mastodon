@@ -49,7 +49,7 @@ data:
   {{- if .Values.mastodon.smtp.domain }}
   SMTP_DOMAIN: {{ .Values.mastodon.smtp.domain }}
   {{- end }}
-  {{- if .Values.mastodon.smtp.enable_starttls_auto }}
+  {{- if ne .Values.mastodon.smtp.enable_starttls_auto nil }}
   SMTP_ENABLE_STARTTLS_AUTO: {{ .Values.mastodon.smtp.enable_starttls_auto | quote }}
   {{- end }}
   {{- if .Values.mastodon.smtp.from_address }}

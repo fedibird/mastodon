@@ -18,7 +18,7 @@ module Mastodon
 
     def initialize(retry_after)
       @retry_after = retry_after.to_i
-      super(I18n.t('statuses.errors.reboost_cooldown', seconds: @retry_after))
+      super('reboost_cooldown')
     end
   end
 

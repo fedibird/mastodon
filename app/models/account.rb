@@ -105,11 +105,11 @@ class Account < ApplicationRecord
     trusted: 1,
   }.freeze
 
-  enum protocol: [:ostatus, :activitypub]
-  enum suspension_origin: [:local, :remote], _prefix: true
-  enum silence_mode: { soft: 0, hard: 1 }, _suffix: :silence_mode
-  enum searchability: { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200 }, _suffix: :searchability
-  enum priority: { default: 0, high: 1, low: 2 }, _suffix: true
+  enum :protocol, [:ostatus, :activitypub]
+  enum :suspension_origin, [:local, :remote], prefix: true
+  enum :silence_mode, { soft: 0, hard: 1 }, suffix: :silence_mode
+  enum :searchability, { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200 }, suffix: :searchability
+  enum :priority, { default: 0, high: 1, low: 2 }, suffix: true
 
   validates :username, presence: true
   validates_with UniqueUsernameValidator, if: -> { will_save_change_to_username? }
@@ -625,7 +625,7 @@ class Account < ApplicationRecord
       SQL
 
       records = find_by_sql([sql, { limit: limit, offset: offset }])
-      ActiveRecord::Associations::Preloader.new.preload(records, :account_stat)
+      ActiveRecord::Associations::Preloader.new(records: records, associations: :account_stat).call
       records
     end
 
@@ -673,7 +673,7 @@ class Account < ApplicationRecord
             end
 
       records = find_by_sql([sql, { account_id: account.id, limit: limit, offset: offset }])
-      ActiveRecord::Associations::Preloader.new.preload(records, :account_stat)
+      ActiveRecord::Associations::Preloader.new(records: records, associations: :account_stat).call
       records
     end
 
@@ -750,7 +750,7 @@ class Account < ApplicationRecord
   end
 
   def emojis_with_category
-    emojis.tap { |emojis| ActiveRecord::Associations::Preloader.new.preload(emojis, :category) }
+    emojis.tap { |emojis| ActiveRecord::Associations::Preloader.new(records: emojis, associations: :category).call }
   end
 
   before_create :generate_keys
@@ -787,7 +787,8 @@ class Account < ApplicationRecord
   end
 
   def emojifiable_text
-    [note, display_name, followed_message, fields.map(&:name), fields.map(&:value)].join(' ')
+    profile_fields = TimelineLinkLookups.profile(self, :fields) { fields }
+    [note, display_name, followed_message, profile_fields.map(&:name), profile_fields.map(&:value)].join(' ')
   end
 
   def clean_feed_manager

@@ -27,6 +27,7 @@
 .env.production
 .env.development
 /node_modules/
+/streaming/node_modules/
 /build/
 
 # Ignore Vagrant files
@@ -66,3 +67,6 @@ yarn-debug.log
 
 # Ignore Docker option files
 docker-compose.override.yml
+
+# Yarn installation state and local cache
+/.yarn/

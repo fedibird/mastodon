@@ -47,6 +47,20 @@ class ActivityPub::DeliveryWorker
     error                 = nil
 
     begin
+      # A DistributionWorker may have queued this Announce before an
+      # unreblog or replacement. Recheck the wrapper even on late retries.
+      if @options[:announce_status_id] && !Status.where(account_id: source_account_id).where.not(reblog_of_id: nil).exists?(id: @options[:announce_status_id])
+        @delivery_skip_reason = 'withdrawn_announce'
+        return false
+      end
+
+      # A later placement delivers this exact Undo in the ordered batch.
+      # A late standalone retry must not follow the replacement Announce.
+      if @options[:withdrawn_status_id] && replacement_owns_undo?(source_account_id)
+        @delivery_skip_reason = 'ordered_undo'
+        return false
+      end
+
       unless @options[:bypass_availability] || DeliveryFailureTracker.available?(inbox_url)
         @delivery_skip_reason = 'availability_suppression'
         return false
@@ -82,6 +96,11 @@ class ActivityPub::DeliveryWorker
   end
 
   private
+
+  def replacement_owns_undo?(account_id)
+    ReboostOperation.where(account_id: account_id, reblog_of_id: @options[:reblog_of_id], old_status_id: @options[:withdrawn_status_id])
+                    .where.not(new_status_id: nil).exists?
+  end
 
   def record_group_delivery_observation(error)
     PostingContext::GroupDeliveryObserver.record_attempt(

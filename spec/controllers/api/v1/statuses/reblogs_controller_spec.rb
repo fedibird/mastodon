@@ -52,6 +52,27 @@ describe Api::V1::Statuses::ReblogsController do
       end
     end
 
+    describe 'reboost preconditions' do
+      let(:status) { Fabricate(:status, account: user.account) }
+
+      it 'rejects a stale UI action without creating a public wrapper' do
+        post :create, params: { status_id: status.id, reboost: true, require_existing: true }
+        expect(response).to have_http_status(409)
+        expect(status.reblogs).to be_empty
+      end
+
+      it 'preserves the private wrapper on invalid visibility input' do
+        old = ReblogService.new.call(user.account, status, visibility: 'private')
+        travel 301.seconds do
+          [['public'], 'bad', '', 'direct', 'personal'].each do |visibility|
+            post :create, params: { status_id: status.id, reboost: true, visibility: visibility }
+            expect(response).to have_http_status(422)
+            expect(status.reblogs.reload.pluck(:id, :visibility)).to eq [[old.id, 'private']]
+          end
+        end
+      end
+    end
+
     describe 'POST #create with mutual visibility' do
       let(:status) { Fabricate(:status, account: user.account) }
       let(:mutual) { Fabricate(:account) }
@@ -195,7 +216,7 @@ describe Api::V1::Statuses::ReblogsController do
       end
 
       it 'decrements by one when other reblogs remain' do
-        ReblogService.new.call(Fabricate(:account), status)
+        ReblogService.new.call(Fabricate(:user).account, status)
         ReblogService.new.call(user.account, status)
         expect(status.reload.reblogs_count).to eq 2
 
@@ -226,7 +247,7 @@ describe Api::V1::Statuses::ReblogsController do
       end
 
       it 'keeps the current count when the status is not reblogged' do
-        ReblogService.new.call(Fabricate(:account), status)
+        ReblogService.new.call(Fabricate(:user).account, status)
         expect(status.reload.reblogs_count).to eq 1
 
         Sidekiq::Testing.fake! do

@@ -26,15 +26,20 @@ class ActivityPub::Activity::Undo < ActivityPub::Activity
   def handle_reference
     # Some implementations do not inline the object, and as we don't have a
     # global index, we have to guess what object it is.
-    return if object_uri.nil?
+    return unless object_uri.is_a?(String) && object_uri.present?
 
-    try_undo_announce || try_undo_accept || try_undo_follow || try_undo_like || try_undo_react || try_undo_block || delete_later!(object_uri)
+    with_redis_lock(Reboost::AnnounceLock.activity_key(@account.id, object_uri)) do
+      next if try_undo_announce || try_undo_accept || try_undo_follow || try_undo_like || try_undo_react || try_undo_block
+
+      # The referenced activity may not arrive until after the Redis TTL.
+      undo_known_announce(object_uri)
+    end
   end
 
   def try_undo_announce
     return false if object_uri.blank?
 
-    known = Status.include_expired.where.not(reblog_of_id: nil).exists?(uri: object_uri, account_id: @account.id)
+    known = Status.include_expired.with_discarded.where.not(reblog_of_id: nil).exists?(uri: object_uri, account_id: @account.id)
     known ||= RemoteReboostHold.exists?(account_id: @account.id, activity_uri: object_uri)
     known ||= ReboostAnnounceState.exists?(account_id: @account.id, uri: object_uri)
     return false unless known
@@ -87,10 +92,20 @@ class ActivityPub::Activity::Undo < ActivityPub::Activity
   end
 
   def undo_announce
-    return if object_uri.nil?
+    return unless object_uri.is_a?(String) && object_uri.present?
 
-    undo_known_announce(object_uri)
-    undo_known_announce(@object['atomUri']) if @object.is_a?(Hash) && @object['atomUri'].present? && @object['atomUri'] != object_uri
+    with_redis_lock(Reboost::AnnounceLock.activity_key(@account.id, object_uri)) do
+      next if try_undo_announce
+
+      undo_known_announce(object_uri)
+      # Only legacy, untracked wrappers may be addressed by an Atom alias.
+      atom_uri = @object['atomUri']
+      next unless atom_uri.is_a?(String) && atom_uri.present? && atom_uri != object_uri
+      next if ReboostAnnounceState.exists?(account_id: @account.id, uri: atom_uri)
+
+      legacy = Status.include_expired.where.not(reblog_of_id: nil).find_by(account: @account, uri: atom_uri)
+      undo_known_announce(atom_uri) if legacy
+    end
   end
 
   # An Undo names one Announce id. It removes that wrapper when it is still
@@ -99,22 +114,33 @@ class ActivityPub::Activity::Undo < ActivityPub::Activity
   def undo_known_announce(uri)
     return false if uri.blank?
 
-    status = Status.include_expired.where.not(reblog_of_id: nil).find_by(uri: uri, account: @account)
+    wrappers = Status.include_expired.with_discarded.where(account: @account, uri: uri).where.not(reblog_of_id: nil)
+    status = wrappers.first
     hold = RemoteReboostHold.find_by(account_id: @account.id, activity_uri: uri)
-    original_id = status&.reblog_of_id || hold&.reblog_of_id
+    original_id = status&.reblog_of_id || hold&.reblog_of_id || ReboostAnnounceState.where(account_id: @account.id, uri: uri).pick(:reblog_of_id)
     if original_id.nil?
       ReboostAnnounceState.supersede!(@account.id, uri)
-      RemoteReboostHold.where(account_id: @account.id, activity_uri: uri).delete_all
       delete_later!(uri)
       return false
     end
 
+    if @object.is_a?(Hash) && @object['object'].present?
+      return false unless status_from_uri(target_uri)&.id == original_id
+    end
+
     with_redis_lock(Reboost::AnnounceLock.key(@account.id, original_id)) do
-      current = Status.include_expired.find_by(account: @account, reblog_of_id: original_id)
-      RemoveStatusService.new.call(current) if current&.uri == uri
       ReboostAnnounceState.supersede!(@account.id, uri, reblog_of_id: original_id)
-      RemoteReboostHold.where(account_id: @account.id, activity_uri: uri).delete_all
+      RemoteReboostHold.where(account_id: @account.id, reblog_of_id: original_id, activity_uri: uri).delete_all
       delete_later!(uri)
+
+      # Discard happens before the distribution lock. A retry has to finish
+      # the exact same wrapper, even if a new one has become visible.
+      current = wrappers.find_by(reblog_of_id: original_id)
+      next unless current
+
+      retained = current.reported?
+      RemoveStatusService.new.call(current, skip_remote: true, preserve: retained)
+      Reboost::RetainedCount.release!(current.reblog, current) if retained
     end
     true
   end

@@ -14,12 +14,15 @@ let sharedConnection;
  * @property {function(): void} onConnect
  * @property {function(StreamEvent): void} onReceive
  * @property {function(): void} onDisconnect
+ * @property {function(): void} [onDispose]
+ * @property {boolean} disposed
+ * @property {boolean} attached
  */
 
 /**
   * @typedef StreamEvent
   * @property {string} event
-  * @property {object} payload
+  * @property {unknown} payload
   */
 
 /**
@@ -52,37 +55,125 @@ const removeSubscription = subscription => {
 
 /**
  * @param {Subscription} subscription
+ * @return {string}
  */
-const subscribe = ({ channelName, params, onConnect }) => {
-  const key = channelNameWithInlineParams(channelName, params);
+const subscriptionKey = subscription => channelNameWithInlineParams(subscription.channelName, subscription.params);
 
-  subscriptionCounters[key] = subscriptionCounters[key] || 0;
-
-  if (subscriptionCounters[key] === 0) {
-    sharedConnection.send(JSON.stringify({ type: 'subscribe', stream: channelName, ...params }));
+/**
+ * @param {'subscribe' | 'unsubscribe'} type
+ * @param {Subscription} subscription
+ */
+const sendSharedFrame = (type, subscription) => {
+  if (!sharedConnection || sharedConnection.readyState !== WebSocketClient.OPEN) {
+    return;
   }
 
-  subscriptionCounters[key] += 1;
-  onConnect();
+  sharedConnection.send(JSON.stringify({
+    type,
+    stream: subscription.channelName,
+    ...subscription.params,
+  }));
+};
+
+// Attaching counts this subscription on the current socket. A transport drop
+// clears that count because the server forgets channel subscriptions with the
+// socket; an explicit dispose decrements only this subscription.
+/**
+ * @param {Subscription} subscription
+ */
+const attachSubscription = subscription => {
+  if (subscription.disposed || subscription.attached) {
+    return;
+  }
+
+  const key = subscriptionKey(subscription);
+  const count = subscriptionCounters[key] || 0;
+
+  if (count === 0) {
+    sendSharedFrame('subscribe', subscription);
+  }
+
+  subscriptionCounters[key] = count + 1;
+  subscription.attached = true;
+  subscription.onConnect();
 };
 
 /**
  * @param {Subscription} subscription
  */
-const unsubscribe = ({ channelName, params, onDisconnect }) => {
-  const key = channelNameWithInlineParams(channelName, params);
-
-  subscriptionCounters[key] = subscriptionCounters[key] || 1;
-
-  if (subscriptionCounters[key] === 1 && sharedConnection.readyState === WebSocketClient.OPEN) {
-    sharedConnection.send(JSON.stringify({ type: 'unsubscribe', stream: channelName, ...params }));
+const detachSubscription = subscription => {
+  if (!subscription.attached) {
+    return;
   }
 
-  subscriptionCounters[key] -= 1;
-  onDisconnect();
+  const key = subscriptionKey(subscription);
+  const count = subscriptionCounters[key] || 0;
+
+  subscription.attached = false;
+
+  if (count <= 1) {
+    sendSharedFrame('unsubscribe', subscription);
+    delete subscriptionCounters[key];
+    return;
+  }
+
+  subscriptionCounters[key] = count - 1;
+};
+
+/**
+ * @param {Subscription} subscription
+ */
+const releaseSubscription = subscription => {
+  if (subscription.disposed) {
+    return;
+  }
+
+  subscription.disposed = true;
+  removeSubscription(subscription);
+  detachSubscription(subscription);
+
+  if (typeof subscription.onDispose === 'function') {
+    subscription.onDispose();
+  }
+};
+
+const failSharedTransport = () => {
+  /** @type {Record<string, boolean>} */
+  const notified = {};
+  const current = subscriptions.slice();
+
+  current.forEach(subscription => {
+    if (!subscription.attached) {
+      return;
+    }
+
+    const key = subscriptionKey(subscription);
+
+    if (!notified[key]) {
+      notified[key] = true;
+      sendSharedFrame('unsubscribe', subscription);
+    }
+  });
+
+  Object.keys(subscriptionCounters).forEach(key => {
+    delete subscriptionCounters[key];
+  });
+
+  current.forEach(subscription => {
+    subscription.attached = false;
+
+    if (!subscription.disposed) {
+      subscription.onDisconnect();
+    }
+  });
 };
 
 // Group feeds are separate channels for the same id when tagged differs.
+/**
+ * @param {string} channelName
+ * @param {Record<string, string>} params
+ * @param {readonly string[]} stream
+ */
 export const subscriptionMatchesStream = (channelName, params, stream) => {
   const streamChannelName = stream[0];
 
@@ -114,19 +205,25 @@ export const subscriptionMatchesStream = (channelName, params, stream) => {
 
 const sharedCallbacks = {
   connected () {
-    subscriptions.forEach(subscription => subscribe(subscription));
+    subscriptions.slice().forEach(subscription => attachSubscription(subscription));
   },
 
+  /** @param {StreamEvent & { stream: string[] }} data */
   received (data) {
     const { stream } = data;
+    const deliveries = subscriptions.filter(subscription => (
+      !subscription.disposed && subscriptionMatchesStream(subscription.channelName, subscription.params, stream)
+    ));
 
-    subscriptions.filter(({ channelName, params }) => subscriptionMatchesStream(channelName, params, stream)).forEach(subscription => {
-      subscription.onReceive(data);
+    deliveries.forEach(subscription => {
+      if (!subscription.disposed) {
+        subscription.onReceive(data);
+      }
     });
   },
 
   disconnected () {
-    subscriptions.forEach(subscription => unsubscribe(subscription));
+    failSharedTransport();
   },
 
   reconnected () {
@@ -149,37 +246,60 @@ const channelNameWithInlineParams = (channelName, params) => {
 /**
  * @param {string} channelName
  * @param {Object.<string, string>} params
- * @param {function(Function, Function): { onConnect: (function(): void), onReceive: (function(StreamEvent): void), onDisconnect: (function(): void) }} callbacks
- * @return {function(): void}
+ * @param {(dispatch: Function, getState: Function) => Pick<Subscription, 'onConnect' | 'onReceive' | 'onDisconnect' | 'onDispose'>} callbacks
+ * @return {(dispatch: Function, getState: () => { getIn(path: ['meta', 'streaming_api_base_url' | 'access_token']): string }) => () => void}
  */
 export const connectStream = (channelName, params, callbacks) => (dispatch, getState) => {
   const streamingAPIBaseURL = getState().getIn(['meta', 'streaming_api_base_url']);
   const accessToken = getState().getIn(['meta', 'access_token']);
-  const { onConnect, onReceive, onDisconnect } = callbacks(dispatch, getState);
+  const { onConnect, onReceive, onDisconnect, onDispose } = callbacks(dispatch, getState);
 
   // If we cannot use a websockets connection, we must fall back
   // to using individual connections for each channel
   if (!streamingAPIBaseURL.startsWith('ws')) {
+    let disposed = false;
+    /**
+     * @template {unknown[]} Args
+     * @param {(...args: Args) => void} fn
+     * @param {Args} args
+     */
+    const accept = (fn, ...args) => {
+      if (!disposed && typeof fn === 'function') {
+        fn(...args);
+      }
+    };
     const connection = createConnection(streamingAPIBaseURL, accessToken, channelNameWithInlineParams(channelName, params), {
       connected () {
-        onConnect();
+        accept(onConnect);
       },
 
       received (data) {
-        onReceive(data);
+        accept(onReceive, data);
       },
 
       disconnected () {
-        onDisconnect();
+        accept(onDisconnect);
       },
 
       reconnected () {
-        onConnect();
+        accept(onConnect);
       },
     });
 
     return () => {
-      connection.close();
+      if (disposed) {
+        return;
+      }
+
+      disposed = true;
+
+      try {
+        if (typeof onDispose === 'function') {
+          onDispose();
+        }
+      } finally {
+        connection.close();
+      }
     };
   }
 
@@ -189,6 +309,9 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
     onConnect,
     onReceive,
     onDisconnect,
+    onDispose,
+    disposed: false,
+    attached: false,
   };
 
   addSubscription(subscription);
@@ -199,12 +322,11 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
   if (!sharedConnection) {
     sharedConnection = /** @type {WebSocketClient} */ (createConnection(streamingAPIBaseURL, accessToken, '', sharedCallbacks));
   } else if (sharedConnection.readyState === WebSocketClient.OPEN) {
-    subscribe(subscription);
+    attachSubscription(subscription);
   }
 
   return () => {
-    removeSubscription(subscription);
-    unsubscribe(subscription);
+    releaseSubscription(subscription);
   };
 };
 
@@ -242,16 +364,19 @@ const handleEventSourceMessage = (e, received) => {
  * @param {string} streamingAPIBaseURL
  * @param {string} accessToken
  * @param {string} channelName
- * @param {{ connected: Function, received: function(StreamEvent): void, disconnected: Function, reconnected: Function }} callbacks
+ * @param {{ connected(): void, received(data: StreamEvent): void, disconnected(): void, reconnected(): void }} callbacks
  * @return {WebSocketClient | EventSource}
  */
 const createConnection = (streamingAPIBaseURL, accessToken, channelName, { connected, received, disconnected, reconnected }) => {
   const params = channelName.split('&');
 
-  channelName = params.shift();
+  channelName = /** @type {string} */ (params.shift());
 
   if (streamingAPIBaseURL.startsWith('ws')) {
-    const ws = new WebSocketClient(`${streamingAPIBaseURL}/api/v1/streaming/?${params.join('&')}`, accessToken);
+    // The client accepts a single protocol string as well as an array.
+    // Its bundled declaration only lists the array form.
+    /** @typedef {new (url: string, protocols: string | string[]) => WebSocketClient} ClientConstructor */
+    const ws = new (/** @type {ClientConstructor} */ (WebSocketClient))(`${streamingAPIBaseURL}/api/v1/streaming/?${params.join('&')}`, accessToken);
 
     ws.onopen      = connected;
     ws.onmessage   = e => received(JSON.parse(e.data));

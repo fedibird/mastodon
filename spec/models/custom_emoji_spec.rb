@@ -315,20 +315,6 @@ end
 RSpec.describe CustomEmoji, 'emoji reaction cache destroy lock', type: :model do
   self.use_transactional_tests = false
 
-  def with_dedicated_connection
-    pool = ActiveRecord::Base.connection_pool
-    pool.lock_thread = false
-    conn = pool.checkout
-    pool.instance_variable_get(:@thread_cached_conns)[Thread.current] = conn
-    yield
-  ensure
-    if conn
-      conn.rollback_db_transaction if conn.open_transactions.positive?
-      pool.instance_variable_get(:@thread_cached_conns)&.delete(Thread.current)
-      pool.checkin(conn)
-    end
-  end
-
   it 'holds the emoji row lock so a new reaction cannot commit ahead of the cascade' do
     custom_emoji = Fabricate(:custom_emoji, shortcode: 'lockmoji')
     account = Fabricate(:account)
@@ -344,9 +330,7 @@ RSpec.describe CustomEmoji, 'emoji reaction cache destroy lock', type: :model do
     insert_result = Queue.new
     destroyer = nil
     inserter = nil
-    pool = ActiveRecord::Base.connection_pool
-    pool.lock_thread = false
-    ActiveRecord::Base.clear_active_connections!
+    ActiveRecord::Base.connection_handler.clear_active_connections!
 
     allow(EmojiReactionCacheInvalidator).to receive(:mark_for_custom_emoji_ids).and_wrap_original do |original, *args|
       started << true
@@ -355,7 +339,7 @@ RSpec.describe CustomEmoji, 'emoji reaction cache destroy lock', type: :model do
     end
 
     destroyer = Thread.new do
-      with_dedicated_connection do
+      ConcurrentSpecConnections.with_connections do
         custom_emoji.destroy!
       end
     rescue StandardError => e
@@ -366,7 +350,7 @@ RSpec.describe CustomEmoji, 'emoji reaction cache destroy lock', type: :model do
     inserter_pid = Queue.new
 
     inserter = Thread.new do
-      with_dedicated_connection do
+      ConcurrentSpecConnections.with_connections do
         inserter_pid << ActiveRecord::Base.connection.raw_connection.backend_pid
         EmojiReaction.create!(account: account, status: late_status, name: custom_emoji.shortcode, custom_emoji_id: custom_emoji.id)
         insert_result << :committed
@@ -412,8 +396,7 @@ RSpec.describe CustomEmoji, 'emoji reaction cache destroy lock', type: :model do
     release << true if defined?(release) && release
     destroyer&.join(2)
     inserter&.join(2)
-    pool.lock_thread = true if defined?(pool) && pool
-    ActiveRecord::Base.clear_active_connections!
+    ActiveRecord::Base.connection_handler.clear_active_connections!
     if defined?(custom_emoji) && custom_emoji&.id
       EmojiReaction.where(custom_emoji_id: custom_emoji.id).delete_all
       CustomEmoji.where(id: custom_emoji.id).delete_all

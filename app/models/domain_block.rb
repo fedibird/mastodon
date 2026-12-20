@@ -20,7 +20,7 @@ class DomainBlock < ApplicationRecord
   include DomainNormalizable
   include DomainMaterializable
 
-  enum severity: [:silence, :suspend, :noop]
+  enum :severity, [:silence, :suspend, :noop]
 
   validates :domain, presence: true, uniqueness: true, domain: true
 

@@ -74,9 +74,12 @@ describe('emoji', () => {
         .toEqual('<span class="invisible">😄<br>😴</span><img draggable="false" class="emojione" alt="😇" title=":innocent:" src="/emoji/1f607.svg">');
     });
 
-    it('skips the textual presentation VS15 character', () => {
-      expect(emojify('✴︎')) // This is U+2734 EIGHT POINTED BLACK STAR then U+FE0E VARIATION SELECTOR-15
-        .toEqual('<img draggable="false" class="emojione" alt="✴" title=":eight_pointed_black_star:" src="/emoji/2734_border.svg">');
+    it('preserves text presentation with VS15 and still converts the next emoji', () => {
+      const image = '<img draggable="false" class="emojione" alt="✴" title=":eight_pointed_black_star:" src="/emoji/2734_border.svg">';
+
+      expect(emojify('✴')).toEqual(image);
+      expect(emojify('✴\uFE0E')).toEqual('✴\uFE0E');
+      expect(emojify('✴\uFE0E✴')).toEqual(`✴\uFE0E${image}`);
     });
 
     it('does an simple emoji properly', () => {

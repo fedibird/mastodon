@@ -1,16 +1,13 @@
 # frozen_string_literal: true
 
-module Reboost
-  COOLDOWN_SECONDS = 300 unless const_defined?(:COOLDOWN_SECONDS, false)
-  FEDERATION_GAP = 10.seconds unless const_defined?(:FEDERATION_GAP, false)
-end
-
 class Reboost::Placement
   include Payloadable
   include Redisable
   include Lockable
   include Reboost::FederationSchedule
   include Reboost::CreatedBoost
+
+  class Conflict < StandardError; end
 
   IDEMPOTENCY_TTL = 3600
 
@@ -21,6 +18,12 @@ class Reboost::Placement
   end
 
   def call
+    if options[:reboost] && !reboost_allowed?
+      raise Mastodon::ReboostDisabledError, I18n.t('statuses.errors.reboost_disabled')
+    end
+
+    raise Mastodon::InvalidParameterError, 'Idempotency-Key too long' if options[:idempotency].to_s.bytesize > 255
+
     duplicate = idempotent_result
     return duplicate if duplicate
 
@@ -77,7 +80,7 @@ class Reboost::Placement
       return
     end
 
-    unless StatusPolicy.new(account, original).reblog?
+    if account.user&.setting_disable_reactions || !StatusPolicy.new(account, original).reblog?
       fail_open!(operation, 'not_permitted')
       return
     end
@@ -112,14 +115,17 @@ class Reboost::Placement
     linked = resume_unlinked_wrapper!
     return linked if linked
 
+    # An unrecognized key must never receive another request's success.
+    # Otherwise a later retry of that key would create a second replacement.
+    if options[:idempotency].present? && !resumed_operation && ReboostOperation.open.exists?(account_id: account.id, reblog_of_id: original.id)
+      raise Conflict
+    end
+
     joined = Reboost::OpenOperation.join!(account: account, original_id: original.id, resumed_operation_id: options[:resumed_operation_id])
     return ensure_joined!(joined) if joined
 
-    if options[:reboost] && !reboost_allowed?
-      raise Mastodon::ReboostDisabledError, I18n.t('statuses.errors.reboost_disabled')
-    end
-
     existing = account.statuses.find_by(reblog: original)
+    raise Conflict if options[:require_existing] && existing.nil? && !resumed_operation
     return finish_idempotent(existing) if existing && !options[:reboost]
 
     visibility = resolved_visibility(existing)
@@ -157,12 +163,21 @@ class Reboost::Placement
   rescue Mastodon::ReboostPendingError
     raise
   rescue ActiveRecord::RecordInvalid, Mastodon::ValidationError => e
-    recover_failed_create!(existing, e)
+    recover_failed_create!(existing, e) if @recovery || resumed_operation || @retired_id
     raise
   end
 
   def clear_previous!(existing, discarded, visibility, audience)
-    if existing.nil? && discarded
+    if existing.nil? && withdrawal
+      @retired_id = withdrawal.old_status_id
+      @undo_payload = withdrawal.undo_payload
+      @undo_inboxes = withdrawal.undo_inboxes
+      begin
+        Reboost::Withdrawal.finish!(withdrawal.id) if withdrawal.state == 'withdrawing'
+      rescue Mastodon::RaceConditionError
+        raise_pending!(discarded, visibility, audience)
+      end
+    elsif existing.nil? && discarded
       snapshot_undo!(discarded)
       raise_pending!(discarded, visibility, inherited_audience(discarded)) unless finish_removal!(discarded)
     elsif existing
@@ -193,7 +208,7 @@ class Reboost::Placement
   def ensure_visibility!(visibility)
     ExternalBridge::Visibility.reject_composable!(visibility)
     prohibited = account.user&.setting_prohibited_visibilities&.filter(&:present?)
-    return unless prohibited&.include?(visibility) || visibility == 'personal'
+    return if Status.composable_visibility?(visibility) && !%w(direct personal).include?(visibility) && !prohibited&.include?(visibility)
 
     raise Mastodon::ValidationError, I18n.t('status_prohibit.validations.prohibited_visibilities')
   end
@@ -206,8 +221,24 @@ class Reboost::Placement
     @remaining_seconds ||= ReboostCooldown.remaining_seconds(account.id, original.id)
   end
 
+  # A reported, older wrapper may be kept after a later one has already
+  # been removed. Only use a receipt for the most recent withdrawal.
+  def withdrawal
+    return @withdrawal if defined?(@withdrawal)
+
+    receipts = ReboostOperation.where(account_id: account.id, reblog_of_id: original.id)
+    receipts = receipts.where(old_status_id: resumed_operation.old_status_id).where.not(id: resumed_operation.id) if resumed_operation
+    latest = receipts.order(id: :desc).first
+    @withdrawal = if latest&.error_code == 'unreblogged' && latest.undo_payload.present? && latest.old_status_id.present?
+                    receipts.find_by(state: 'withdrawing', old_status_id: latest.old_status_id) || latest
+                  end
+  end
+
   def discarded_reblog
-    Status.unscoped.where(account_id: account.id, reblog_of_id: original.id).where.not(deleted_at: nil).order(id: :desc).first
+    rows = Status.unscoped.where(account_id: account.id, reblog_of_id: original.id).where.not(deleted_at: nil)
+    return rows.find_by(id: withdrawal.old_status_id) if withdrawal
+
+    rows.order(id: :desc).first
   end
 
   def finish_removal!(discarded)
@@ -231,7 +262,7 @@ class Reboost::Placement
     operation.assign_attributes(
       account: account,
       reblog_of_id: original.id,
-      old_status_id: discarded.id,
+      old_status_id: discarded&.id || @retired_id,
       state: 'pending',
       visibility: visibility,
       circle_id: @resolved_circle&.id || options[:circle_id],
@@ -321,6 +352,7 @@ class Reboost::Placement
       undo_inboxes: @undo_inboxes.nil? ? Array(operation.undo_inboxes) : @undo_inboxes,
       removal_finished_at: Time.current
     )
+    operation.idempotency_key ||= options[:idempotency]
     operation.save!
     @recovery = operation
     operation
@@ -415,37 +447,49 @@ class Reboost::Placement
     @retired_id = status.id
     return unless status.local?
 
-    @undo_inboxes = StatusReachFinder.new(status, unsafe: true).inboxes
+    @undo_inboxes = Reboost::Withdrawal.undo_inboxes(status)
     @undo_payload = Oj.dump(serialize_payload(status, ActivityPub::UndoAnnounceSerializer, signer: status.account))
   end
 
   def finish_idempotent(status)
+    persist_result_key!(status)
     remember_idempotency!(status)
     status
+  end
+
+  def persist_result_key!(status)
+    return if options[:idempotency].blank?
+
+    ReboostOperation.create!(account: account, reblog_of_id: original.id, new_status_id: status.id,
+                             idempotency_key: options[:idempotency], state: 'completed',
+                             reboost: options[:reboost] == true, completed_at: Time.current)
   end
 
   def idempotent_result
     key = options[:idempotency].presence
     return if key.blank?
 
-    cached = RedisConfiguration.with { |redis| redis.get(idempotency_key(key)) }
-    return if cached.blank?
+    operation = ReboostOperation.find_by(account_id: account.id, idempotency_key: key)
+    if operation
+      raise Conflict unless operation.reblog_of_id == original.id
+      return if options[:resumed_operation_id] == operation.id
+      raise Mastodon::ReboostPendingError, operation if operation.state == 'pending'
+      raise Conflict unless %w(completed federating).include?(operation.state)
 
-    if cached.start_with?('status:')
-      status = Status.find_by(id: cached.delete_prefix('status:'))
-      ensure_federating!(status)
-      status
-    elsif cached.start_with?('operation:')
-      operation = ReboostOperation.find_by(id: cached.delete_prefix('operation:'))
-      if operation && !operation.terminal?
-        # The resume of this same row must not treat its own cache entry as a duplicate.
-        return if options[:resumed_operation_id].to_s == operation.id.to_s
+      status_id = operation.new_status_id
+    else
+      cached = RedisConfiguration.with { |redis| redis.get(idempotency_key(key)) }
+      return if cached.blank?
+      raise Conflict unless cached.start_with?('status:')
 
-        raise Mastodon::ReboostPendingError, operation
-      end
-
-      operation&.new_status_id && Status.find_by(id: operation.new_status_id)
+      status_id = cached.delete_prefix('status:')
     end
+
+    status = Status.find_by(id: status_id, account_id: account.id, reblog_of_id: original.id)
+    raise Conflict if status.nil?
+
+    ensure_federating!(status)
+    status
   end
 
   def remember_idempotency!(record)
