@@ -10,6 +10,7 @@ RSpec.shared_context 'domain page fixtures' do
   let(:feed) { PublicFeed.new(viewer, domain: domain) }
 
   before do
+    stub_const('PublicFeed::DomainPage::FAST_SPAN', 0)
     stub_const('PublicFeed::DomainPage::PROBE_SIZE', 2)
     stub_const('PublicFeed::DomainPage::MAX_PROBE_SIZE', 4)
     stub_const('PublicFeed::DomainPage::BATCH_SIZE', 2)
@@ -134,5 +135,33 @@ RSpec.describe PublicFeed::DomainPage, 'range selection' do
     last = Fabricate(:status, account: author)
     expect_any_instance_of(described_class).to receive(:domain_ids).and_call_original
     expect(page_ids).to eq([last.id, posts.last.id, posts[1].id])
+  end
+end
+
+RSpec.describe PublicFeed::DomainPage, 'initial interval' do
+  include_context 'domain page fixtures'
+
+  it 'fills active pages in either direction without a row-count probe' do
+    stub_const('PublicFeed::DomainPage::FAST_SPAN', 1 << 40)
+    posts = Array.new(6) { Fabricate(:status, account: author) }
+    expect_any_instance_of(described_class).not_to receive(:append_records)
+    page_ids(feed, max: posts.last.id, since: posts.first.id)
+    page_ids(feed, min: posts.first.id, max: posts.last.id)
+    page_ids(feed, min: posts[2].id, max: posts[4].id)
+  end
+
+  it 'resumes strictly beyond an included edge without skipping sparse IDs' do
+    posts = Array.new(6) { Fabricate(:status, account: author) }
+    stub_const('PublicFeed::DomainPage::FAST_SPAN', posts[5].id - posts[4].id)
+    expect(page_ids).to eq(posts.last(3).reverse.map(&:id))
+    stub_const('PublicFeed::DomainPage::FAST_SPAN', posts[2].id - posts[1].id)
+    expect(page_ids(feed, min: posts.first.id)).to eq(posts[1..3].reverse.map(&:id))
+  end
+
+  it 'restores a minute-valued outer timeout after an empty interval' do
+    author
+    Status.connection.execute("SET LOCAL statement_timeout = '2min'")
+    expect(feed.get(3)).to be_empty
+    expect(Status.connection.select_value('SHOW statement_timeout')).to eq('2min')
   end
 end
