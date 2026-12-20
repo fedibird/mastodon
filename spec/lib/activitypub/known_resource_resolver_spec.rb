@@ -19,6 +19,22 @@ RSpec.describe ActivityPub::KnownResourceResolver do
       expect(described_class.statuses_for([public_url])[public_url]).to eq(canonical)
     end
 
+    it 'keeps exact actor ids ahead of competing aliases and leaves ambiguous ids to the caller' do
+      url = 'https://remote.test/@bob'
+      actor = Fabricate(:account, domain: 'remote.test', uri: url)
+      Fabricate(:account, domain: 'remote.test', uri: 'https://remote.test/other', url: url)
+      expect(described_class.accounts_for([url])).to eq(url => actor)
+
+      Fabricate(:account, domain: 'remote.test', uri: url)
+      expect(described_class.accounts_for([url, 'https://remote.test/missing'])).not_to have_key(url)
+    end
+
+    it 'rechecks a page with more matches than the combined lookup limit' do
+      url = 'https://remote.test/shared'
+      3.times { |i| Fabricate(:account, domain: 'remote.test', uri: "https://remote.test/users/#{i}", url: url) }
+      expect(described_class.accounts_for([url])).to eq(url => nil)
+    end
+
     it 'does not choose ambiguous profiles, third-party claims, or cross-port aliases' do
       matched = Fabricate(:account, domain: 'remote.test', uri: 'https://remote.test/users/m', url: 'https://remote.test/@m')
       urls = [matched.uri, matched.url, 'https://remote.test/@shared', 'https://other.test/profile', 'https://remote.test:8443/@a']
