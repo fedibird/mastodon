@@ -13,7 +13,7 @@ import { fetchRelationshipsSuccess } from './accounts';
 import { normalizeFilterResult } from './importer/normalizer';
 import { me } from '../initial_state';
 import { receiveExternalLinkBoostChanged } from './external_boosts';
-import { noteExternalStatusStream, receiveExternalFeedChanged, reconcileExternalFeedView, resumeExternalFeedViews } from './external_feeds';
+import { externalFeedOutagePending, noteExternalFeedOutage, noteExternalStatusStream, receiveExternalFeedChanged, reconcileExternalFeedView, resumeExternalFeedViews } from './external_feeds';
 import { isExternalStatus } from '../external_feeds/reconcile';
 import {
   MIX_STREAM_READY,
@@ -625,6 +625,8 @@ export function openMixStream(columnKey, mix) {
 
             const current = readColumn(getState, columnKey);
             const wasDown = current && (current.getIn(['live', stream.key, 'syncState']) === 'disconnected' || current.getIn(['live', stream.key, 'syncState']) === 'reconnecting');
+            const channelState = channelId && current && current.getIn(['live', stream.key, 'channels', channelId]);
+            const thisChannelWasDown = channelState === 'disconnected' || (!channelId && wasDown);
 
             dispatch({
               type: MIX_STREAM_CONNECT,
@@ -636,12 +638,23 @@ export function openMixStream(columnKey, mix) {
             });
 
             const after = readColumn(getState, columnKey);
+            const feedKey = `mix:${columnKey}`;
+            const recovered = wasDown && after && after.getIn(['live', stream.key, 'syncState']) === 'connected';
+            const feedAudit = recovered || (thisChannelWasDown && externalFeedOutagePending(feedKey));
 
-            if (wasDown && after && after.getIn(['live', stream.key, 'syncState']) === 'connected') {
-              dispatch(reconcileMixSource(columnKey, stream.key));
-              dispatch(resumeExternalFeedViews({ keys: [`mix:${columnKey}`] }));
+            // The external audit follows the channel that was down. A sibling
+            // that has never disconnected does not consume that outage.
+            // The ordinary REST catch-up stays on the one transition back to
+            // `connected`, so two channels of the same source do not each
+            // start a page.
+            if (feedAudit) {
+              dispatch(resumeExternalFeedViews({ cause: 'recheck', keys: [feedKey] }));
             } else {
-              dispatch(reconcileExternalFeedView(`mix:${columnKey}`));
+              dispatch(reconcileExternalFeedView(feedKey));
+            }
+
+            if (recovered) {
+              dispatch(reconcileMixSource(columnKey, stream.key));
             }
           },
 
@@ -650,6 +663,7 @@ export function openMixStream(columnKey, mix) {
               return;
             }
 
+            noteExternalFeedOutage({ keys: [`mix:${columnKey}`] });
             dispatch({
               type: MIX_STREAM_DISCONNECT,
               columnKey,

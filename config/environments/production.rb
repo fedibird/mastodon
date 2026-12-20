@@ -1,3 +1,5 @@
+require_relative '../smtp_starttls'
+
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
 
@@ -14,6 +16,18 @@ Rails.application.configure do
   config.consider_all_requests_local       = false
   config.action_controller.perform_caching = true
   config.action_controller.asset_host      = ENV['CDN_HOST'] if ENV['CDN_HOST'].present?
+
+  if ENV.key?('FEDIBIRD_VITE_MANIFEST')
+    require_relative '../../lib/vite/release'
+
+    config.x.vite_build = Vite::Release.new(
+      ENV.fetch('FEDIBIRD_VITE_MANIFEST'),
+      asset_host: ENV['CDN_HOST'].presence || "https://#{ENV['WEB_DOMAIN'].presence || ENV.fetch('LOCAL_DOMAIN')}",
+      locales: config.i18n.available_locales,
+      themes: YAML.safe_load_file(Rails.root.join('config', 'themes.yml')).keys
+    )
+    Webpacker::Helper.prepend(Vite::PackHelper)
+  end
 
   # Ensures that a master key has been made available in either ENV["RAILS_MASTER_KEY"]
   # or in config/master.key. This key is used to decrypt credentials (and other encrypted files).
@@ -107,7 +121,7 @@ Rails.application.configure do
     :authentication       => ENV['SMTP_AUTH_METHOD'] == 'none' ? nil : ENV['SMTP_AUTH_METHOD'] || :plain,
     :ca_file              => ENV['SMTP_CA_FILE'].presence,
     :openssl_verify_mode  => ENV['SMTP_OPENSSL_VERIFY_MODE'],
-    :enable_starttls_auto => ENV['SMTP_ENABLE_STARTTLS_AUTO'] || true,
+    :enable_starttls_auto => SmtpStarttls.enabled?('SMTP_ENABLE_STARTTLS_AUTO'),
     :tls                  => ENV['SMTP_TLS'].presence,
     :ssl                  => ENV['SMTP_SSL'].presence,
   }
@@ -121,7 +135,7 @@ Rails.application.configure do
     :authentication       => ENV['SECOND_SMTP_AUTH_METHOD'] == 'none' ? nil : ENV['SMTP_AUTH_METHOD'] || :plain,
     :ca_file              => ENV['SECOND_SMTP_CA_FILE'].presence,
     :openssl_verify_mode  => ENV['SECOND_SMTP_OPENSSL_VERIFY_MODE'],
-    :enable_starttls_auto => ENV['SECOND_SMTP_ENABLE_STARTTLS_AUTO'] || true,
+    :enable_starttls_auto => SmtpStarttls.enabled?('SECOND_SMTP_ENABLE_STARTTLS_AUTO'),
     :tls                  => ENV['SECOND_SMTP_TLS'].presence,
     :ssl                  => ENV['SECOND_SMTP_SSL'].presence,
   }

@@ -278,7 +278,9 @@ describe('external status media with the real gallery', () => {
     expect(container.innerHTML).not.toContain('https://cdn.example/clip.mp4');
     expect(container.innerHTML).not.toContain('https://cb.example/system/still-small.png');
     expect(container.innerHTML).not.toContain('https://cb.example/system/clip.jpg');
-    expect(container.querySelector('.media-gallery').style.height).toBe('110px');
+    const gallery = container.querySelector('.media-gallery');
+    expect(gallery.style.aspectRatio).toBe(String(16 / 9));
+    expect(gallery.style.height).toBe('');
     expect(screen.getAllByText('Sensitive content').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Sensitive content' })[0]);
@@ -333,7 +335,9 @@ describe('external status media with the real gallery', () => {
 
     expect(hidden.container.querySelector('img')).toBeNull();
     expect(hidden.container.querySelector('video')).toBeNull();
-    expect(hidden.container.querySelector('.media-gallery').style.height).toBe('300px');
+    const gallery = hidden.container.querySelector('.media-gallery');
+    expect(gallery.style.aspectRatio).toBe(String(16 / 9));
+    expect(gallery.style.height).toBe('');
     expect(screen.getAllByText('Media hidden').length).toBeGreaterThan(0);
 
     hidden.rerender(

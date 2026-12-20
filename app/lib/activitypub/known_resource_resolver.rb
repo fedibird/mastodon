@@ -8,6 +8,37 @@
 class ActivityPub::KnownResourceResolver
   MASTODON_STATUS_URL_RE = %r{\A/@(?<username>#{Account::USERNAME_RE})/(?:statuses/)?(?<status_id>[0-9a-zA-Z]+)\z}.freeze
 
+  # Only for remote URLs. Local routes and shared-cache hits are handled
+  # before this point. Never query statuses.url or accept it as an identity.
+  def self.statuses_for(urls)
+    return {} if urls.empty?
+
+    aliases = urls.index_with { |url| new(url).mastodon_status_uri if url.include?('/@') }
+    records = Status.where(uri: urls + aliases.values.compact).preload(account: :moved_to_account).index_by(&:uri)
+    urls.index_with do |url|
+      candidate = records[aliases[url]]
+      records[url] || (candidate if candidate&.url == url)
+    end
+  end
+
+  def self.accounts_for(urls)
+    return {} if urls.empty?
+
+    # The URI index for accounts isn't unique. Leave ambiguous URI matches
+    # to the single lookup rather than changing which record is returned.
+    exact = Account.where(uri: urls).preload(:moved_to_account).group_by(&:uri)
+    missing = urls - exact.keys
+    ids = Account.where(url: missing).group(:url).having('COUNT(*) = 1').select('MIN(accounts.id)')
+    profiles = Account.where(id: ids).preload(:moved_to_account).index_by(&:url) unless missing.empty?
+
+    result = missing.index_with do |url|
+      account = profiles[url]
+      account if account && new(url).profile_matches?(account)
+    end
+    exact.each { |url, matches| result[url] = matches.first if matches.one? }
+    result
+  end
+
   def initialize(url)
     @url = url
   end
@@ -40,10 +71,12 @@ class ActivityPub::KnownResourceResolver
     return unless candidates.one?
 
     account = candidates.first
-    account if same_origin?(@url, account.uri)
+    account if profile_matches?(account)
   end
 
-  private
+  def profile_matches?(account)
+    same_origin?(@url, account.uri)
+  end
 
   def mastodon_status_uri
     parsed = web_url(@url)
@@ -55,6 +88,8 @@ class ActivityPub::KnownResourceResolver
     parsed.path = "/users/#{match[:username]}/statuses/#{match[:status_id]}"
     parsed.to_s
   end
+
+  private
 
   def same_origin?(first_url, second_url)
     first  = web_url(first_url)

@@ -13,7 +13,6 @@ RSpec.describe 'External media GC shared-asset race' do
   let(:png) { Rails.root.join('spec', 'fixtures', 'files', 'emojo.png').binread }
 
   before do
-    ActiveRecord::Base.connection_pool.lock_thread = false
     @user = Fabricate(:user)
     @other = Fabricate(:user)
     enable_external_bridge_rss!(@user, @other)
@@ -24,7 +23,6 @@ RSpec.describe 'External media GC shared-asset race' do
   after do
     release_thread_redis!
     cleanup!
-    ActiveRecord::Base.connection_pool.lock_thread = true
     Setting.external_bridge_rss = false
     Setting.external_bridge_rss_testers = ''
   end
