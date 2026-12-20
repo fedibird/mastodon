@@ -165,3 +165,17 @@ RSpec.describe PublicFeed::DomainPage, 'initial interval' do
     expect(Status.connection.select_value('SHOW statement_timeout')).to eq('2min')
   end
 end
+
+RSpec.describe PublicFeed::DomainPage, 'default probe span' do
+  it 'includes the thirty-minute edge in both directions without a refill' do
+    author = Fabricate(:account, domain: 'active.example')
+    feed = PublicFeed.new(nil, domain: author.domain)
+    start_id = 110_000_000_000_000_000
+    ids = [0, 16, 30].map { |minutes| start_id + ((minutes * 60 * 1_000) << 16) }
+    ids.each { |id| Fabricate(:status, id: id, account: author) }
+
+    expect_any_instance_of(described_class).not_to receive(:append_records)
+    expect(feed.get(3, ids.last + 1).map(&:id)).to eq(ids.reverse)
+    expect(feed.get(3, nil, nil, ids.first - 1).map(&:id)).to eq(ids.reverse)
+  end
+end
