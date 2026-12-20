@@ -15,7 +15,7 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
   # Process-local, bounded memoization of syntax only. Never retain models,
   # resolved targets, viewer state or a mutable Addressable::URI.
   class ProfileLinks
-    MAX_ENTRIES = 1024
+    MAX_ENTRIES = 2048
     MAX_BYTES = 1024
 
     Link = Data.define(:url, :host, :port, :fragment) do
@@ -33,6 +33,7 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
       return yield if url.bytesize > MAX_BYTES
 
       cached = @lock.synchronize { @entries[url] }
+      ProfileCacheMetrics.counts&.record(:links, cached)
       return cached if cached
 
       uri = yield

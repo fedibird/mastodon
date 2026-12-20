@@ -13,7 +13,7 @@ class Formatter
   # Only the strict sanitizer's output is independent of the viewer and
   # current link targets. Keep it local to this process and code version.
   class ProfileFragments
-    MAX_ENTRIES = 1024
+    MAX_ENTRIES = 2048
     MAX_BYTES = 4096
 
     def initialize
@@ -27,6 +27,7 @@ class Formatter
       source = html.frozen? ? html : html.dup.freeze
       key = Digest::SHA256.digest(source)
       cached = @lock.synchronize { @entries[key] }
+      ProfileCacheMetrics.counts&.record(:fragments, cached)
       return cached if cached
 
       clean = yield(source)
@@ -47,7 +48,7 @@ class Formatter
   # the original parser output, never a DOM or a resolved link decision.
   class ProfileBodies
     Body = Data.define(:html, :hrefs)
-    MAX_ENTRIES = 512
+    MAX_ENTRIES = 1024
     MAX_LINKS = 32
 
     def initialize
@@ -56,7 +57,9 @@ class Formatter
     end
 
     def [](source)
-      @lock.synchronize { @entries[source] }
+      cached = @lock.synchronize { @entries[source] }
+      ProfileCacheMetrics.counts&.record(:bodies, cached)
+      cached
     end
 
     def remember(source, html, anchors)

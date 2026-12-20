@@ -5,6 +5,8 @@ class Api::V1::Timelines::PublicController < Api::BaseController
   before_action :require_user!, only: [:show], if: :require_auth?
   after_action :insert_pagination_headers, unless: -> { @statuses.empty? }
 
+  around_action :measure_profile_cache, only: :show
+
   def show
     cache_if_unauthenticated!
     @statuses = load_statuses
@@ -13,6 +15,12 @@ class Api::V1::Timelines::PublicController < Api::BaseController
   end
 
   private
+
+  def measure_profile_cache(&block)
+    return yield if doorkeeper_token || current_user || compact? || truthy_param?(:local) || truthy_param?(:remote) || params[:domain]
+
+    ProfileCacheMetrics.measure(-> { @statuses.size }, &block)
+  end
 
   def render_statuses
     if compact?
