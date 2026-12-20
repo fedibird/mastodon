@@ -25,7 +25,7 @@
 class ModerationSubject < ApplicationRecord
   self.table_name = 'moderation_subjects'
 
-  enum origin: { local: 0, remote: 1 }, _suffix: :origin
+  enum :origin, { local: 0, remote: 1 }, suffix: :origin
 
   belongs_to :account, optional: true
 

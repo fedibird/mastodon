@@ -8,6 +8,7 @@ class AccountRelationshipsPresenter
   def initialize(account_ids, current_account_id, **options)
     @account_ids        = account_ids.map { |a| a.is_a?(Account) ? a.id : a.to_i }.uniq
     @current_account_id = current_account_id
+    @batch_cache = options[:batch_cache] && current_account_id.present? && @account_ids.many?
 
     @following            = cached[:following]
     @showing_reblogs      = cached[:showing_reblogs]
@@ -27,9 +28,7 @@ class AccountRelationshipsPresenter
     @account_note         = cached[:account_note]
     @languages            = cached[:languages]
 
-    # Cache hits are already merged. The statement only fills uncached ids, so an
-    # empty uncached set would bind IN (NULL) and throw the result away.
-    if current_account_id.present? && @uncached_account_ids.present?
+    if current_account_id.present? && @uncached_account_ids.any?
       result = ActiveRecord::Base.connection.select_all(ActiveRecord::Base.sanitize_sql_array([<<-SQL.squish, account_ids: @uncached_account_ids, current_account_id: @current_account_id])).to_a.first
       with
         followings as (select * from follows where account_id = :current_account_id and target_account_id in (:account_ids)),
@@ -144,9 +143,7 @@ class AccountRelationshipsPresenter
 
     @uncached_account_ids = []
 
-    @account_ids.each do |account_id|
-      maps_for_account = Rails.cache.read("relationship:#{@current_account_id}:#{account_id}")
-
+    each_cached_relationship do |account_id, maps_for_account|
       if maps_for_account.is_a?(Hash) && maps_for_account.key?(:notifying_reblogs)
         @cached.deep_merge!(maps_for_account)
       else
@@ -155,6 +152,21 @@ class AccountRelationshipsPresenter
     end
 
     @cached
+  end
+
+  def each_cached_relationship
+    unless @batch_cache
+      @account_ids.each { |id| yield id, Rails.cache.read("relationship:#{@current_account_id}:#{id}") }
+      return
+    end
+
+    # Keep viewer scope and input order. Leave missing or old-format entries
+    # to the existing SQL path and its per-account cache invalidation rules.
+    @account_ids.each_slice(100) do |ids|
+      keys = ids.index_with { |id| "relationship:#{@current_account_id}:#{id}" }
+      hits = Rails.cache.read_multi(*keys.values)
+      keys.each { |id, key| yield id, hits[key] }
+    end
   end
 
   def cache_uncached!

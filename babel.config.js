@@ -23,6 +23,12 @@ module.exports = (api) => {
     ],
     overrides: [
       {
+        test: /\.tsx?$/,
+        presets: [
+          ['@babel/preset-typescript', { onlyRemoveTypeImports: true }],
+        ],
+      },
+      {
         test: /tesseract\.js/,
         presets: [
           ['@babel/env', { ...envOptions, modules: 'commonjs' }],

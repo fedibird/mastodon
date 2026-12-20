@@ -5,6 +5,7 @@ require 'open3'
 require 'tmpdir'
 require 'yaml'
 require 'fileutils'
+require_relative '../../script/settings_service_catalog/extract'
 
 class CheckSettingsServiceCatalogTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
@@ -16,9 +17,9 @@ class CheckSettingsServiceCatalogTest < Minitest::Test
     assert status.success?, output
     assert_match(/entries: 279/, output)
     assert_match(/duplicate keys: 0/, output)
-    assert_match(/"site"=>54/, output)
-    assert_match(/"inferred"=>23/, output)
-    assert_match(/"verified"=>253/, output)
+    assert_match(/"site"\s*=>\s*54\b/, output)
+    assert_match(/"inferred"\s*=>\s*23\b/, output)
+    assert_match(/"verified"\s*=>\s*253\b/, output)
     assert_match(/unresolved_entries: 3/, output)
     assert_match(/unresolved_questions: 6/, output)
     assert_match(/not treated as successes|unresolved/, output)
@@ -98,6 +99,20 @@ class CheckSettingsServiceCatalogTest < Minitest::Test
   def test_extract_reads_the_worktree_user_model
     source = File.read(File.join(ROOT, 'script/settings_service_catalog/extract.rb'))
     refute_match(/git show HEAD/, source)
+  end
+
+  def test_typescript_initial_state_imports_are_counted
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, 'app/javascript'))
+      paths = %w(app/javascript/helpers.ts app/javascript/widget.tsx)
+      paths.each do |path|
+        File.write(File.join(root, path), "import { autoPlayAvatar } from 'mastodon/initial_state';")
+      end
+
+      imports = SettingsServiceCatalog::Extract.new(root).send(:js_imports)
+      assert_equal 2, imports['counts']['autoPlayAvatar']
+      assert_equal paths.sort, imports['files']['autoPlayAvatar'].sort
+    end
   end
 
   def test_user_delegate_change_is_detected

@@ -221,7 +221,7 @@ module SettingsServiceCatalog
     def js_imports
       counts = Hash.new(0)
       files = Hash.new { |hash, key| hash[key] = [] }
-      Dir.glob(File.join(@root, 'app/javascript/**/*.js')).each do |path|
+      Dir.glob(File.join(@root, 'app/javascript/**/*.{js,ts,tsx}')).each do |path|
         next if path.end_with?('/initial_state.js')
 
         text = File.read(path)

@@ -27,9 +27,24 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   def relationships
     return [] unless current_user?
 
+    visibility = {}
     source_accounts.map do |account|
-      REST::RelationshipSerializer.new(account, root: false, relationships: account_relationships, scope: current_user, scope_name: :current_user)
+      REST::RelationshipSerializer.new(account, root: false, relationships: account_relationships, viewer_visibility: visibility, scope: current_user, scope_name: :current_user)
     end || []
+  end
+
+  def source_accounts
+    return @source_accounts if defined?(@source_accounts)
+
+    ids = source_account_ids
+    available = loaded_accounts_for(ids)
+    missing = ids - available.keys
+    if missing.any?
+      fetched = Account.where(id: missing).to_a
+      fetched.each { |account| available[account.id] = account }
+    end
+    preload_account_records(available.values)
+    @source_accounts = ids.sort.filter_map { |id| available[id] }
   end
 
   private
@@ -85,22 +100,6 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
     [status.reblog_of_id, status.quote_id, reblog&.quote_id]
   end
 
-  def source_accounts
-    return @source_accounts if defined?(@source_accounts)
-
-    ids = source_account_ids
-    available = loaded_accounts_for(ids)
-    missing = ids - available.keys
-    if missing.any?
-      fetched = Account.where(id: missing).to_a
-      preload_account_records(fetched)
-      fetched.each { |account| available[account.id] = account }
-    end
-    incomplete = available.values.reject { |account| account_ready?(account) }
-    preload_account_records(incomplete)
-    @source_accounts = ids.sort.filter_map { |id| available[id] }
-  end
-
   def source_accounts_ids
     @source_accounts_ids ||= source_account_ids.map(&:to_s)
   end
@@ -131,7 +130,13 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   def preload_account_records(accounts)
     return if accounts.empty?
 
-    ActiveRecord::Associations::Preloader.new.preload(accounts, [:account_stat, :user])
+    incomplete = accounts.reject { |account| account_ready?(account) }
+    ActiveRecord::Associations::Preloader.new(records: incomplete, associations: [:account_stat, :user]).call if incomplete.any?
+    return unless TimelineLinkLookups.profiles
+
+    ActiveRecord::Associations::Preloader.new(records: accounts, associations: :moved_to_account).call
+    local = accounts.select(&:local?)
+    ActiveRecord::Associations::Preloader.new(records: local, associations: { user: :role }).call if local.any?
   end
 
   # Batch-load reblog and quote through their association reflections.
@@ -150,7 +155,7 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
     pending = Array(records).select { |record| preload_association?(record, name) }
     return if pending.empty?
 
-    ActiveRecord::Associations::Preloader.new.preload(pending, name)
+    ActiveRecord::Associations::Preloader.new(records: pending, associations: name).call
   end
 
   def preload_association?(record, name)
@@ -181,6 +186,6 @@ class REST::CompactStatusesSerializer < ActiveModel::Serializer
   end
 
   def account_relationships
-    @account_relationships ||= AccountRelationshipsPresenter.new(source_accounts_ids, current_user&.account_id)
+    @account_relationships ||= AccountRelationshipsPresenter.new(source_accounts_ids, current_user&.account_id, batch_cache: true)
   end
 end

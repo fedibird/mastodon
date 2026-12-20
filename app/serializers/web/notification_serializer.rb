@@ -30,6 +30,8 @@ class Web::NotificationSerializer < ActiveModel::Serializer
 
   def title
     type = status_boost? ? :status_boost : object.type
+    # i18n-tasks-use t('notification_mailer.admin.report.subject')
+    # i18n-tasks-use t('notification_mailer.admin.sign_up.subject')
     I18n.t("notification_mailer.#{type}.subject", name: object.from_account.display_name.presence || object.from_account.username)
   end
 
