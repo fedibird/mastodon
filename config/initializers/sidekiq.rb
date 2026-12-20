@@ -3,6 +3,10 @@
 require_relative '../../lib/mastodon/sidekiq_middleware'
 require_relative '../../lib/mastodon/sidekiq7_timestamps'
 
+require_relative '../../lib/mastodon/reboost_bridge'
+
+Mastodon::ReboostBridge.phase # Refuse an unreadable state before accepting jobs.
+
 Sidekiq.configure_server do |config|
   config.redis = REDIS_SIDEKIQ_PARAMS
 
@@ -17,6 +21,7 @@ Sidekiq.configure_server do |config|
   end
 
   config.client_middleware do |chain|
+    chain.prepend Mastodon::ReboostBridge::Guard if Mastodon::ReboostBridge.enabled?
     chain.add SidekiqUniqueJobs::Middleware::Client
   end
 
@@ -29,6 +34,7 @@ Sidekiq.configure_client do |config|
   config.logger.level = ::Logger.const_get(ENV.fetch('RAILS_LOG_LEVEL', 'info').upcase.to_s)
 
   config.client_middleware do |chain|
+    chain.prepend Mastodon::ReboostBridge::Guard if Mastodon::ReboostBridge.enabled?
     chain.add SidekiqUniqueJobs::Middleware::Client
   end
 end

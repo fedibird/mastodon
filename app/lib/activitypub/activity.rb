@@ -32,7 +32,7 @@ class ActivityPub::Activity
       when 'Create'
         ActivityPub::Activity::Create
       when 'Announce'
-        ActivityPub::Activity::Announce
+        Mastodon::ReboostBridge.standby? ? ActivityPub::Activity::LegacyAnnounce : ActivityPub::Activity::Announce
       when 'Delete'
         ActivityPub::Activity::Delete
       when 'Follow'
@@ -44,7 +44,7 @@ class ActivityPub::Activity
       when 'Update'
         ActivityPub::Activity::Update
       when 'Undo'
-        ActivityPub::Activity::Undo
+        Mastodon::ReboostBridge.standby? ? ActivityPub::Activity::LegacyUndo : ActivityPub::Activity::Undo
       when 'Accept'
         ActivityPub::Activity::Accept
       when 'Reject'
