@@ -449,6 +449,10 @@ export default function statuses(state = initialState, action) {
       return state.deleteIn([action.statusId, 'reboost_operation']);
     }
 
+    // A 202 acknowledges the operation, not the optimistic normal boost.
+    if (action.operation.pendingNormal) {
+      state = state.setIn([action.statusId, 'reblogged'], false);
+    }
     return state.setIn([action.statusId, 'reboost_operation'], ImmutableMap({
       id: action.operation.id === undefined || action.operation.id === null ? null : String(action.operation.id),
       state: action.operation.state,
@@ -469,6 +473,9 @@ export default function statuses(state = initialState, action) {
     }
     return state.get(action.status.get('id')) === undefined ? state : state.setIn([action.status.get('id'), 'reblogged'], false);
   case UNREBLOG_FAIL:
+    if (action.pendingNormal) {
+      return state;
+    }
     if (hasBoostRevision(state, action.status.get('id'))) {
       return rollbackBoost(state, action.status.get('id'), true);
     }

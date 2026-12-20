@@ -221,6 +221,81 @@ describe('reboost', () => {
     expect(harness.getState().getIn(['statuses', '1', 'reboost_operation', 'id'])).toBe('9');
   });
 
+  it('clears the optimistic normal boost while a 202 is still pending, even after a failed undo', async () => {
+    const plain = status.set('reblogged', false);
+    const { dispatch, getState } = setup({ reblogged: false });
+    api.post.mockResolvedValueOnce({ status: 202, data: { operation_id: '9', state: 'pending' } });
+    followReboostOperation.mockResolvedValue(null);
+
+    const running = dispatch(reblog(plain));
+    expect(getState().getIn(['statuses', '1', 'reblogged'])).toBe(true);
+    await running;
+    expect(getState().getIn(['statuses', '1', 'reblogged'])).toBe(false);
+    api.post.mockRejectedValueOnce(new Error('unboost failed'));
+    await dispatch(unreblog(plain));
+    expect(getState().getIn(['statuses', '1', 'reblogged'])).toBe(false);
+    expect(getState().getIn(['statuses', '1', 'reboost_operation', 'id'])).toBe('9');
+  });
+
+  it('does not replace the final status fetch with a manual check', async () => {
+    let finish;
+    const { dispatch, getState, actions } = setup();
+    api.post.mockResolvedValueOnce({ status: 202, data: { operation_id: '9' } });
+    followReboostOperation.mockResolvedValue({ id: '9', state: 'completed', new_status_id: '50' });
+    api.get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    api.get.mockRejectedValueOnce(new Error('manual check failed'));
+
+    const running = dispatch(reboost(status));
+    await Promise.resolve();
+    await Promise.resolve();
+    await dispatch(checkReboostOperation(status));
+    expect(api.get).toHaveBeenCalledTimes(1);
+    finish({ data: { id: '50', reblog: { id: '1', reblogged: true } } });
+    await running;
+    expect(actions.filter(action => action.type === REBLOG_SUCCESS)).toHaveLength(1);
+    expect(getState().getIn(['statuses', '1', 'reboost_operation'])).toBeUndefined();
+  });
+
+  it.each(['failed', 'conflict'])('replays the original fetch after %s if undo also fails', async outcome => {
+    let finish;
+    let rejectUndo;
+    const { dispatch, getState, actions } = setup();
+    if (outcome === 'failed') {
+      api.post.mockResolvedValueOnce({ status: 202, data: { operation_id: '9' } });
+      followReboostOperation.mockResolvedValue({ id: '9', state: 'failed' });
+    } else {
+      api.post.mockRejectedValueOnce({ response: { status: 409, data: {} } });
+    }
+    api.get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    api.post.mockImplementationOnce(() => new Promise((resolve, reject) => { rejectUndo = reject; }));
+
+    const running = dispatch(reboost(status));
+    await Promise.resolve();
+    await Promise.resolve();
+    const undo = dispatch(unreblog(status));
+    finish({ data: { id: '1', reblogged: false } });
+    await running;
+    rejectUndo(new Error('unboost failed'));
+    await undo;
+
+    expect(getState().getIn(['statuses', '1', 'reblogged'])).toBe(false);
+    expect(getState().getIn(['statuses', '1', 'reboost_operation'])).toBeUndefined();
+    expect(actions.some(action => action.type === REBLOG_SUCCESS)).toBe(false);
+  });
+
+  it('sends one queued unboost if the normal boost response was lost', async () => {
+    const plain = status.set('reblogged', false);
+    const { dispatch, getState } = setup({ reblogged: false });
+    api.post.mockRejectedValueOnce(new Error('lost response'));
+    api.post.mockResolvedValueOnce({ data: { id: '1', reblogged: false } });
+
+    await Promise.all([dispatch(reblog(plain)), dispatch(unreblog(plain)), dispatch(unreblog(plain))]);
+
+    expect(api.post).toHaveBeenCalledTimes(2);
+    expect(api.post).toHaveBeenLastCalledWith('/api/v1/statuses/1/unreblog');
+    expect(getState().getIn(['statuses', '1', 'reblogged'])).toBe(false);
+  });
+
   it('follows a normal boost that is answered with 202 until it completes', async () => {
     api.post.mockResolvedValue({ status: 202, data: { operation_id: '9', state: 'pending' } });
     followReboostOperation.mockResolvedValue({ id: '9', state: 'completed', new_status_id: '50' });

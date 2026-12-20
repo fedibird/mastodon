@@ -157,15 +157,15 @@ describe('StatusActionBar reboost menu', () => {
     const { onReblog } = renderBar(buildStatus());
     const trigger = screen.getByRole('button', { name: 'Boost actions' });
 
-    expect(screen.queryByRole('button', { name: 'Unboost' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Unboost' })).not.toBeInTheDocument();
     expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(trigger);
 
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Reboost' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Unboost' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Reboost' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Unboost' })).toBeInTheDocument();
     expect(onReblog).not.toHaveBeenCalled();
 
     fireEvent.click(trigger);
@@ -179,7 +179,7 @@ describe('StatusActionBar reboost menu', () => {
     const { onReboost, store } = renderBar(buildStatus());
 
     fireEvent.click(screen.getByRole('button', { name: 'Boost actions' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reboost' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reboost' }));
     expect(onReboost).toHaveBeenCalledTimes(1);
 
     act(() => {
@@ -187,10 +187,25 @@ describe('StatusActionBar reboost menu', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Boost actions' }));
 
-    const item = screen.getByRole('button', { name: 'Reboost' });
+    const item = screen.getByRole('menuitem', { name: 'Reboost' });
     expect(item).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(item);
     expect(onReboost).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates the menu at each minute boundary and at expiry', () => {
+    jest.useFakeTimers('modern');
+    try {
+      renderBar(buildStatus({ reboost_retry_until: Date.now() + 61000 }));
+      fireEvent.click(screen.getByRole('button', { name: 'Boost actions' }));
+      expect(screen.getByRole('menuitem', { name: 'Reboost (about 2 min left)' })).toHaveAttribute('aria-disabled', 'true');
+      act(() => { jest.advanceTimersByTime(1000); });
+      expect(screen.getByRole('menuitem', { name: 'Reboost (about 1 min left)' })).toHaveAttribute('aria-disabled', 'true');
+      act(() => { jest.advanceTimersByTime(60000); });
+      expect(screen.getByRole('menuitem', { name: 'Reboost' })).not.toHaveAttribute('aria-disabled');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('keeps unreblog on the plain button when the post is not boosted', () => {
@@ -213,11 +228,11 @@ describe('StatusActionBar reboost menu', () => {
     act(() => {
       store.dispatch({ type: REBOOST_OPERATION, statusId: 's1', operation: { id: '9', state: 'pending' } });
     });
-    const item = screen.getByRole('button', { name: 'Reboost' });
+    const item = screen.getByRole('menuitem', { name: 'Reboost' });
     expect(item).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(item);
     expect(onReboost).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Unboost' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unboost' }));
     expect(onUnreblog).toHaveBeenCalledTimes(1);
   });
 });

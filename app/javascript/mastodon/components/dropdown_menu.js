@@ -133,7 +133,7 @@ export class DropdownMenu extends React.PureComponent {
     onItemClick(e);
   }
 
-  renderItem (option, i, { onClick, onKeyPress, setRef }) {
+  renderItem (option, i, { onClick, onKeyPress, setRef, menuRole }) {
     if (option === null) {
       return <li key={`sep-${i}`} className='dropdown-menu__separator' />;
     }
@@ -142,13 +142,13 @@ export class DropdownMenu extends React.PureComponent {
     const isDisabled = Boolean(disabled);
 
     return (
-      <li className={classNames('dropdown-menu__item', { 'dropdown-menu__item--dangerous': dangerous, 'dropdown-menu__item--disabled': isDisabled })} key={`${text}-${i}`}>
+      <li role={menuRole === 'menu' ? 'none' : undefined} className={classNames('dropdown-menu__item', { 'dropdown-menu__item--dangerous': dangerous, 'dropdown-menu__item--disabled': isDisabled })} key={`${text}-${i}`}>
         <a
           href={isDisabled || href === null ? undefined : href}
           target={isDisabled ? undefined : target}
           data-method={isDisabled ? undefined : method}
           rel='noopener noreferrer'
-          role='button'
+          role={menuRole === 'menu' ? 'menuitem' : 'button'}
           tabIndex={isDisabled ? '-1' : '0'}
           aria-disabled={isDisabled ? 'true' : undefined}
           ref={setRef}
@@ -183,6 +183,7 @@ export class DropdownMenu extends React.PureComponent {
         {!loading && (
           <ul id={menuId} role={menuRole} className={classNames('dropdown-menu__container__list', { 'dropdown-menu__container__list--scrollable': scrollable })}>
             {items.map((option, i) => renderItem(option, i, {
+              menuRole,
               onClick: this.handleClick,
               onKeyPress: this.handleItemKeyPress,
               setRef: i === (focusIndex === -1 ? 0 : focusIndex) ? this.setFocusRef : null,

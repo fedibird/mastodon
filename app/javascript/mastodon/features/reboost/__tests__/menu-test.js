@@ -1,4 +1,4 @@
-import { reboostMenuItems, reboostRemainingSeconds, reboostWaitMinutes } from '../menu';
+import { armReboostClock, reboostMenuItems, reboostRemainingSeconds, reboostWaitMinutes } from '../menu';
 
 const intl = {
   formatMessage: (message, values) => {
@@ -42,6 +42,23 @@ describe('reboost menu', () => {
 
     const busy = reboostMenuItems({ intl, messages, status: { get: () => null }, onReboost: jest.fn(), onUnreblog: jest.fn(), busy: true });
     expect(busy[0].disabled).toBe(true);
+  });
+
+  it('requests one redraw if the cooldown expired between render and commit', () => {
+    jest.useFakeTimers('modern');
+    try {
+      const until = Date.now() + 1;
+      const status = { get: key => key === 'reboost_retry_until' ? until : null };
+      const rendered = reboostWaitMinutes(reboostRemainingSeconds(status));
+      const redraw = jest.fn();
+      jest.advanceTimersByTime(1);
+      armReboostClock(status, redraw, rendered);
+      jest.advanceTimersByTime(0);
+      expect(redraw).toHaveBeenCalledTimes(1);
+      expect(armReboostClock(status, redraw, 0)).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('enables reboost after the stored deadline without a reload', () => {

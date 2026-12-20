@@ -151,7 +151,7 @@ describe('detailed status reboost menu', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Reboost' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reboost' }));
     expect(onReboost).toHaveBeenCalledTimes(1);
     expect(onReblog).not.toHaveBeenCalled();
 
@@ -159,7 +159,7 @@ describe('detailed status reboost menu', () => {
       store.dispatch({ type: REBOOST_OPERATION, statusId: 's1', operation: { id: '9', state: 'federating' } });
     });
     fireEvent.click(screen.getByRole('button', { name: 'Boost actions' }));
-    expect(screen.getByRole('button', { name: 'Reboost' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Reboost' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('shows the cooldown when the detail status includes reboost_retry_after', () => {
@@ -212,7 +212,7 @@ describe('detailed status reboost menu', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Boost actions' }));
-    expect(screen.getByRole('button', { name: 'Reboost (about 4 min left)' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Reboost (about 4 min left)' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('disables a new boost on the detail view while the cooldown is running', () => {
@@ -379,9 +379,9 @@ describe('detailed status reboost menu', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Boost actions' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Check status' }));
     expect(onCheckReboost).toHaveBeenCalledTimes(1);
     expect(onReboost).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Reboost' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Reboost' })).toBeNull();
   });
 });

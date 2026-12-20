@@ -2,6 +2,10 @@
 
 class CreateReboostAnnounceState < ActiveRecord::Migration[6.1]
   def change
+    reversible do |dir|
+      dir.up { safety_assured { execute "SET LOCAL lock_timeout = '5s'" } }
+    end
+
     create_table :reboost_announce_states do |t|
       t.references :account, null: false, foreign_key: { on_delete: :cascade }
       t.references :reblog_of, foreign_key: { to_table: :statuses, on_delete: :cascade }

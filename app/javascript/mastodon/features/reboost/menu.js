@@ -26,14 +26,20 @@ export function reboostRemainingSeconds (status, now = Date.now()) {
   return seconds;
 }
 
-export function armReboostClock (status, onFire) {
-  const seconds = reboostRemainingSeconds(status);
-
-  if (seconds <= 0) {
+export function armReboostClock (status, onFire, renderedMinutes) {
+  const until = Number(status.get('reboost_retry_until'));
+  if (!Number.isFinite(until) || until <= 0) {
     return null;
   }
 
-  return setTimeout(onFire, seconds * 1000);
+  // A minute boundary or the deadline can pass between render and commit.
+  const remaining = until - Date.now();
+  const minutes = reboostWaitMinutes(remaining / 1000);
+  if (renderedMinutes !== undefined && renderedMinutes !== minutes) {
+    return setTimeout(onFire, 0);
+  }
+
+  return minutes > 0 ? setTimeout(onFire, remaining - (minutes - 1) * 60000) : null;
 }
 
 export function reboostOperationId (status) {
@@ -48,7 +54,7 @@ export function reboostOperationId (status) {
   return id || null;
 }
 
-export function reboostMenuItems ({ intl, messages, status, onReboost, onUnreblog, onCheck, busy, pendingOnly }) {
+export function reboostMenuItems ({ intl, messages, status, onReboost, onUnreblog, onCheck, busy, pendingOnly, minutes = reboostWaitMinutes(reboostRemainingSeconds(status)) }) {
   const operationId = reboostOperationId(status);
 
   if (pendingOnly) {
@@ -69,7 +75,6 @@ export function reboostMenuItems ({ intl, messages, status, onReboost, onUnreblo
     return pendingItems;
   }
 
-  const minutes = reboostWaitMinutes(reboostRemainingSeconds(status));
   const items = [
     {
       text: minutes > 0 ? intl.formatMessage(messages.reboost_wait, { minutes }) : intl.formatMessage(messages.reboost),

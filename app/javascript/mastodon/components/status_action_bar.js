@@ -246,13 +246,21 @@ class StatusActionBar extends ImmutablePureComponent {
     }
   }
 
+  armBoostTimer () {
+    if (this.props.compactCardMode === 'favourite' || this.props.compactCardMode === 'reactions') {
+      return;
+    }
+
+    this._reboostTimer = armReboostClock(this.props.status, () => this.forceUpdate(), this._renderedReboostMinutes);
+  }
+
   componentDidMount () {
-    this._reboostTimer = armReboostClock(this.props.status, () => this.forceUpdate());
+    this.armBoostTimer();
   }
 
   componentDidUpdate () {
     clearTimeout(this._reboostTimer);
-    this._reboostTimer = armReboostClock(this.props.status, () => this.forceUpdate());
+    this.armBoostTimer();
   }
 
   componentWillUnmount () {
@@ -281,6 +289,7 @@ class StatusActionBar extends ImmutablePureComponent {
 
   renderBoostButton = ({ intl, status, scrollKey, reblogged, publicStatus, reblogPrivate, expired, externalContent, disableReactions, reblogTitle }) => {
     const minutes = reboostWaitMinutes(reboostRemainingSeconds(status));
+    this._renderedReboostMinutes = minutes;
     const waiting = !reblogged && minutes > 0;
     const operationId = reboostOperationId(status);
     const reboostMenu = enableReboost && reblogged && me && !externalContent && !expired && (publicStatus || reblogPrivate);
@@ -306,7 +315,7 @@ class StatusActionBar extends ImmutablePureComponent {
         status={status}
         menuRole='menu'
         forceDropdown
-        items={reboostMenuItems({ intl, messages, status, onReboost: this.handleReboost, onUnreblog: this.handleUnreblog, onCheck: this.handleCheckReboost, busy: this.props.reboosting, pendingOnly: !reboostMenu })}
+        items={reboostMenuItems({ intl, messages, status, minutes, onReboost: this.handleReboost, onUnreblog: this.handleUnreblog, onCheck: this.handleCheckReboost, busy: this.props.reboosting, pendingOnly: !reboostMenu })}
         direction='right'
       >
         <IconButton className={classNames('status__action-bar-button', { reblogPrivate })} disabled={disableReactions || expired} active={reblogged} pressed={reblogged} title={title} icon='retweet' />
