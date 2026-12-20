@@ -166,6 +166,15 @@ describe WebUiDomains::RequestContext do
       expect(context.access_origin).to be_nil
     end
 
+    it 'rejects an empty trailing element in forwarded headers' do
+      { 'HOST' => '1.fedibird.com', 'PROTO' => 'https', 'PORT' => '443' }.each do |key, value|
+        headers = { "HTTP_X_FORWARDED_#{key}" => "#{value}," }
+        context = context_for('1.fedibird.com', configuration: candidates, gate: WebUiDomains::Gate.open_for_test, headers: headers)
+
+        expect(context.failure_code).to eq(:"forwarded_#{key.downcase}_multiple")
+      end
+    end
+
     it 'rejects multiple or non-443 forwarded ports' do
       multiple = context_for('1.fedibird.com', configuration: candidates, gate: WebUiDomains::Gate.open_for_test, headers: { 'HTTP_X_FORWARDED_PORT' => '443, 80' })
       mismatched = context_for('1.fedibird.com', configuration: candidates, gate: WebUiDomains::Gate.open_for_test, headers: { 'HTTP_X_FORWARDED_PORT' => '8443' })

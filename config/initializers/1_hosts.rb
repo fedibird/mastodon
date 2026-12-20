@@ -1,5 +1,12 @@
 # frozen_string_literal: true
 
+# Host configuration is built before Rails sets up the reloadable autoloader.
+require_relative '../../app/lib/web_ui_domains'
+require_relative '../../app/lib/web_ui_domains/configuration'
+require_relative '../../app/lib/web_ui_domains/configured_domains'
+require_relative '../../app/lib/web_ui_domains/host_authorization_list'
+require_relative '../../app/lib/web_ui_domains/hostname'
+
 port     = ENV.fetch('PORT') { 3000 }
 host     = ENV.fetch('LOCAL_DOMAIN') { "localhost:#{port}" }
 web_host = ENV.fetch('WEB_DOMAIN') { host }

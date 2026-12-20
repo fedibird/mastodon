@@ -121,7 +121,7 @@ module WebUiDomains
       text = header(name).to_s
       return [] if text.strip.empty?
 
-      text.split(',').map(&:strip)
+      text.split(',', -1).map(&:strip)
     end
 
     def header(name)
