@@ -83,6 +83,12 @@ class Api::BaseController < ApplicationController
     render json: { error: 'There was a temporary problem serving your request, please try again' }, status: 503
   end
 
+  rescue_from PublicFeed::DomainPage::Unavailable do
+    response.cache_control.replace(no_store: true)
+    response.headers['Retry-After'] = '10'
+    render json: { error: 'Domain timeline temporarily unavailable' }, status: 503
+  end
+
   rescue_from Mastodon::RateLimitExceededError do
     render json: { error: I18n.t('errors.429') }, status: 429
   end

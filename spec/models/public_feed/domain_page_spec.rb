@@ -1,0 +1,94 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe PublicFeed::DomainPage do
+  let(:domain) { 'sparse.example' }
+  let(:viewer) { Fabricate(:account) }
+  let(:author) { Fabricate(:account, domain: domain) }
+  let(:other) { Fabricate(:account, domain: 'elsewhere.example') }
+  let(:feed) { PublicFeed.new(viewer, domain: domain) }
+
+  before do
+    stub_const('PublicFeed::DomainPage::PROBE_SIZE', 2)
+    stub_const('PublicFeed::DomainPage::BATCH_SIZE', 2)
+  end
+
+  def page_ids(source = feed, max: nil, since: nil, min: nil)
+    expected = source.relation.to_a_paginated_by_id(3, max_id: max, since_id: since, min_id: min).map(&:id)
+    actual = source.get(3, max, since, min).map(&:id)
+    expect(actual).to eq(expected)
+    actual
+  end
+
+  it 'refills across domains and discarded candidates with exclusive cursors in both directions' do
+    first = Fabricate(:status, account: other)
+    Fabricate(:status, account: other)
+    posts = Array.new(5) { Fabricate(:status, account: author) }
+    Fabricate(:status, account: author, visibility: :private)
+    3.times { Fabricate(:status, account: author, in_reply_to_id: first.id, in_reply_to_account_id: other.id, reply: true) }
+    Fabricate(:status, account: other)
+    last = Fabricate(:status, account: other)
+
+    expect(page_ids).to eq(posts.last(3).reverse.map(&:id))
+    page_ids(feed, max: posts.last.id, since: posts.first.id)
+    page_ids(feed, min: first.id, max: last.id)
+    page_ids(feed, min: posts[1].id, max: posts[4].id)
+    page_ids(feed, since: posts[-2].id)
+    expect(feed.get(0)).to be_empty
+  end
+
+  it 'keeps viewer, bot, media and visibility checks in the final query' do
+    muted = Fabricate(:account, domain: domain)
+    viewer.mute!(muted)
+    with_media = Fabricate(:status, account: author)
+    Fabricate(:media_attachment, status: with_media, account: author)
+    Fabricate(:status, account: muted)
+    Fabricate(:status, account: Fabricate(:account, domain: domain, actor_type: 'Service'))
+    Fabricate(:status, account: author, visibility: :direct)
+    Fabricate(:status, account: author, visibility: :unlisted)
+    2.times { Fabricate(:status, account: other) }
+    expect(page_ids(PublicFeed.new(viewer, domain: domain, without_bot: true))).to eq([with_media.id])
+    expect(page_ids(PublicFeed.new(viewer, domain: domain, only_media: true))).to eq([with_media.id])
+    page_ids(PublicFeed.new(viewer, domain: domain, without_media: true))
+    page_ids(PublicFeed.new(nil, domain: domain))
+  end
+
+  it 'returns no results for a blocked domain' do
+    viewer.block_domain!(domain)
+    Fabricate(:status, account: author)
+    2.times { Fabricate(:status, account: other) }
+    expect(page_ids).to be_empty
+  end
+
+  it 'does not fall back to the global feed when a domain is exhausted' do
+    3.times { Fabricate(:status, account: other) }
+    author
+    expect(page_ids).to be_empty
+  end
+
+  it 'restores the outer statement timeout on success and cancellation' do
+    connection = Status.connection
+    author
+    connection.execute('SET LOCAL statement_timeout = 250')
+    feed.get(1)
+    expect(connection.select_value('SHOW statement_timeout')).to eq('250ms')
+    allow(feed).to receive(:scoped_relation) { connection.execute('SELECT pg_sleep(0.5)') }
+    expect { feed.get(1) }.to raise_error(described_class::Unavailable)
+    expect(connection.select_value('SHOW statement_timeout')).to eq('250ms')
+  end
+
+  it 'rejects a concurrent identical request without waiting' do
+    page = described_class.new(domain, nil, {}, 20, nil, nil, nil)
+    page.fetch do
+      Thread.new do
+        Status.connection_pool.with_connection do
+          duplicate = described_class.new(domain, nil, {}, 20, nil, nil, nil)
+          expect { duplicate.fetch { nil } }.to raise_error(described_class::Unavailable, 'busy')
+          expect(described_class.new(domain, nil, {}, 20, 12, nil, nil).fetch { nil }).to eq([])
+        end
+      end.value
+      nil
+    end
+  end
+end

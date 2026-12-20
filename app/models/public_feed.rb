@@ -22,6 +22,10 @@ class PublicFeed
   # @param [Integer] min_id
   # @return [Array<Status>]
   def get(limit, max_id = nil, since_id = nil, min_id = nil)
+    if domain_only? && domain.present?
+      return PublicFeed::DomainPage.new(domain, account, options, limit, max_id, since_id, min_id).fetch { scoped_relation }
+    end
+
     scope = scoped_relation
     return Status.none if scope.nil?
 
