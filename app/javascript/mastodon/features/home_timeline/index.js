@@ -1,7 +1,7 @@
 import React, { Fragment } from 'react';
 import { connect } from 'react-redux';
 import { expandHomeTimeline } from '../../actions/timelines';
-import { closeExternalFeedView, invalidateExternalFeedView, openExternalFeedView, reconcileExternalFeedView, resumeExternalFeedViews } from '../../actions/external_feeds';
+import { closeExternalFeedView, invalidateExternalFeedView, nextFeedOwner, openExternalFeedView, reconcileExternalFeedView, resumeExternalFeedViews } from '../../actions/external_feeds';
 import { expandWindowedHistory } from '../../actions/windowed_history';
 import { homeHistoryContract } from '../../windowed_history/sources';
 import { getHomeVisibilities } from 'mastodon/selectors';
@@ -142,7 +142,11 @@ class HomeTimeline extends React.PureComponent {
       this.props.dispatch(expandHomeTimeline({ visibilities: this.props.visibilities, onlyMedia: true }));
     }
 
-    this.externalFeedToken = this.props.dispatch(openExternalFeedView('home', { targets: [{ type: 'home' }] }));
+    this.externalFeedOwner = this.externalFeedOwner || nextFeedOwner();
+    this.externalFeedToken = this.props.dispatch(openExternalFeedView('home', {
+      owner: this.externalFeedOwner,
+      targets: [{ type: 'home' }],
+    }));
     this.announcementsTimer = setTimeout(() => this.props.dispatch(fetchAnnouncements()), 700);
     this._checkIfReloadNeeded(false, this.props.isPartial);
   }
@@ -168,7 +172,7 @@ class HomeTimeline extends React.PureComponent {
 
   componentWillUnmount () {
     if (this.externalFeedToken) {
-      this.props.dispatch(closeExternalFeedView('home', this.externalFeedToken));
+      this.props.dispatch(closeExternalFeedView('home', this.externalFeedToken, this.externalFeedOwner));
       this.externalFeedToken = null;
     }
 

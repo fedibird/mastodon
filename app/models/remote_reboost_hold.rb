@@ -41,19 +41,16 @@ class RemoteReboostHold < ApplicationRecord
     row
   end
 
-  # A raised perform_at leaves apply_enqueued_at nil, so the same Announce
-  # or the scheduler can enqueue it again. A job recorded before available_at
-  # is enqueued once more after it is due, then the new timestamp stops the scan.
+  # Mark the enqueue only once the client has accepted the job. A job
+  # recorded before the deadline may need another attempt once it is due.
   def schedule_apply!
     # perform_at is inline in tests. A hold that is already being applied must
     # not start that run again; the worker queues its own later retry.
-    if Thread.current[:reboost_apply_running]
-      update!(apply_enqueued_at: Time.current) if apply_enqueued_at.nil?
-      return
-    end
+    return if Thread.current[:reboost_apply_running]
 
-    Reboost::RemoteApplyWorker.perform_at(available_at, id)
-    update!(apply_enqueued_at: Time.current) if self.class.exists?(id)
+    raise Reboost::DeliveryResume::EnqueueRejected unless Reboost::RemoteApplyWorker.perform_at(available_at, id)
+
+    self.class.where(id: id, activity_uri: activity_uri, available_at: available_at).update_all(apply_enqueued_at: Time.current)
   end
 
   # Same Announce id only. A later fetch cannot downgrade a delivery or drop
@@ -86,6 +83,12 @@ class RemoteReboostHold < ApplicationRecord
   end
 
   def self.schedule_outstanding!(now = Time.current)
-    where('apply_enqueued_at IS NULL OR (available_at <= ? AND apply_enqueued_at < available_at)', now).limit(100).each(&:schedule_apply!)
+    due = where('apply_enqueued_at IS NULL OR (available_at <= ? AND (apply_enqueued_at < available_at OR apply_enqueued_at <= ?))',
+                now, now - 5.minutes)
+    due.find_each(batch_size: 100) do |hold|
+      hold.schedule_apply!
+    rescue StandardError => e
+      Reboost::Log.emit('remote_enqueue_failed', hold_id: hold.id, error: e.class.name)
+    end
   end
 end

@@ -22,14 +22,14 @@
 class ModerationAction < ApplicationRecord
   self.table_name = 'moderation_actions'
 
-  enum action_type: {
+  enum :action_type, {
     warn: 0,
     limit: 1,
     freeze: 2,
     suspend: 3,
     delete: 4,
     other: 5,
-  }, _suffix: :action
+  }, suffix: :action
 
   belongs_to :subject, class_name: 'ModerationSubject'
   belongs_to :moderator_account, class_name: 'Account', optional: true

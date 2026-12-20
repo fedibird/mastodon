@@ -31,7 +31,7 @@ jest.mock('../../../../initial_state', () => ({
 }));
 
 jest.mock('../../../../is_mobile', () => ({
-  isUserTouching: jest.fn(() => false),
+  isUserTouching: jest.fn(() => true),
   isMobile: () => false,
   layoutFromWindow: () => 'multi-column',
   isIOS: () => false,
@@ -326,7 +326,7 @@ describe('detailed status reboost menu', () => {
     jest.useRealTimers();
   });
 
-  it('offers a status check while a normal boost is still pending', () => {
+  it('offers a live touch status check while a normal boost is still pending', () => {
     const store = createStore(root, applyMiddleware(thunk));
     const onCheckReboost = jest.fn();
     const onReboost = jest.fn();

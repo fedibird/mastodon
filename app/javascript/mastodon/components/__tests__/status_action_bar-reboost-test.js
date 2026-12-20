@@ -202,14 +202,22 @@ describe('StatusActionBar reboost menu', () => {
     expect(onReblog).toHaveBeenCalledTimes(1);
   });
 
-  it('hands the same actions to the touch modal', () => {
+  it('keeps touch actions in the live menu as pending state changes', () => {
     isUserTouching.mockReturnValue(true);
-    const { store, onReblog } = renderBar(buildStatus());
+    const { store, onReblog, onReboost, onUnreblog } = renderBar(buildStatus());
 
     fireEvent.click(screen.getByRole('button', { name: 'Boost actions' }));
 
     expect(onReblog).not.toHaveBeenCalled();
-    expect(store.getState().getIn(['modal', 'modalType'])).toBe('ACTIONS');
-    expect(store.getState().getIn(['modal', 'modalProps']).actions.map(action => action.text)).toEqual(expect.arrayContaining(['Reboost', 'Unboost']));
+    expect(store.getState().getIn(['modal', 'modalType'])).not.toBe('ACTIONS');
+    act(() => {
+      store.dispatch({ type: REBOOST_OPERATION, statusId: 's1', operation: { id: '9', state: 'pending' } });
+    });
+    const item = screen.getByRole('button', { name: 'Reboost' });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(item);
+    expect(onReboost).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Unboost' }));
+    expect(onUnreblog).toHaveBeenCalledTimes(1);
   });
 });

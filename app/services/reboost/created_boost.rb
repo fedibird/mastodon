@@ -48,6 +48,7 @@ module Reboost::CreatedBoost
       before_operation_link!(created)
       stamp_cooldown_once!
       attach_created!(created, existing)
+      persist_result_key!(created) unless @recovery || resumed_operation
     end
     created
   end

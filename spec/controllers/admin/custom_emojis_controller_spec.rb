@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require 'rails_helper'
 
 describe Admin::CustomEmojisController do
@@ -28,6 +30,22 @@ describe Admin::CustomEmojisController do
     it 'renders new page' do
       expect(subject).to have_http_status 200
       expect(subject).to render_template :new
+    end
+  end
+
+  describe 'image size hints' do
+    it 'shows the exclusive local limit on the new form' do
+      stub_const('CustomEmoji::LOCAL_LIMIT', 256.kilobytes)
+      get :new
+
+      expect(response.body).to include('PNG, GIF, WEBP under 256 KiB')
+    end
+
+    it 'preserves a fractional KiB limit on the edit form' do
+      stub_const('CustomEmoji::LOCAL_LIMIT', 256.kilobytes + 1)
+      get :edit, params: { id: Fabricate(:custom_emoji).id }
+
+      expect(response.body).to include('PNG, GIF, WEBP under 256.0009765625 KiB')
     end
   end
 

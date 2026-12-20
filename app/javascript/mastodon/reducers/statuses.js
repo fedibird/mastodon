@@ -1,6 +1,7 @@
 import {
   REBLOG_REQUEST,
   REBLOG_FAIL,
+  REBOOST_COOLDOWN,
   REBOOST_OPERATION,
   UNREBLOG_REQUEST,
   UNREBLOG_FAIL,
@@ -437,6 +438,8 @@ export default function statuses(state = initialState, action) {
     return state;
   case EXTERNAL_LINK_BOOST_CHANGED:
     return applyBoostEvent(state, action);
+  case REBOOST_COOLDOWN:
+    return state.has(action.statusId) ? state.setIn([action.statusId, 'reboost_retry_until'], action.until) : state;
   case REBOOST_OPERATION:
     if (!state.has(action.statusId)) {
       return state;

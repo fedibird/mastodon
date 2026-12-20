@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 module Reboost
-  COOLDOWN_SECONDS = 300 unless const_defined?(:COOLDOWN_SECONDS, false)
-  FEDERATION_GAP = 10.seconds unless const_defined?(:FEDERATION_GAP, false)
-
   # Structured log plus a global Redis counter. Counters are operational
   # totals, not per-status keys, so they do not grow with traffic shape.
   module Log

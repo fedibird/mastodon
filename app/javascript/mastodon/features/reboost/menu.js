@@ -1,3 +1,5 @@
+import React from 'react';
+
 export function reboostWaitMinutes (seconds) {
   const value = Number(seconds);
 
@@ -88,7 +90,11 @@ export function reboostMenuItems ({ intl, messages, status, onReboost, onUnreblo
   }
 
   items.push({
-    text: intl.formatMessage(messages.reboost_hint),
+    text: (
+      <span style={{ display: 'block', maxWidth: 'min(260px, 70vw)', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+        {intl.formatMessage(messages.reboost_hint)}
+      </span>
+    ),
     disabled: true,
   });
 

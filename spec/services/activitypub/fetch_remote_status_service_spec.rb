@@ -120,7 +120,9 @@ RSpec.describe ActivityPub::FetchRemoteStatusService, type: :service do
 
         expect(status).to_not be_nil
         expect(status.url).to eq "https://#{valid_domain}/@foo/1234"
-        expect(strip_tags(status.text)).to eq "Let's change the world https://#{valid_domain}/@foo/1234"
+        expect(status.visibility).to eq 'personal'
+        # Compare rendered text. Rails may preserve the apostrophe as an HTML entity.
+        expect(Nokogiri::HTML.fragment(status.text).text).to eq "Let's change the world https://#{valid_domain}/@foo/1234"
       end
     end
 

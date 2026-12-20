@@ -22,11 +22,9 @@ describe('reboost menu', () => {
     const status = { get: () => null };
     const items = reboostMenuItems({ intl, messages, status, onReboost: jest.fn(), onUnreblog: jest.fn(), busy: false });
 
-    expect(items.map(item => item.text)).toEqual([
-      'Reboost',
-      'Unboost',
-      'Turn on Group boosts if you do not want to see the same post repeatedly.',
-    ]);
+    expect(items.slice(0, 2).map(item => item.text)).toEqual(['Reboost', 'Unboost']);
+    expect(items[2].text.props.children).toBe(messages.reboost_hint.defaultMessage);
+    expect(items[2].text.props.style).toMatchObject({ display: 'block', maxWidth: 'min(260px, 70vw)', whiteSpace: 'normal' });
     expect(items[0].disabled).toBe(false);
     expect(items[2].disabled).toBe(true);
   });

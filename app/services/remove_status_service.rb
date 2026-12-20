@@ -18,7 +18,8 @@ class RemoveStatusService < BaseService
     @status        = status
     @account       = status.account
     @options       = options
-    @status_expire = status.status_expire || mark_expired? && StatusExpire.new(status_id: status.id, expires_at: Time.now) || nil
+    @status_expire = status.status_expire
+    @expiry        = mark_expired? ? (@status_expire&.expires_at || Time.current) : nil
     @payload       = Oj.dump(event: mark_expired? ? :expire : :delete, payload: status.id.to_s)
 
     return if mark_expired? && already_expired?
@@ -56,11 +57,15 @@ class RemoveStatusService < BaseService
 
       if mark_expired?
         UnpinService.new.call(@account, @status)
-        @status.update!(expired_at: @status_expire.expires_at)
-        @status_expire.destroy
+        @status.update!(expired_at: @expiry)
+        @status_expire&.destroy
       else
         @status_expire&.destroy
-        @status.destroy! if permanently?
+        if permanently?
+          @status.destroy!
+        elsif @status.reblog? && @status.local?
+          Reboost::RetainedCount.release!(@status.reblog, @status)
+        end
       end
     end
   end
@@ -129,7 +134,7 @@ class RemoveStatusService < BaseService
   end
 
   def signed_activity_json
-    @signed_activity_json ||= Oj.dump(serialize_payload(@status, @status.reblog? ? ActivityPub::UndoAnnounceSerializer : ActivityPub::DeleteSerializer, signer: @account, expiry: mark_expired? ? @status.expiry : nil))
+    @signed_activity_json ||= Oj.dump(serialize_payload(@status, @status.reblog? ? ActivityPub::UndoAnnounceSerializer : ActivityPub::DeleteSerializer, signer: @account, expiry: @expiry))
   end
 
   def remove_reblogs

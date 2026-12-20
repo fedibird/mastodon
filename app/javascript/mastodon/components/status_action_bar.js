@@ -305,6 +305,7 @@ class StatusActionBar extends ImmutablePureComponent {
         scrollKey={scrollKey}
         status={status}
         menuRole='menu'
+        forceDropdown
         items={reboostMenuItems({ intl, messages, status, onReboost: this.handleReboost, onUnreblog: this.handleUnreblog, onCheck: this.handleCheckReboost, busy: this.props.reboosting, pendingOnly: !reboostMenu })}
         direction='right'
       >

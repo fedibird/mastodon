@@ -4,6 +4,11 @@ class Reboost::DeliveryResume
   include Redisable
   include Lockable
 
+  # One lease covers the scheduled delay and typical queue lag. A duplicate
+  # run takes the same operation lock and checks the terminal state again.
+  ENQUEUE_LEASE = 5.minutes
+  class EnqueueRejected < StandardError; end
+
   def self.resume!(operation)
     new.resume!(operation)
   end
@@ -39,13 +44,23 @@ class Reboost::DeliveryResume
   # take its lock does not stop the rows after it.
   def resume_outstanding!
     ready = ReboostOperation.where(state: 'federating').where.not(new_status_id: nil).where.not(removal_finished_at: nil)
-    ready.where('local_enqueued_at IS NULL OR notification_enqueued_at IS NULL OR federation_enqueued_at IS NULL').find_each(batch_size: 100) do |operation|
+    ready.where('local_enqueued_at IS NULL OR notification_enqueued_at IS NULL OR federation_enqueued_at IS NULL OR federation_enqueued_at < ?', ENQUEUE_LEASE.ago).find_each(batch_size: 100) do |operation|
       resume!(operation)
     rescue StandardError
       next
     end
     resume_stranded_pending!
+    resume_withdrawals!
     resume_unsent_undos!
+  end
+
+  def resume_withdrawals!
+    ReboostOperation.where(state: 'withdrawing').where('updated_at < ?', ENQUEUE_LEASE.ago).find_each(batch_size: 100) do |operation|
+      jid = RemovalWorker.perform_async(operation.old_status_id, 'withdrawal_id' => operation.id)
+      operation.touch if jid.present?
+    rescue StandardError
+      next
+    end
   end
 
   # A terminal row keeps a payload only when that Undo is still owed.
@@ -75,7 +90,7 @@ class Reboost::DeliveryResume
       operation.reload
       return if operation.local_enqueued_at.present?
 
-      DistributionWorker.perform_async(status.id)
+      raise EnqueueRejected unless DistributionWorker.perform_async(status.id)
       operation.update!(local_enqueued_at: Time.current)
     end
   end
@@ -92,7 +107,9 @@ class Reboost::DeliveryResume
       operation.reload
       return if operation.notification_enqueued_at.present?
 
-      LocalNotificationWorker.perform_async(original.account_id, reblog.id, reblog.class.name, 'reblog') if notify
+      if notify
+        raise EnqueueRejected unless LocalNotificationWorker.perform_async(original.account_id, reblog.id, reblog.class.name, 'reblog')
+      end
       operation.update!(notification_enqueued_at: Time.current)
     end
   end
@@ -102,10 +119,11 @@ class Reboost::DeliveryResume
 
     with_redis_lock("reboost:federation_enqueue:#{operation.id}") do
       operation.reload
-      return if operation.federation_enqueued_at.present? || operation.terminal?
       return unless self.class.deliverable_replacement?(operation)
+      return if operation.federation_enqueued_at && operation.federation_enqueued_at >= ENQUEUE_LEASE.ago
 
-      Reboost::FederationWorker.perform_in(Reboost::FEDERATION_GAP, operation.id)
+      raise EnqueueRejected unless Reboost::FederationWorker.perform_in(Reboost::FEDERATION_GAP, operation.id)
+
       operation.update!(federation_enqueued_at: Time.current)
     end
   end

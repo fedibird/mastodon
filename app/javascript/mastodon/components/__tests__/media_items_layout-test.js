@@ -15,11 +15,11 @@ jest.mock('../timeline_masonry', () => {
 import MediaItemsLayout from '../media_items_layout';
 
 describe('media items presentation layouts', () => {
-  it('uses square CSS grid with the chosen minimum size', () => {
+  it.each([['small', 96], ['medium', 164], ['large', 254]])('uses the %s minimum width for square tiles', (size, width) => {
     const { container } = render(
-      <MediaItemsLayout shape='square' size='small'><div data-testid='tile' /></MediaItemsLayout>,
+      <MediaItemsLayout shape='square' size={size}><div data-testid='tile' /></MediaItemsLayout>,
     );
-    expect(container.querySelector('.timeline-media-grid').style.gridTemplateColumns).toContain('126px');
+    expect(container.querySelector('.timeline-media-grid').style.gridTemplateColumns).toBe(`repeat(auto-fill, minmax(min(100%, ${width}px), 1fr))`);
     expect(container.querySelector('[data-testid="tile"]')).toBeInTheDocument();
   });
 

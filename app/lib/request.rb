@@ -115,6 +115,12 @@ class Request
 
   attr_reader :http_request_started_at
 
+  # URI string passed to the HTTP client after transport normalization.
+  # ActivityPub object identifiers are compared separately and are not rewritten.
+  def normalized_uri
+    @url.to_s
+  end
+
   def perform
     begin
       # Signature headers are built before this timestamp. The stamp is

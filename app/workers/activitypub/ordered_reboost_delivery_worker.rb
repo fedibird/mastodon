@@ -25,9 +25,11 @@ class ActivityPub::OrderedReboostDeliveryWorker
 
     operation.reload
     status = Status.find_by(id: operation.new_status_id)
-    return if operation.state == 'cancelled' || status.nil? || !status.local?
+    return if %w(cancelled failed).include?(operation.state) || status.nil? || !status.local?
+    return unless status.account_id == operation.account_id && status.reblog_of_id == operation.reblog_of_id
 
-    announced = ActivityPub::DeliveryWorker.new.perform(announce_payload(status, inbox_url), status.account_id, inbox_url)
+    options = { 'synchronize_followers' => !status.distributable?, 'announce_status_id' => status.id }
+    announced = ActivityPub::DeliveryWorker.new.perform(announce_payload(status, inbox_url), status.account_id, inbox_url, options)
     raise AnnounceNotDelivered, inbox_url unless announced
 
     Reboost::Log.emit('announce_after_undo', operation_id: operation.id, inbox: inbox_url, milliseconds: ((Time.current - started) * 1000).round)

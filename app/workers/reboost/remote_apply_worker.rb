@@ -22,6 +22,11 @@ class Reboost::RemoteApplyWorker
       return if reschedule_if_early(hold)
 
       uri = hold.activity_uri
+      if hold.account.suspended? || hold.account.local? || hold.payload['id'] != uri
+        hold.destroy!
+        return
+      end
+
       activity = ActivityPub::Activity::Announce.new(hold.payload, hold.account, **apply_options(hold))
       Thread.current[:reboost_apply_running] = true
       activity.perform
@@ -42,6 +47,7 @@ class Reboost::RemoteApplyWorker
     stored = hold.delivery_options || {}
     options = {
       applying_hold: true,
+      expected_original_id: hold.reblog_of_id,
       delivery: stored.fetch('delivery', true),
       override_timestamps: stored.fetch('override_timestamps', true),
     }
@@ -61,7 +67,8 @@ class Reboost::RemoteApplyWorker
     later = 2.seconds.from_now
     hold.update!(available_at: later, apply_enqueued_at: nil)
     Thread.current[:reboost_remote_apply] = true
-    self.class.perform_at(later, hold.id)
+    raise Reboost::DeliveryResume::EnqueueRejected unless self.class.perform_at(later, hold.id)
+
     hold.update!(apply_enqueued_at: Time.current)
   ensure
     Thread.current[:reboost_remote_apply] = false
@@ -70,10 +77,13 @@ class Reboost::RemoteApplyWorker
   def reschedule_if_early(hold)
     remaining = ReboostCooldown.remaining_seconds(hold.account_id, hold.reblog_of_id)
     return false unless remaining.positive?
+    # A committed wrapper's unfinished fanout must not wait for another boost.
+    return false if Status.exists?(account_id: hold.account_id, reblog_of_id: hold.reblog_of_id, uri: hold.activity_uri)
 
     later = [hold.available_at, remaining.seconds.from_now].max
     Thread.current[:reboost_remote_apply] = true
-    self.class.perform_at(later, hold.id)
+    raise Reboost::DeliveryResume::EnqueueRejected unless self.class.perform_at(later, hold.id)
+
     true
   ensure
     Thread.current[:reboost_remote_apply] = false

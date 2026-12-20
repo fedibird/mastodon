@@ -27,7 +27,7 @@ jest.mock('../importer', () => ({
 import api from '../../api';
 import { followReboostOperation } from '../../features/reboost/follow_operation';
 import { importFetchedStatus, STATUS_IMPORT } from '../importer';
-import { checkReboostOperation, reblog, reboost, unreblog, REBOOST_OPERATION, REBLOG_FAIL, REBLOG_REQUEST, REBLOG_SUCCESS, UNREBLOG_FAIL, UNREBLOG_REQUEST } from '../interactions';
+import { checkReboostOperation, reblog, reboost, unreblog, REBOOST_COOLDOWN, REBOOST_OPERATION, REBLOG_FAIL, REBLOG_REQUEST, REBLOG_SUCCESS, UNREBLOG_FAIL, UNREBLOG_REQUEST } from '../interactions';
 import { reboostRemainingSeconds } from '../../features/reboost/menu';
 import statuses from '../../reducers/statuses';
 
@@ -43,7 +43,7 @@ const setup = ({ reblogged = true } = {}) => {
       return action(dispatch, () => state);
     }
     actions.push(action);
-    if ([REBOOST_OPERATION, STATUS_IMPORT, REBLOG_REQUEST, REBLOG_SUCCESS, REBLOG_FAIL, UNREBLOG_REQUEST, UNREBLOG_FAIL].includes(action.type)) {
+    if ([REBOOST_COOLDOWN, REBOOST_OPERATION, STATUS_IMPORT, REBLOG_REQUEST, REBLOG_SUCCESS, REBLOG_FAIL, UNREBLOG_REQUEST, UNREBLOG_FAIL].includes(action.type)) {
       state = state.set('statuses', statuses(state.get('statuses'), action));
     }
     return action;
@@ -66,7 +66,7 @@ describe('reboost', () => {
 
     await reboost(status)(dispatch, getState);
 
-    expect(api.post).toHaveBeenCalledWith('/api/v1/statuses/1/reblog', { reboost: true }, {
+    expect(api.post).toHaveBeenCalledWith('/api/v1/statuses/1/reblog', { reboost: true, require_existing: true }, {
       headers: { 'Idempotency-Key': expect.any(String) },
     });
     expect(importFetchedStatus).toHaveBeenCalledWith({ id: '50', reblog: { id: '1', reblogged: true } });
@@ -183,6 +183,8 @@ describe('reboost', () => {
     expect(harness.actions.some(action => action.type === 'ALERT_SHOW' && action.message_values.seconds === 42)).toBe(true);
     expect(harness.getState().getIn(['statuses', '1', 'reboost_operation'])).toBeUndefined();
 
+    expect(reboostRemainingSeconds(harness.getState().getIn(['statuses', '1']))).toBe(42);
+
     const busy = harness.getState().set('statuses', statuses(harness.getState().get('statuses'), {
       type: REBOOST_OPERATION,
       statusId: '1',
@@ -191,6 +193,32 @@ describe('reboost', () => {
     api.post.mockClear();
     await reboost(status)(harness.dispatch, () => busy);
     expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('applies a 429 deadline to a normal boost after rolling it back', async () => {
+    api.post.mockRejectedValue({ response: { status: 429, data: { retry_after: 38 } } });
+    const harness = setup({ reblogged: false });
+
+    await reblog(status)(harness.dispatch, harness.getState);
+
+    const original = harness.getState().getIn(['statuses', '1']);
+    expect(original.get('reblogged')).toBe(false);
+    expect(reboostRemainingSeconds(original)).toBe(38);
+  });
+
+  it('blocks duplicate posts before the response and during a pending operation', async () => {
+    api.post.mockResolvedValue({ status: 202, data: { operation_id: '9', state: 'pending' } });
+    followReboostOperation.mockResolvedValue(null);
+    const harness = setup({ reblogged: false });
+
+    const running = reblog(status)(harness.dispatch, harness.getState);
+    const duplicate = reblog(status)(harness.dispatch, harness.getState);
+    const replacement = reboost(status)(harness.dispatch, harness.getState);
+    await Promise.all([running, duplicate, replacement]);
+    await reblog(status)(harness.dispatch, harness.getState);
+
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(harness.getState().getIn(['statuses', '1', 'reboost_operation', 'id'])).toBe('9');
   });
 
   it('follows a normal boost that is answered with 202 until it completes', async () => {
@@ -295,6 +323,60 @@ describe('reboost', () => {
 
     expect(state.getIn(['1', 'content'])).toBe('updated');
     expect(state.getIn(['1', 'reboost_operation']).toJS()).toEqual({ id: '9', state: 'pending' });
+  });
+
+  it('keeps the completed wrapper when a poll times out during a failed unboost', async () => {
+    let finishFollow;
+    let finishStatus;
+    let failUnboost;
+    api.post.mockResolvedValueOnce({ status: 202, data: { operation_id: '9', state: 'pending' } });
+    api.post.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      failUnboost = reject;
+    }));
+    followReboostOperation.mockImplementation(() => new Promise(resolve => {
+      finishFollow = resolve;
+    }));
+    api.get.mockResolvedValueOnce({ data: { id: '9', state: 'completed', new_status_id: '50' } });
+    api.get.mockImplementationOnce(() => new Promise(resolve => {
+      finishStatus = resolve;
+    }));
+    const { dispatch, getState, actions } = setup();
+    const running = reboost(status)(dispatch, getState);
+    await Promise.resolve();
+    const checking = checkReboostOperation(status)(dispatch, getState);
+    await Promise.resolve();
+
+    const removing = unreblog(status)(dispatch, getState);
+    finishStatus({ data: { id: '50', reblog: { id: '1', reblogged: true } } });
+    await checking;
+    finishFollow(null);
+    await running;
+    failUnboost(new Error('unreblog failed'));
+    await removing;
+
+    expect(actions.filter(action => action.type === REBLOG_SUCCESS)).toHaveLength(1);
+    expect(getState().getIn(['statuses', '1', 'reboost_operation'])).toBeUndefined();
+    expect(getState().getIn(['statuses', '50', 'id'])).toBe('50');
+  });
+
+  it('does not let old progress or a failed poll replace a newer operation', async () => {
+    api.post.mockResolvedValue({ status: 202, data: { operation_id: '9', state: 'pending' } });
+    let report;
+    let failPoll;
+    followReboostOperation.mockImplementation(({ onUpdate }) => new Promise((resolve, reject) => {
+      report = onUpdate;
+      failPoll = reject;
+    }));
+    const { dispatch, getState } = setup();
+    const running = reboost(status)(dispatch, getState);
+    await Promise.resolve();
+
+    dispatch({ type: REBOOST_OPERATION, statusId: '1', operation: { id: '10', state: 'pending' } });
+    report({ id: '9', state: 'federating' });
+    failPoll(new Error('timeout'));
+    await running;
+
+    expect(getState().getIn(['statuses', '1', 'reboost_operation', 'id'])).toBe('10');
   });
 
   it('ignores a late poll after a manual check already finished', async () => {
@@ -560,55 +642,63 @@ describe('reboost', () => {
     expect(harness.actions.some(action => action.type === REBLOG_SUCCESS)).toBe(false);
   });
 
-  it('ignores a late accepted normal boost after unreblog succeeds', async () => {
+  it.each([200, 202])('queues one unboost behind a normal boost returning %i', async code => {
     let finishReblog;
-    api.post.mockImplementation((url) => {
-      if (String(url).endsWith('/unreblog')) {
-        return Promise.resolve({ data: { id: '1', reblogged: false } });
-      }
-      return new Promise((resolve) => {
-        finishReblog = resolve;
-      });
-    });
-    const harness = setup();
-    const running = reblog(status)(harness.dispatch, harness.getState);
-    await Promise.resolve();
+    api.post.mockImplementationOnce(() => new Promise(resolve => {
+      finishReblog = resolve;
+    }));
+    api.post.mockResolvedValueOnce({ data: { id: '1', reblogged: false } });
+    followReboostOperation.mockResolvedValue(null);
+    const { dispatch, getState } = setup({ reblogged: false });
+    const running = reblog(status)(dispatch, getState);
 
-    await unreblog(status)(harness.dispatch, harness.getState);
-    finishReblog({ status: 202, data: { operation_id: '9', state: 'pending' } });
-    await running;
+    const removing = unreblog(status)(dispatch, getState);
+    const duplicate = unreblog(status)(dispatch, getState);
+    expect(api.post).toHaveBeenCalledTimes(1);
 
-    expect(harness.getState().getIn(['statuses', '1', 'reblogged'])).toBe(false);
-    expect(harness.getState().getIn(['statuses', '1', 'reboost_operation'])).toBeUndefined();
-    expect(followReboostOperation).not.toHaveBeenCalled();
-    expect(harness.actions.some(action => action.type === REBLOG_SUCCESS)).toBe(false);
+    finishReblog(code === 202
+      ? { status: 202, data: { operation_id: '9', state: 'pending' } }
+      : { status: 200, data: { id: '50', reblog: { id: '1', reblogged: true } } });
+    await Promise.all([running, removing, duplicate]);
+
+    expect(api.post.mock.calls.map(call => call[0])).toEqual(['/api/v1/statuses/1/reblog', '/api/v1/statuses/1/unreblog']);
+    expect(getState().getIn(['statuses', '1', 'reblogged'])).toBe(false);
+    expect(getState().getIn(['statuses', '1', 'reboost_operation'])).toBeUndefined();
   });
 
-  it('ignores a late normal boost response after unreblog succeeds', async () => {
-    let finishReblog;
-    api.post.mockImplementation((url) => {
-      if (String(url).endsWith('/unreblog')) {
-        return Promise.resolve({ data: { id: '1', reblogged: false } });
-      }
-      return new Promise((resolve) => {
-        finishReblog = resolve;
-      });
-    });
-    const harness = setup();
-    const running = reblog(status)(harness.dispatch, harness.getState);
-    await Promise.resolve();
+  it('refreshes the original after a 409 without creating a new boost', async () => {
+    api.post.mockRejectedValue({ response: { status: 409, data: { error: 'missing boost' } } });
+    api.get.mockResolvedValue({ data: { id: '1', reblogged: false } });
+    const { dispatch, getState } = setup();
 
-    await unreblog(status)(harness.dispatch, harness.getState);
-    const imports = importFetchedStatus.mock.calls.length;
-    finishReblog({ status: 200, data: { id: '50', reblog: { id: '1', reblogged: true } } });
-    await running;
+    await reboost(status)(dispatch, getState);
 
-    expect(importFetchedStatus.mock.calls.length).toBe(imports);
-    expect(harness.getState().getIn(['statuses', '1', 'reblogged'])).toBe(false);
-    expect(harness.actions.some(action => action.type === REBLOG_SUCCESS)).toBe(false);
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledWith('/api/v1/statuses/1');
+    expect(getState().getIn(['statuses', '1', 'reblogged'])).toBe(false);
+    expect(getState().getIn(['statuses', '1', 'reboost_operation'])).toBeUndefined();
   });
 
-  it('applies a normal boost that arrived while unreblog was failing', async () => {
+  it('does not let a late conflict refresh undo a newer successful boost', async () => {
+    let refresh;
+    api.post.mockRejectedValueOnce({ response: { status: 409, data: { error: 'missing boost' } } });
+    api.post.mockResolvedValueOnce({ status: 200, data: { id: '50', reblog: { id: '1', reblogged: true } } });
+    api.get.mockImplementation(() => new Promise(resolve => {
+      refresh = resolve;
+    }));
+    const { dispatch, getState } = setup();
+    const running = reboost(status)(dispatch, getState);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    await reblog(status)(dispatch, getState);
+    refresh({ data: { id: '1', reblogged: false } });
+    await running;
+
+    expect(getState().getIn(['statuses', '1', 'reblogged'])).toBe(true);
+  });
+
+  it('keeps a pending normal boost when the queued unboost fails', async () => {
     let finishUnreblog;
     let finishReblog;
     api.post.mockImplementation((url) => {
@@ -639,33 +729,16 @@ describe('reboost', () => {
     expect(harness.getState().getIn(['statuses', '1', 'reboost_operation', 'state'])).toBe('pending');
   });
 
-  it('rolls back a normal boost that failed while unreblog was failing', async () => {
-    let finishUnreblog;
-    let finishReblog;
+  it('drops a queued unboost if the normal boost was rejected', async () => {
     const plain = ImmutableMap({ id: '1', reblogged: false });
-    api.post.mockImplementation((url) => {
-      if (String(url).endsWith('/unreblog')) {
-        return new Promise((resolve, reject) => {
-          finishUnreblog = { resolve, reject };
-        });
-      }
-      return new Promise((resolve, reject) => {
-        finishReblog = { resolve, reject };
-      });
-    });
+    api.post.mockRejectedValue({ response: { status: 403, data: { error: 'forbidden' } } });
     const harness = setup({ reblogged: false });
     const running = reblog(plain)(harness.dispatch, harness.getState);
-    await Promise.resolve();
     expect(harness.getState().getIn(['statuses', '1', 'reblogged'])).toBe(true);
-
     const removing = unreblog(plain)(harness.dispatch, harness.getState);
-    finishReblog.reject({ response: { status: 403, data: { error: 'forbidden' } } });
-    await Promise.resolve();
-    await Promise.resolve();
-    finishUnreblog.reject(new Error('unreblog failed'));
-    await removing;
-    await running;
+    await Promise.all([running, removing]);
 
+    expect(api.post).toHaveBeenCalledTimes(1);
     expect(harness.getState().getIn(['statuses', '1', 'reblogged'])).toBe(false);
     expect(harness.getState().getIn(['statuses', '1', 'reboost_operation'])).toBeUndefined();
     expect(followReboostOperation).not.toHaveBeenCalled();

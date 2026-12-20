@@ -1141,6 +1141,7 @@
   "status.read_more": "もっと見る",
   "status.reblog": "ブースト",
   "status.reboost": "再ブースト",
+  "status.reboost_check": "処理状況を確認",
   "status.reboost_menu": "ブースト操作",
   "status.reboost_wait": "再ブースト（あと約{minutes}分）",
   "status.reboost_hint": "同じ投稿を何度も見たくない場合は、設定の「ブーストをまとめる」を有効にしてください。",

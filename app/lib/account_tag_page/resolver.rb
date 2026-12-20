@@ -60,7 +60,8 @@ module AccountTagPage
 
     def remote_url(username, name)
       return unless supported_remote?
-      return unless (host = profile_host)
+      host = TimelineLinkLookups.tag_profile_host(@account) { profile_host }
+      return unless host
 
       path = "/@#{encode_segment(username)}/tagged/#{encode_segment(name)}"
       return if path.include?('//') || path.match?(/[\\?#\s]/)

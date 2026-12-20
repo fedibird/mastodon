@@ -30,7 +30,7 @@
 # the referenced resource may later disappear; the row remains readable.
 # This model does not execute, release, or stop the underlying operation.
 class ActionReviewRequest < ApplicationRecord
-  enum state: { pending: 0, approved: 1, rejected: 2, cancelled: 3 }, _suffix: :state
+  enum :state, { pending: 0, approved: 1, rejected: 2, cancelled: 3 }, suffix: :state
 
   belongs_to :actor_account, class_name: 'Account', optional: true
   belongs_to :reviewer_account, class_name: 'Account', optional: true

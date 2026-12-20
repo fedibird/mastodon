@@ -30,7 +30,7 @@ class Reboost::FederationWorker
       announce_inboxes |= Relay.enabled.pluck(:inbox_url) if status.public_visibility?
       shared = undo_inboxes & announce_inboxes
 
-      ActivityPub::OrderedReboostDeliveryWorker.push_bulk(shared) { |inbox| [operation.id, inbox] } if shared.any?
+      enqueue_bulk(ActivityPub::OrderedReboostDeliveryWorker, shared) { |inbox| [operation.id, inbox] }
       deliver_undo(operation, undo_inboxes - shared)
       deliver_announce(status, announce_inboxes - undo_inboxes)
 
@@ -83,19 +83,33 @@ class Reboost::FederationWorker
     worker.send(:inboxes)
   end
 
+  # Sidekiq returns a nil entry for each job rejected by client middleware.
+  # Leave the operation open and retry the same activity IDs for this batch.
+  def enqueue_bulk(worker, inboxes, &block)
+    return if inboxes.empty?
+
+    jids = worker.push_bulk(inboxes, &block)
+    raise Reboost::DeliveryResume::EnqueueRejected if jids.is_a?(Array) && (jids.length != inboxes.length || jids.any?(&:blank?))
+  end
+
   def deliver_undo(operation, inboxes)
     return if operation.undo_payload.blank? || inboxes.empty?
 
-    ActivityPub::DeliveryWorker.push_bulk(inboxes) do |inbox|
-      [operation.undo_payload, operation.account_id, inbox]
+    enqueue_bulk(ActivityPub::DeliveryWorker, inboxes) do |inbox|
+      args = [operation.undo_payload, operation.account_id, inbox]
+      if operation.error_code == 'unreblogged' && operation.old_status_id
+        args << { 'withdrawn_status_id' => operation.old_status_id, 'reblog_of_id' => operation.reblog_of_id }
+      end
+      args
     end
   end
 
   def deliver_announce(status, inboxes)
     return if inboxes.empty?
 
-    ActivityPub::DeliveryWorker.push_bulk(inboxes) do |inbox|
-      [announce_payload(status, inbox), status.account_id, inbox]
+    enqueue_bulk(ActivityPub::DeliveryWorker, inboxes) do |inbox|
+      options = { 'synchronize_followers' => !status.distributable?, 'announce_status_id' => status.id }
+      [announce_payload(status, inbox), status.account_id, inbox, options]
     end
   end
 

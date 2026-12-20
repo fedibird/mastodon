@@ -1,0 +1,10 @@
+:concurrency: 1
+:queues:
+  - ci_probe
+:scheduler:
+  :listened_queues_only: true
+  :schedule:
+    ci_scheduler_probe:
+      every: '2s'
+      class: CiSchedulerProbe
+      queue: ci_probe

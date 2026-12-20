@@ -11,11 +11,6 @@
 #  created_at :datetime         not null
 #  updated_at :datetime         not null
 #
-module Reboost
-  COOLDOWN_SECONDS = 300 unless const_defined?(:COOLDOWN_SECONDS, false)
-  FEDERATION_GAP = 10.seconds unless const_defined?(:FEDERATION_GAP, false)
-end
-
 class ReboostCooldown < ApplicationRecord
   belongs_to :account
   belongs_to :status
