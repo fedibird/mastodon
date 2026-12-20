@@ -2,7 +2,7 @@
 
 require 'rails_helper'
 
-RSpec.describe PublicFeed::DomainPage do
+RSpec.shared_context 'domain page fixtures' do
   let(:domain) { 'sparse.example' }
   let(:viewer) { Fabricate(:account) }
   let(:author) { Fabricate(:account, domain: domain, actor_type: 'Person') }
@@ -20,6 +20,10 @@ RSpec.describe PublicFeed::DomainPage do
     expect(actual).to eq(expected)
     actual
   end
+end
+
+RSpec.describe PublicFeed::DomainPage, 'pagination' do
+  include_context 'domain page fixtures'
 
   it 'refills across domains and discarded candidates with exclusive cursors in both directions' do
     first = Fabricate(:status, account: other)
@@ -53,6 +57,10 @@ RSpec.describe PublicFeed::DomainPage do
     page_ids(PublicFeed.new(viewer, domain: domain, without_media: true))
     page_ids(PublicFeed.new(nil, domain: domain))
   end
+end
+
+RSpec.describe PublicFeed::DomainPage, 'guards and membership' do
+  include_context 'domain page fixtures'
 
   it 'returns no results for a blocked domain' do
     viewer.block_domain!(domain)
@@ -91,13 +99,13 @@ RSpec.describe PublicFeed::DomainPage do
   end
 
   it 'rejects a concurrent identical request without waiting' do
-    page = described_class.new(domain, nil, {}, 20, nil, nil, nil)
+    page = described_class.new(domain, nil, {}, 20)
     # Transactional fixtures pin the Active Record connection across threads.
     PG.connect(Status.connection.raw_connection.conninfo_hash.compact) do |peer|
       peer.transaction do
         peer.exec_params('SELECT pg_advisory_xact_lock($1::bigint)', [page.send(:lock_id)])
         expect { page.fetch { nil } }.to raise_error(described_class::Unavailable, 'busy')
-        expect(described_class.new(domain, nil, {}, 20, 12, nil, nil).fetch { nil }).to eq([])
+        expect(described_class.new(domain, nil, {}, 20, max_id: 12).fetch { nil }).to eq([])
       end
     end
   end

@@ -25,7 +25,7 @@ class PublicFeed
     if domain_only? && domain.present?
       return Status.none if !local_only? && account? && account.excluded_from_timeline_domains.include?(domain)
 
-      return PublicFeed::DomainPage.new(domain, account, options, limit, max_id, since_id, min_id).fetch { scoped_relation }
+      return PublicFeed::DomainPage.new(domain, account, options, limit, max_id: max_id, since_id: since_id, min_id: min_id).fetch { scoped_relation }
     end
 
     scope = scoped_relation

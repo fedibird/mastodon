@@ -11,15 +11,15 @@ class PublicFeed::DomainPage
   MAX_BATCH_SIZE = 1_024
   FILTERS = %i(local remote index only_media without_media without_bot with_replies with_reblogs).freeze
 
-  def initialize(domain, account, options, limit, max_id, since_id, min_id)
+  def initialize(domain, account, options, limit, cursors = {})
     @domain = domain
     @account = account
     @options = options
     @limit = limit
-    @max_id = max_id
-    @since_id = since_id
-    @min_id = min_id
-    @ascending = min_id.present?
+    @max_id = cursors[:max_id]
+    @since_id = cursors[:since_id]
+    @min_id = cursors[:min_id]
+    @ascending = @min_id.present?
   end
 
   def fetch
@@ -71,7 +71,7 @@ class PublicFeed::DomainPage
   end
 
   def lock_id
-    filters = FILTERS.map { |name| !!@options[name] }
+    filters = FILTERS.map { |name| @options[name].present? }
     key = ['domain-page', @domain, @account&.id, filters, @limit, @max_id, @since_id, @min_id]
     Digest::SHA256.digest(key.to_json).unpack1('q>')
   end
