@@ -156,7 +156,9 @@ class PublicFeed
   end
 
   def media_only_scope
-    Status.joins(:media_attachments).group(:id)
+    # The join already excludes unattached media. Make this explicit so a
+    # backward index scan can skip the NULL end of the status_id index.
+    Status.joins(:media_attachments).where.not(media_attachments: { status_id: nil }).group(:id)
   end
 
   def without_media_scope
