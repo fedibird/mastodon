@@ -48,6 +48,28 @@ describe WebUiDomains::RequestContext do
 
   let(:candidates) { configuration }
 
+  describe 'browser URL projection' do
+    let(:context) { context_for('cf.fedibird.com', configuration: candidates, gate: WebUiDomains::Gate.open_for_test) }
+
+    it 'keeps path, query and fragment and separates metadata from navigation' do
+      canonical = 'https://fedibird.com/@alice/1?next=%2F#post'
+      access = 'https://cf.fedibird.com/@alice/1?next=%2F#post'
+      expect(context.streaming_url).to eq 'wss://cf.fedibird.com'
+      expect(context.browser_url(canonical)).to eq access
+      expect(context.metadata_url(access)).to eq canonical
+      expect(context.browser_url('https://fedibird.com//example.org')).to eq 'https://cf.fedibird.com//example.org'
+    end
+
+    it 'keeps external URLs, other ports and unverified candidates unchanged' do
+      closed = context_for('cf.fedibird.com', configuration: candidates)
+      expect(closed.streaming_url).to be_nil
+      expect(closed.browser_url('https://fedibird.com/a')).to eq 'https://fedibird.com/a'
+      %w(https://example.org/a https://fedibird.com.example.org/a https://fedibird.com:8443/a https://fedibird.com@example.org/a).each do |url|
+        expect(context.browser_url(url)).to eq url
+      end
+    end
+  end
+
   describe 'roles' do
     it 'separates the canonical origin from a verified additional entrance' do
       context = context_for(

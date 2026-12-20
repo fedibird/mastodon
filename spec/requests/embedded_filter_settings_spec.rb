@@ -28,6 +28,19 @@ RSpec.describe 'Embedded Rails filter settings' do
     expect(response.body).not_to include('sidebar-wrapper')
   end
 
+  it 'returns an explicit destination only for strict embedded saves' do
+    headers = { 'X-WebUI-Embedded' => '1' }
+    path = filters_path(embedded: '1')
+    post path, params: { custom_filter: attributes }, headers: headers
+    expect(response).to redirect_to(path)
+
+    context = instance_double(WebUiDomains::RequestContext, strict_mode?: true)
+    post path, params: { custom_filter: attributes.merge(title: 'Other') }, headers: headers, env: { WebUiDomains::Middleware::CONTEXT_KEY => context }
+    expect(response).to have_http_status(:no_content)
+    expect(response.headers['Location']).to be_nil
+    expect(response.headers['X-WebUI-Location']).to eq filters_url(embedded: '1')
+  end
+
   [false, true].each do |embedded|
     context "with embedded=#{embedded}" do
       let(:options) { embedded ? { embedded: '1' } : {} }

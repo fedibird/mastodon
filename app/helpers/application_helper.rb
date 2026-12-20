@@ -146,7 +146,18 @@ module ApplicationHelper
     end
   end
 
+  def web_ui_context
+    WebUiDomains::Middleware.strict_context(request)
+  end
+
+  def web_ui_metadata_url(url)
+    context = web_ui_context
+    context ? context.metadata_url(url) : url
+  end
+
   def opengraph(property, content)
+    content = web_ui_metadata_url(content) if property == 'og:url'
+
     tag(:meta, content: content, property: property)
   end
 
@@ -230,7 +241,7 @@ module ApplicationHelper
       state_params[:admin]             = Account.find_local(Setting.site_contact_username.strip.gsub(/\A@/, ''))
     end
 
-    json = ActiveModelSerializers::SerializableResource.new(InitialStatePresenter.new(state_params), serializer: InitialStateSerializer).to_json
+    json = ActiveModelSerializers::SerializableResource.new(InitialStatePresenter.new(state_params), serializer: InitialStateSerializer, web_ui_context: web_ui_context).to_json
     # rubocop:disable Rails/OutputSafety
     content_tag(:script, json_escape(json).html_safe, id: 'initial-state', type: 'application/json')
     # rubocop:enable Rails/OutputSafety

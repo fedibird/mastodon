@@ -1,3 +1,4 @@
+import { browserHref } from 'mastodon/web_ui_origin';
 import React from 'react';
 import { connect } from 'react-redux';
 import ImmutablePropTypes from 'react-immutable-proptypes';
@@ -1207,7 +1208,7 @@ class Status extends ImmutablePureComponent {
                 {externalIdentity ? (
                   <ExternalSourceIdentity identity={externalIdentity} size={26} showLabel={false} />
                 ) : (
-                  <a href={status.getIn(['account', 'url'])} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} onClick={this.handleAccountClick} className='status__display-name timeline-card__author-link'>
+                  <a href={browserHref(status.getIn(['account', 'url']))} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} onClick={this.handleAccountClick} className='status__display-name timeline-card__author-link'>
                     <Avatar account={status.get('account')} size={26} />
                     <DisplayName account={status.get('account')} others={otherAccounts} />
                   </a>
@@ -1495,7 +1496,7 @@ class Status extends ImmutablePureComponent {
         prepend = (
           <div className='status__prepend' ref={this.emojiRef}>
             <div className='status__prepend-icon-wrapper'><Icon id='retweet' className='status__prepend-icon' fixedWidth /></div>
-            <FormattedMessage id='status.reblogged_by' defaultMessage='{name} boosted' values={{ name: <a onClick={this.handleAccountClick} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} href={status.getIn(['account', 'url'])} className='status__display-name muted'><bdi><EmojiMutedHtml tag='strong' html={status.getIn(['account', 'display_name_html']) || ''} /></bdi></a> }} />
+            <FormattedMessage id='status.reblogged_by' defaultMessage='{name} boosted' values={{ name: <a onClick={this.handleAccountClick} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} href={browserHref(status.getIn(['account', 'url']))} className='status__display-name muted'><bdi><EmojiMutedHtml tag='strong' html={status.getIn(['account', 'display_name_html']) || ''} /></bdi></a> }} />
             {visibilityReblogLink}
           </div>
         );
@@ -1674,7 +1675,7 @@ class Status extends ImmutablePureComponent {
               {quoteExternalIdentity ? (
                 <ExternalSourceIdentity identity={quoteExternalIdentity} size={18} className='status__display-name' avatarClassName='status__avatar' showLabel={false} />
               ) : (
-                <a onClick={this.handleAccountClick} target='_blank' data-id={quote_status.getIn(['account', 'id'])} data-group={quote_status.getIn(['account', 'group'])} href={quote_status.getIn(['account', 'url'])} title={quote_status.getIn(['account', 'acct'])} className='status__display-name'>
+                <a onClick={this.handleAccountClick} target='_blank' data-id={quote_status.getIn(['account', 'id'])} data-group={quote_status.getIn(['account', 'group'])} href={browserHref(quote_status.getIn(['account', 'url']))} title={quote_status.getIn(['account', 'acct'])} className='status__display-name'>
                   <div className='status__avatar'><Avatar account={quote_status.get('account')} size={18} /></div>
                   <DisplayName account={quote_status.get('account')} />
                 </a>
@@ -1770,7 +1771,7 @@ class Status extends ImmutablePureComponent {
                 {externalIdentity ? (
                   <ExternalSourceIdentity identity={externalIdentity} size={48} className='status__display-name' avatarClassName='status__avatar' />
                 ) : (
-                  <a onClick={this.handleAccountClick} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} href={status.getIn(['account', 'url'])} title={status.getIn(['account', 'acct'])} className='status__display-name' target='_blank' rel='noopener noreferrer'>
+                  <a onClick={this.handleAccountClick} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} href={browserHref(status.getIn(['account', 'url']))} title={status.getIn(['account', 'acct'])} className='status__display-name' target='_blank' rel='noopener noreferrer'>
                     <div className='status__avatar'>
                       {statusAvatar}
                     </div>

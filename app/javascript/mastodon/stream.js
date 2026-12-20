@@ -1,5 +1,6 @@
 // @ts-check
 
+import { streamingBase } from 'mastodon/web_ui_origin';
 import WebSocketClient from '@gamestdio/websocket';
 
 /**
@@ -250,7 +251,7 @@ const channelNameWithInlineParams = (channelName, params) => {
  * @return {(dispatch: Function, getState: () => { getIn(path: ['meta', 'streaming_api_base_url' | 'access_token']): string }) => () => void}
  */
 export const connectStream = (channelName, params, callbacks) => (dispatch, getState) => {
-  const streamingAPIBaseURL = getState().getIn(['meta', 'streaming_api_base_url']);
+  const streamingAPIBaseURL = streamingBase(getState().getIn(['meta', 'streaming_api_base_url']));
   const accessToken = getState().getIn(['meta', 'access_token']);
   const { onConnect, onReceive, onDisconnect, onDispose } = callbacks(dispatch, getState);
 

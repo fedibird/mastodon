@@ -14,7 +14,7 @@ class InitialStateSerializer < ActiveModel::Serializer
 
   def meta # rubocop:disable Metrics/AbcSize
     store = {
-      streaming_api_base_url: Rails.configuration.x.streaming_api_base_url,
+      streaming_api_base_url: instance_options[:web_ui_context]&.streaming_url || Rails.configuration.x.streaming_api_base_url,
       access_token: object.token,
       locale: I18n.locale,
       domain: Rails.configuration.x.local_domain,

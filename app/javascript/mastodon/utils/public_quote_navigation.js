@@ -1,3 +1,4 @@
+import { quoteTarget, strictWebUI } from 'mastodon/web_ui_origin';
 // Clicks on media controls inside a public quote must not follow the quote.
 // The concealed-audio button is not inside .audio-player until it is revealed.
 
@@ -43,11 +44,22 @@ export const handlePublicQuoteClick = (event) => {
     return false;
   }
 
-  const host = url.split('/')[2];
-  if (host && window.location.hostname === host.split(':')[0]) {
-    window.location.href = url;
+  if (strictWebUI) {
+    const destination = quoteTarget(url);
+    if (!destination) return false;
+
+    if (destination.internal) {
+      window.location.href = destination.href;
+    } else {
+      window.open(destination.href, '_blank', 'noopener');
+    }
   } else {
-    window.open(url, 'blank');
+    const host = url.split('/')[2];
+    if (host && window.location.hostname === host.split(':')[0]) {
+      window.location.href = url;
+    } else {
+      window.open(url, 'blank');
+    }
   }
 
   return false;

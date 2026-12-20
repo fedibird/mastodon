@@ -27,14 +27,14 @@ class HomeController < ApplicationController
         status = Status.find_by(id: matches[2])
 
         if status&.distributable?
-          redirect_to(ActivityPub::TagManager.instance.url_for(status))
+          redirect_to browser_permalink(status)
           return
         end
       when 'accounts'
         account = Account.find_by(id: matches[2])
 
         if account
-          redirect_to(ActivityPub::TagManager.instance.url_for(account))
+          redirect_to browser_permalink(account)
           return
         end
       end
@@ -43,6 +43,12 @@ class HomeController < ApplicationController
     matches = request.path.match(%r{\A/web/timelines/tag/(?<tag>.+)\z})
 
     redirect_to(matches ? tag_path(CGI.unescape(matches[:tag])) : default_redirect_path)
+  end
+
+  def browser_permalink(resource)
+    url = ActivityPub::TagManager.instance.url_for(resource)
+    context = WebUiDomains::Middleware.strict_context(request)
+    context ? context.browser_url(url) : url
   end
 
   def default_redirect_path

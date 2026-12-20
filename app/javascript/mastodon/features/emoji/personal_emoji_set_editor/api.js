@@ -1,3 +1,4 @@
+import { webUIFetch } from 'mastodon/web_ui_origin';
 import initialState from 'mastodon/initial_state_data';
 
 const endpoint = '/api/v1/emoji_sets/personal';
@@ -14,7 +15,7 @@ export async function personalEmojiRequest(url, options = {}) {
     headers['Content-Type'] = 'application/json';
   }
 
-  const response = await fetch(url, { credentials: 'same-origin', ...options, headers });
+  const response = await webUIFetch(url, { credentials: 'same-origin', ...options, headers });
   const body = await response.json();
 
   if (!response.ok) {

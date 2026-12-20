@@ -1,3 +1,4 @@
+import { browserHref } from 'mastodon/web_ui_origin';
 import React from 'react';
 import PropTypes from 'prop-types';
 import ImmutablePropTypes from 'react-immutable-proptypes';
@@ -42,7 +43,7 @@ export default class MovedNote extends ImmutablePureComponent {
           <FormattedMessage id='account.moved_to' defaultMessage='{name} has moved to:' values={{ name: <bdi><EmojiMutedHtml tag='strong' html={from.get('display_name_html') || ''} /></bdi> }} />
         </div>
 
-        <a href={to.get('url')} onClick={this.handleAccountClick} className='detailed-status__display-name'>
+        <a href={browserHref(to.get('url'))} onClick={this.handleAccountClick} className='detailed-status__display-name'>
           <div className='detailed-status__display-avatar'><AvatarOverlay account={to} friend={from} /></div>
           <DisplayName account={to} />
         </a>

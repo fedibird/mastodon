@@ -1,3 +1,4 @@
+import { webUIFetch } from 'mastodon/web_ui_origin';
 // Progressive enhancement for the Rails-rendered unsubscribe progress card
 // (settings/external_services/rss/_deletion). The card is complete without
 // this script: it shows the state the server rendered, and Close is a normal
@@ -96,10 +97,10 @@ const recheckVisibility = async (card, options) => {
   state.inflight = true;
   const fetchImpl = options.fetch || (typeof window !== 'undefined' ? window.fetch.bind(window) : null);
   try {
-    const response = await fetchImpl(url, {
+    const response = await webUIFetch(url, {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
-    });
+    }, fetchImpl);
     if (!card.isConnected) return;
     if (response.status === 404) {
       clearHide(card, options);
@@ -240,10 +241,10 @@ export const pollCard = (card, options = {}) => {
 
     inflight = true;
     try {
-      const response = await fetchImpl(url, {
+      const response = await webUIFetch(url, {
         credentials: 'same-origin',
         headers: { Accept: 'application/json' },
-      });
+      }, fetchImpl);
       if (STOP_STATUSES.includes(response.status)) {
         stop();
         return;

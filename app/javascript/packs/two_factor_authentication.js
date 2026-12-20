@@ -1,3 +1,4 @@
+import { requestUrl } from 'mastodon/web_ui_origin';
 import axios from 'axios';
 import * as WebAuthnJSON from '@github/webauthn-json';
 import ready from '../mastodon/ready';
@@ -19,7 +20,7 @@ function hideFlashMessages() {
 }
 
 function callback(url, body) {
-  axios.post(url, JSON.stringify(body), {
+  axios.post(requestUrl(url), JSON.stringify(body), {
     headers: {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
@@ -27,9 +28,9 @@ function callback(url, body) {
     },
     credentials: 'same-origin',
   }).then(function(response) {
-    window.location.replace(response.data.redirect_path);
+    window.location.replace(requestUrl(response.data.redirect_path));
   }).catch(function(error) {
-    if (error.response.status === 422) {
+    if (error.response?.status === 422) {
       const errorMessage = document.getElementById('security-key-error-message');
       errorMessage.classList.remove('hidden');
       console.error(error.response.data.error);
@@ -56,7 +57,7 @@ ready(() => {
 
       var nickname = event.target.querySelector('input[name="new_webauthn_credential[nickname]"]');
       if (nickname.value) {
-        axios.get('/settings/security_keys/options')
+        axios.get(requestUrl('/settings/security_keys/options'))
           .then((response) => {
             const credentialOptions = response.data;
 
@@ -82,7 +83,7 @@ ready(() => {
     webAuthnCredentialAuthenticationForm.addEventListener('submit', (event) => {
       event.preventDefault();
 
-      axios.get('sessions/security_key_options')
+      axios.get(requestUrl('sessions/security_key_options'))
         .then((response) => {
           const credentialOptions = response.data;
 
