@@ -15,6 +15,7 @@ class REST::StatusSerializer < ActiveModel::Serializer
 
   attribute :favourited, if: :current_user?
   attribute :reblogged, if: :current_user?
+  attribute :reboost_retry_after, if: :reboost_waiting?
   attribute :muted, if: :current_user?
   attribute :bookmarked, if: :current_user?
   attribute :emoji_reactioned, if: :current_user?
@@ -82,7 +83,7 @@ class REST::StatusSerializer < ActiveModel::Serializer
   end
 
   def processing
-    redis.exists?("statuses/#{object.id}/processing")
+    TimelineLinkLookups.processing(object.id, redis)
   end
 
   def in_reply_to_id
@@ -100,6 +101,10 @@ class REST::StatusSerializer < ActiveModel::Serializer
   def account
     if instance_options[:compact]
       object.account.id.to_s
+    elsif (accounts = instance_options[:list_accounts])
+      # Supplied only by one authenticated list render. Reuse the completed
+      # account payload only for the exact same preloaded model instance.
+      accounts[object.account] ||= REST::AccountSerializer.new(object.account, root: false, scope: current_user, scope_name: :current_user).as_json
     else
       REST::AccountSerializer.new(object.account, root: false, scope: current_user, scope_name: :current_user)
     end
@@ -111,7 +116,7 @@ class REST::StatusSerializer < ActiveModel::Serializer
     elsif instance_options[:compact]
       object.reblog.id.to_s
     else
-      REST::StatusSerializer.new(object.reblog, root: false, relationships: instance_options[:relationships], account_tag_pages: account_tag_pages, account_relationships: instance_options[:account_relationships], application_name: instance_options[:application_name], compact: false, scope: current_user, scope_name: :current_user)
+      REST::StatusSerializer.new(object.reblog, root: false, list_accounts: instance_options[:list_accounts], relationships: instance_options[:relationships], account_tag_pages: account_tag_pages, account_relationships: instance_options[:account_relationships], application_name: instance_options[:application_name], compact: false, scope: current_user, scope_name: :current_user)
     end
   end
 
@@ -292,6 +297,19 @@ class REST::StatusSerializer < ActiveModel::Serializer
     object.references.map(&:id).map(&:to_s)
   end
 
+  def reboost_retry_after
+    if instance_options && instance_options[:relationships]
+      map = instance_options[:relationships].reboost_retry_after
+      map[object.id] || (object.reblog_of_id && map[object.reblog_of_id])
+    elsif current_user?
+      ReboostCooldown.remaining_seconds(current_user.account_id, object.reblog_of_id || object.id)
+    end
+  end
+
+  def reboost_waiting?
+    current_user? && reboost_retry_after.to_i.positive?
+  end
+
   def reblogged
     if object.external_projection == true
       link_boost_state.reblogged
@@ -427,8 +445,10 @@ class REST::StatusSerializer < ActiveModel::Serializer
   private
 
   def tag_payload(tag)
-    payload = { name: tag.name, url: tag_url(tag) }
-    account_url = account_tag_pages.url_for(object.account, tag)
+    url = TimelineLinkLookups.tag_url_for(tag.name) { tag_url(tag) }
+    payload = { name: tag.name, url: url }
+    pages = account_tag_pages
+    account_url = TimelineLinkLookups.account_tag_url_for(pages, object.account, tag) { pages.url_for(object.account, tag) }
     payload[:account_url] = account_url if account_url.present?
     payload
   rescue StandardError => e

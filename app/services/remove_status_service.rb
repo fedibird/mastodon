@@ -12,20 +12,24 @@ class RemoveStatusService < BaseService
   # @option  [Boolean] :immediate
   # @option  [Boolean] :original_removed
   # @option  [Boolean] :mark_expired
-  def call(status, **options)
+  def call(status, reboost_replacement: nil, **options)
     return if ExternalBridge::ProjectionPrivacy.private_status?(status)
 
     @status        = status
     @account       = status.account
     @options       = options
-    @status_expire = status.status_expire || mark_expired? && StatusExpire.new(status_id: status.id, expires_at: Time.now) || nil
+    @status_expire = status.status_expire
+    @expiry        = mark_expired? ? (@status_expire&.expires_at || Time.current) : nil
     @payload       = Oj.dump(event: mark_expired? ? :expire : :delete, payload: status.id.to_s)
 
     return if mark_expired? && already_expired?
 
-    @status.discard unless mark_expired?
+    @status.discard unless mark_expired? || reboost_replacement
 
     with_redis_lock("distribute:#{@status.id}") do
+      # A remote replacement discards the old wrapper and saves the new
+      # one atomically. Do not touch its feeds until that transaction commits.
+      reboost_replacement&.call
       StatusPin.find_by(status: @status)&.destroy
 
       remove_from_self if @account.local?
@@ -39,7 +43,7 @@ class RemoveStatusService < BaseService
       # original object being removed implicitly removes reblogs
       # of it. The Delete activity of the original is forwarded
       # separately.
-      remove_from_remote_reach if @account.local? && !@options[:original_removed] && !@status.ap_page?
+      remove_from_remote_reach if @account.local? && !@options[:original_removed] && !@status.ap_page? && !@options[:skip_remote]
 
       # Since reblogs don't mention anyone, don't get reblogged,
       # favourited and don't contain their own media attachments
@@ -56,11 +60,15 @@ class RemoveStatusService < BaseService
 
       if mark_expired?
         UnpinService.new.call(@account, @status)
-        @status.update!(expired_at: @status_expire.expires_at)
-        @status_expire.destroy
+        @status.update!(expired_at: @expiry)
+        @status_expire&.destroy
       else
         @status_expire&.destroy
-        @status.destroy! if permanently?
+        if permanently?
+          @status.destroy!
+        elsif @status.reblog? && @status.local?
+          Reboost::RetainedCount.release!(@status.reblog, @status)
+        end
       end
     end
   end
@@ -129,7 +137,7 @@ class RemoveStatusService < BaseService
   end
 
   def signed_activity_json
-    @signed_activity_json ||= Oj.dump(serialize_payload(@status, @status.reblog? ? ActivityPub::UndoAnnounceSerializer : ActivityPub::DeleteSerializer, signer: @account, expiry: mark_expired? ? @status.expiry : nil))
+    @signed_activity_json ||= Oj.dump(serialize_payload(@status, @status.reblog? ? ActivityPub::UndoAnnounceSerializer : ActivityPub::DeleteSerializer, signer: @account, expiry: @expiry))
   end
 
   def remove_reblogs

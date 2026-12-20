@@ -33,11 +33,11 @@ ja:
       defaults:
         autofollow: 招待から登録した人が自動的にあなたをフォローするようになります
         avatar: "%{size}までのPNG、GIF、JPGが利用可能です。%{dimensions}pxまで縮小されます"
-        birthday_caution: インターネットに公開されます。個人情報は慎重に取り扱ってください。
         birth_day: 1〜31
+        birth_description: 誕生日を指定します。完全な日付を入力した場合はMisskeyと互換性があります。
         birth_month: 1〜12
         birth_year: 0〜9999
-        birth_description: 誕生日を指定します。完全な日付を入力した場合はMisskeyと互換性があります。
+        birthday_caution: インターネットに公開されます。個人情報は慎重に取り扱ってください。
         bot: このアカウントは主に自動で動作し、人が見ていない可能性があります
         context: フィルターを適用する対象 (複数選択可)
         current_password: 現在のアカウントのパスワードを入力してください
@@ -59,18 +59,11 @@ ja:
         phrase: 投稿内容の大文字小文字や閲覧注意に関係なく一致
         scopes: アプリの API に許可するアクセス権を選択してください。最上位のスコープを選択する場合、個々のスコープを選択する必要はありません。
         searchability: この指定は、現時点ではFedibirdとkmyblueでのみ期待通り動作します。Mastodon v4.2以降の検索範囲については、互換設定から指定してください。この指定にかかわらず、Mastodon v4.1以前は『リアクション限定』の動作をします。外部検索サイトは収集した公開投稿全てを検索対象にすることが多く、Misskeyは全ての投稿を検索対象にします。
-        setting_aggregate_reblogs: 最近ブーストされた投稿が新たにブーストされても表示しません (設定後受信したものにのみ影響)
-        setting_compact_reaction: 詳細表示以外の絵文字リアクション表示を件数のみにする
-        setting_card_reactions_single_line: カードではリアクションを1行に収め、はみ出すときだけ▼で複数行に展開します。オフにすると従来の折り返し表示になり、▼は出ません。追加ボタンは常にアカウント行のお気に入りの直後です。
+        setting_aggregate_reblogs: ブーストや再ブーストで同じ投稿が繰り返し表示されるのを抑えます。最近表示した投稿は、別の人がブーストした場合も含め、ホーム・リストタイムラインへの再表示をまとめます（設定後に受信した投稿から適用）。
+        setting_burst_avatar: 全員のアバターアイコンを爆弾にくりぬいて表示します（ジョーク機能）
         setting_card_collapse_long_text: オンのとき、カードの長い本文はおよそ10行に畳まれます。本文を約400ミリ秒長押ししたまま上下に動かすと本文をスクロールし、離すとタイムラインのスクロールに戻ります。▼で全文表示できます。オフのときは初めから全文の高さで表示します。
-        setting_media_display_shape: メディア表示とアカウントのメディアで最初に使う形状です。画面上の切り替えは、ここで保存した初期値を変えません。
-        setting_media_display_size: メディア表示とアカウントのメディアで最初に使うサイズです。画面上の切り替えは、ここで保存した初期値を変えません。
-        setting_media_display_shape_square: スクエア
-        setting_media_display_shape_original: オリジナル
-        setting_media_display_size_small: 小
-        setting_media_display_size_medium: 中
-        setting_media_display_size_large: 大
-        setting_media_display_size_max: 最大
+        setting_card_reactions_single_line: カードではリアクションを1行に収め、はみ出すときだけ▼で複数行に展開します。オフにすると従来の折り返し表示になり、▼は出ません。追加ボタンは常にアカウント行のお気に入りの直後です。
+        setting_compact_reaction: 詳細表示以外の絵文字リアクション表示を件数のみにする
         setting_confirm_follow_from_bot: Botアカウントからのフォローを手動で承認する
         setting_default_column_width_free: フリー - 画面に応じてカラム幅が変わります
         setting_default_column_width_x080: 80% - 標準の80%の幅に固定します
@@ -83,16 +76,6 @@ ja:
         setting_default_sensitive: 閲覧注意状態のメディアはデフォルトでは内容が伏せられ、クリックして初めて閲覧できるようになります
         setting_disable_account_delete: 一時的な迷いでアカウント削除することを防ぎます
         setting_disable_auto_focus_to_emoji_search: オートコンプリート候補が出て邪魔をするケースに対応するため、絵文字ピッカーの検索欄へのオートフォーカスを無効にします
-        setting_emoji_picker_prefer_personal: 絵文字ピッカーを個人セットから開きます。個人セットが空でも、標準ピッカーへは自動では切り替わりません。反映には再読み込みが必要です。
-        setting_emoji_picker_disable_personal: 個人セットのピッカーとデータ読み込みを停止します。標準ピッカーも無効ならピッカーを表示せず、絵文字リアクションの追加もできません。反映にはページの再読み込みが必要です。
-        setting_emoji_picker_disable_standard: 標準ピッカーを表示せず、標準ピッカー用のデータ読み込みを停止します。個人セットのみ利用できます。個人セットも無効なら、絵文字リアクションの追加もできません。反映にはページの再読み込みが必要です。
-        setting_emoji_picker_disable_actions: 標準ピッカーと個人セットの編集ボタン・長押し・右クリック・キーボードでの絵文字操作メニューを停止します。通常の絵文字入力やリアクションには影響しません。絵文字ピッカーの動作がおかしい場合は無効化をお試しください。反映にはページの再読み込みが必要です。
-        setting_emoji_actions_disable_personal_remove: 絵文字の操作メニューから個人セットの登録を解除できないようにします。個人セットへの登録や、個人セット設定画面での編集は引き続き行えます。反映にはページの再読み込みが必要です。
-        setting_emoji_preview_click_action: 拡大プレビューの画像・名称・余白をクリックしたときの動作です。既定値は「絵文字の詳細」です。どの設定でも背後の要素へクリックは透過しません。反映にはページの再読み込みが必要です。
-        setting_emoji_mute_disable_actions: 共通操作メニューでのミュート・解除を禁止し、ミュート管理画面を閲覧専用にします。設定済みミュートの効果は維持され、再び変更するにはこの設定をオフにします。反映にはページの再読み込みが必要です。
-        setting_emoji_mute_enabled: 保存した絵文字ミュートを適用します。オフでもルールは残りますが、絵文字の非表示、リアクションの拒否、WebUI起動時の一覧取得は止まります。初めてミュートを保存すると、明示的にオフにしていない場合はオンになります。反映は再読み込み後、または開いている別のタブではすぐに行われます。
-        setting_emoji_mute_modal: 絵文字の操作メニューからミュートまたは解除する前に確認します。初めて絵文字ミュートをオンにするときは、その旨を表示します。ミュート管理画面の一括削除は常に確認します。
-        setting_emoji_picker_lazy_load_standard: 有効にすると絵文字の使用頻度が低い場合にリソースの節約になりますが、ピッカー起動時の動作が遅くなります。
         setting_disable_block: 誤ってブロックすることを防ぎます
         setting_disable_clear_all_notifications: 通知の全消去を防ぎます
         setting_disable_domain_block: 誤ってドメインブロックを実行することを防ぎます
@@ -107,8 +90,16 @@ ja:
         setting_display_media_default: 閲覧注意としてマークされたメディアは隠す
         setting_display_media_hide_all: メディアを常に隠す
         setting_display_media_show_all: メディアを常に表示する
-        setting_translation_preferred_mode: 翻訳前に表示する操作を選びます。翻訳後は原文・翻訳・対訳をいつでも切り替えられます。
-        setting_show_translation_bar: 「翻訳対象の言語のときに表示」では、投稿の言語と翻訳先の言語が同じときは翻訳バーを表示しません。必要なときは投稿メニューからその投稿だけ一時的に表示できます。
+        setting_emoji_actions_disable_personal_remove: 絵文字の操作メニューから個人セットの登録を解除できないようにします。個人セットへの登録や、個人セット設定画面での編集は引き続き行えます。反映にはページの再読み込みが必要です。
+        setting_emoji_mute_disable_actions: 共通操作メニューでのミュート・解除を禁止し、ミュート管理画面を閲覧専用にします。設定済みミュートの効果は維持され、再び変更するにはこの設定をオフにします。反映にはページの再読み込みが必要です。
+        setting_emoji_mute_enabled: 保存した絵文字ミュートを適用します。オフでもルールは残りますが、絵文字の非表示、リアクションの拒否、WebUI起動時の一覧取得は止まります。初めてミュートを保存すると、明示的にオフにしていない場合はオンになります。反映は再読み込み後、または開いている別のタブではすぐに行われます。
+        setting_emoji_mute_modal: 絵文字の操作メニューからミュートまたは解除する前に確認します。初めて絵文字ミュートをオンにするときは、その旨を表示します。ミュート管理画面の一括削除は常に確認します。
+        setting_emoji_picker_disable_actions: 標準ピッカーと個人セットの編集ボタン・長押し・右クリック・キーボードでの絵文字操作メニューを停止します。通常の絵文字入力やリアクションには影響しません。絵文字ピッカーの動作がおかしい場合は無効化をお試しください。反映にはページの再読み込みが必要です。
+        setting_emoji_picker_disable_personal: 個人セットのピッカーとデータ読み込みを停止します。標準ピッカーも無効ならピッカーを表示せず、絵文字リアクションの追加もできません。反映にはページの再読み込みが必要です。
+        setting_emoji_picker_disable_standard: 標準ピッカーを表示せず、標準ピッカー用のデータ読み込みを停止します。個人セットのみ利用できます。個人セットも無効なら、絵文字リアクションの追加もできません。反映にはページの再読み込みが必要です。
+        setting_emoji_picker_lazy_load_standard: 有効にすると絵文字の使用頻度が低い場合にリソースの節約になりますが、ピッカー起動時の動作が遅くなります。
+        setting_emoji_picker_prefer_personal: 絵文字ピッカーを個人セットから開きます。個人セットが空でも、標準ピッカーへは自動では切り替わりません。反映には再読み込みが必要です。
+        setting_emoji_preview_click_action: 拡大プレビューの画像・名称・余白をクリックしたときの動作です。既定値は「絵文字の詳細」です。どの設定でも背後の要素へクリックは透過しません。反映にはページの再読み込みが必要です。
         setting_emoji_size_in_mix_html: 絵文字・リンクの混在
         setting_emoji_size_in_multi_html: 複数並べた絵文字
         setting_emoji_size_in_other_html: 本文中の絵文字
@@ -122,15 +113,15 @@ ja:
         setting_enable_local_timeline: ローカルタイムラインを有効にします（デフォルト）
         setting_enable_personal_timeline: 自分限定を表示する自分限定ホームを有効にします
         setting_enable_reaction: タイムラインでリアクションの表示を有効にし、リアクションボタンを表示する
+        setting_enable_reboost: 再ブーストすると、この投稿をタイムラインにもう一度表示します。投稿への言及には引用や参照が適しています。同じ投稿を何度も見たくない場合は「ブーストをまとめる」を有効にしてください。
         setting_enable_status_polling: 投稿内のリンクから生成するプレビューカードなど、バックグラウンドで行う処理の完了を監視して自動反映させます
         setting_enable_status_polling_intersection: 画面表示している投稿のうち、最近変更のあった投稿を監視して変化を自動反映させます
         setting_enable_status_reference: 投稿が別の投稿を参照する機能を有効にします
         setting_enable_wide_emoji: Misskey由来の横幅の広い絵文字を元の比率で表示します（本文）
         setting_enable_wide_emoji_reaction: Misskey由来の横幅の広い絵文字を元の比率で表示します（リアクション）
         setting_follow_button_to_list_adder: フォロー・購読ボタンの動作を変更し、フォロー・購読するリストを選択したり、ホームで受け取らないよう設定するダイアログを開きます
-        setting_hexagon_avatar: 全員のアバターアイコンを六角形にくりぬいて表示します（ジョーク機能）
         setting_heart_avatar: 全員のアバターアイコンをハートにくりぬいて表示します（ジョーク機能）
-        setting_burst_avatar: 全員のアバターアイコンを爆弾にくりぬいて表示します（ジョーク機能）
+        setting_hexagon_avatar: 全員のアバターアイコンを六角形にくりぬいて表示します（ジョーク機能）
         setting_hide_bot_on_public_timeline: 連合・ハッシュタグ・ドメイン・グループタイムライン上にBotアカウントが表示されないようにします（※カラム設定を優先）
         setting_hide_direct_from_timeline: ホームとリストタイムラインからダイレクトメッセージを隠します
         setting_hide_followers_count: フォロワー数をプロフィールページで見られないようにします
@@ -158,6 +149,14 @@ ja:
         setting_hide_video_preview: 投稿にリンクされた動画のプレビューカードを隠します
         setting_match_visibility_of_references: 参照先の投稿がフォロワー限定の場合、投稿の公開範囲をそれに合わせてフォロワー限定とする動作をデフォルトにします
         setting_max_frequently_used_emojis: 絵文字ピッカーに表示する『よく使う絵文字』の最大表示数を指定します（最大%{count}件）
+        setting_media_display_shape: メディア表示とアカウントのメディアで最初に使う形状です。画面上の切り替えは、ここで保存した初期値を変えません。
+        setting_media_display_shape_original: オリジナル
+        setting_media_display_shape_square: スクエア
+        setting_media_display_size: メディア表示とアカウントのメディアで最初に使うサイズです。画面上の切り替えは、ここで保存した初期値を変えません。
+        setting_media_display_size_large: 大
+        setting_media_display_size_max: 最大
+        setting_media_display_size_medium: 中
+        setting_media_display_size_small: 小
         setting_new_features_policy: Fedibirdに新しい機能が追加された時の受け入れポリシーを設定します。推奨設定は多くの新機能を有効にするので、望ましくない場合は無効に設定してください
         setting_noindex: 公開プロフィールおよび各投稿ページに影響します
         setting_place_tab_bar_at_bottom: タッチデバイス使用時に、タブの操作を指の届く範囲で行えます
@@ -165,17 +164,18 @@ ja:
         setting_prohibited_words: 投稿で使用禁止する単語をカンマ区切りで指定します
         setting_show_application: 投稿するのに使用したアプリが投稿の詳細ビューに表示されるようになります
         setting_show_bookmark_button: オフにした場合、ブックマークの呼び出しはMastodon標準の位置となります（アクションバーのメニューの中）
+        setting_show_composer_posting_style_selector: コンポーザー上のスタイル選択だけを隠します。場所ごとの既定、公開範囲、CW は引き続き適用されます。
         setting_show_follow_button_on_timeline: フォロー状態を確認し易くなり、素早くフォローリストを構築できます
+        setting_show_followed_by: フォロー状態に応じてフォローボタンの色が変わります（灰色：フォロー関係なし、黄色：フォローされている、青色：フォローしている、緑色：相互フォロー）
         setting_show_navigation_panel: 上級者向け UI の右端にナビゲーションパネルを表示します
         setting_show_quote_button: アクションバーへボタンを表示するかどうかの設定です。引用機能の有効・無効を切り替えるものではありません
-        setting_show_composer_posting_style_selector: コンポーザー上のスタイル選択だけを隠します。場所ごとの既定、公開範囲、CW は引き続き適用されます。
         setting_show_reload_button: iPhoneとiPadで、タイムラインの最上部に再読み込みボタンを表示します
         setting_show_reply_tree_button: 別の投稿に対しての返信に青のマーカー、返信のついている投稿に黄色のマーカー、両方の場合は緑のマーカーを表示します
         setting_show_share_button: 共有機能が使えるブラウザを使用している場合、共有ボタンを表示します
         setting_show_subscribe_button_on_timeline: 購読状態を確認し易くなり、素早く購読リストを構築できます
         setting_show_tab_bar_label: リスト等をタブバーに追加する場合、アイコンだけでは区別がつかないので、ラベルを表示することをおすすめします
-        setting_show_followed_by: フォロー状態に応じてフォローボタンの色が変わります（灰色：フォロー関係なし、黄色：フォローされている、青色：フォローしている、緑色：相互フォロー）
         setting_show_target: 投稿対象と、フォロー・購読の対象を切り替える機能を有効にします
+        setting_show_translation_bar: "「翻訳対象の言語のときに表示」では、投稿の言語と翻訳先の言語が同じときは翻訳バーを表示しません。必要なときは投稿メニューからその投稿だけ一時的に表示できます。"
         setting_theme: サイトのカラーリングやボタンなどのデザインを変更します
         setting_theme_instance_ticker_html: 投稿に投稿者のサーバ情報を表示します（<a href="https://34.si/" target="_blank" rel="noopener noreferrer">#InstanceTicker</a>）
         setting_theme_instance_ticker_none: なし
@@ -184,6 +184,7 @@ ja:
         setting_theme_instance_ticker_type-2: Type-2 (Favicon + 白背景)
         setting_theme_instance_ticker_type-3: Type-3 (Favicon + 黒背景)
         setting_theme_public: あなたの公開ページに現在使用中のテーマを反映します
+        setting_translation_preferred_mode: 翻訳前に表示する操作を選びます。翻訳後は原文・翻訳・対訳をいつでも切り替えられます。
         setting_unlocked_for_official_app: Mastodon公式アプリに対し、アカウントのフォロー承認制を強制的に無効と認識させることで、デフォルトの可視性を公開にします。
         setting_use_blurhash: ぼかしはメディアの色を元に生成されますが、細部は見えにくくなっています
         setting_use_fullsize_avatar_on_detail: 低解像度サムネイル使用時でも、詳細画面ではフルサイズのアバターを表示したい場合に有効にします。通信量がわずかに増えます。
@@ -191,7 +192,7 @@ ja:
         setting_use_low_resolution_thumbnails: 画像の通信量を節約し、モバイルでの費用と速度を向上します
         setting_use_pending_items: 新着があってもタイムラインを自動的にスクロールしないようにします
         username: あなたのユーザー名は %{domain} の中で重複していない必要があります
-        whole_word: "オンにすると、キーワードの先頭が文字のときは先頭に、末尾が文字のときは末尾に、単語の区切りを要求します。文字には英数字だけでなく、ひらがな・カタカナ・漢字も含まれます。フレーズ全体が英数字かどうかでは判断しません。記号で始まる端や終わる端には区切りを付けません。例: cat は前後が区切られた cat にマッチし、category や bobcat にはマッチしません。#tag は # が記号なので先頭に区切りがなく、末尾は文字なので #tags にはマッチしません。日本語の「ねこ」も両端が文字なので区切りを要求し、「あねこ」や「これはねこです」のようにつながった文の中ではマッチしません。"
+        whole_word: 'オンにすると、キーワードの先頭が文字のときは先頭に、末尾が文字のときは末尾に、単語の区切りを要求します。文字には英数字だけでなく、ひらがな・カタカナ・漢字も含まれます。フレーズ全体が英数字かどうかでは判断しません。記号で始まる端や終わる端には区切りを付けません。例: cat は前後が区切られた cat にマッチし、category や bobcat にはマッチしません。#tag は # が記号なので先頭に区切りがなく、末尾は文字なので #tags にはマッチしません。日本語の「ねこ」も両端が文字なので区切りを要求し、「あねこ」や「これはねこです」のようにつながった文の中ではマッチしません。'
       domain_allow:
         domain: 登録するとこのサーバーからデータを受信したり、このドメインから受信するデータを処理して保存できるようになります
       domain_subscribe:
@@ -227,8 +228,8 @@ ja:
         ip: IPv4またはIPv6アドレスを入力してください。CIDR構文を用いて範囲指定でブロックすることもできます。自分自身を締め出さないよう注意してください！
         severities:
           no_access: すべてのリソースへのアクセスをブロックします
-          sign_up_requires_approval: 承認するまで新規登録が完了しなくなります
           sign_up_block: 新規のアカウント作成はできません
+          sign_up_requires_approval: 承認するまで新規登録が完了しなくなります
         severity: このIPに対する措置を選択してください
       keyword_subscribe:
         exclude_keyword: カンマで区切って複数の除外するキーワードを並べます（または正規表現で指定します）
@@ -292,10 +293,10 @@ ja:
       defaults:
         autofollow: 招待から参加後、あなたをフォロー
         avatar: アイコン
-        birthday: 誕生日
         birth_day: 誕生日
         birth_month: 誕生月
         birth_year: 誕生年
+        birthday: 誕生日
         bot: これは BOT アカウントです
         chosen_languages: 表示する言語
         confirm_new_password: 新しいパスワード（確認用）
@@ -332,24 +333,22 @@ ja:
         setting_auto_play_header: ヘッダーのアニメーションを自動再生する
         setting_auto_play_media: 添付メディアのアニメーションを自動再生する
         setting_boost_modal: ブーストする前に確認ダイアログを表示する
+        setting_burst_avatar: 爆弾アイコンを体験する
+        setting_card_collapse_long_text: 長い本文を畳む
+        setting_card_reactions_single_line: カードの絵文字リアクションを1行に畳む
         setting_compact_reaction: リアクションをコンパクトに表示
         setting_composer_font_size: 編集画面のフォントサイズ
         setting_composer_min_height: 編集画面の最小の高さ
-        setting_show_composer_posting_style_selector: コンポーザーに投稿スタイルの選択を表示する
         setting_confirm_domain_block: ドメインブロックにドメイン入力を要求する
         setting_confirm_follow_from_bot: Bot承認制アカウントにする
         setting_content_emoji_reaction_size: 投稿の絵文字リアクションのサイズ
         setting_content_font_size: 投稿のフォントサイズ
-        setting_crop_images: 通常の投稿表示では画像を16:9に切り抜く（投稿の詳細を除く）
         setting_crop_card_images: カード表示では画像を16:9に切り抜く
-        setting_card_reactions_single_line: カードの絵文字リアクションを1行に畳む
-        setting_card_collapse_long_text: 長い本文を畳む
-        setting_media_display_shape: メディアの初期形状
-        setting_media_display_size: メディアの初期サイズ
+        setting_crop_images: 通常の投稿表示では画像を16:9に切り抜く（投稿の詳細を除く）
         setting_default_column_width: デフォルトのカラム幅
         setting_default_expires_action: デフォルトの終了時アクション
-        setting_default_expires_action_mark: 期限切れマーク
         setting_default_expires_action_delete: 削除
+        setting_default_expires_action_mark: 期限切れマーク
         setting_default_expires_in: デフォルトの終了日時
         setting_default_language: 投稿する言語
         setting_default_privacy: 投稿の公開範囲
@@ -359,20 +358,6 @@ ja:
         setting_delete_scheduled_status_modal: 予約投稿を削除する前に確認ダイアログを表示する
         setting_disable_account_delete: アカウント削除を無効にする
         setting_disable_auto_focus_to_emoji_search: 絵文字ピッカーの検索欄へのオートフォーカスを無効にする
-        setting_emoji_picker_prefer_personal: 個人セットを優先する
-        setting_emoji_picker_disable_personal: 個人セットを使用しない
-        setting_emoji_picker_disable_standard: 標準ピッカーを使用しない
-        setting_emoji_picker_disable_actions: 絵文字ピッカーの操作メニューを無効にする
-        setting_emoji_actions_disable_personal_remove: 登録解除を無効にする
-        setting_emoji_preview_click_action: 拡大した絵文字をクリックした際の挙動
-        setting_emoji_preview_click_action_none: なにもしない
-        setting_emoji_preview_click_action_close: 閉じる
-        setting_emoji_preview_click_action_detail: 絵文字の詳細
-        setting_emoji_preview_click_action_copy: 絵文字をコピー
-        setting_emoji_mute_disable_actions: 絵文字のミュート操作を無効にする
-        setting_emoji_mute_enabled: 絵文字ミュートを使う
-        setting_emoji_mute_modal: 絵文字のミュートと解除を確認する
-        setting_emoji_picker_lazy_load_standard: 絵文字ピッカーの構築を呼び出し時まで遅延させる
         setting_disable_block: ブロックを無効にする
         setting_disable_clear_all_notifications: 通知の全消去を無効にする
         setting_disable_domain_block: ドメインブロックを無効にする
@@ -381,7 +366,6 @@ ja:
         setting_disable_post: 投稿を無効にする
         setting_disable_reaction_streaming: リアクションのストリーミング反映を無効にする
         setting_disable_reactions: リアクションを無効にする
-        setting_emoji_reaction_fallback_policy: 相手の投稿のサーバーへいいねとして送るとき
         setting_disable_relative_time: 投稿の相対日時を無効にする
         setting_disable_report: 通報を無効にする
         setting_disable_swiping: スワイプでの切り替えを無効にする
@@ -390,14 +374,21 @@ ja:
         setting_display_media_default: 標準
         setting_display_media_hide_all: 非表示
         setting_display_media_show_all: 表示
-        setting_translation_preferred_mode: 翻訳前に表示する操作
-        setting_show_translation_bar: 翻訳バーの表示
-        setting_show_translation_bar_always: 常に表示
-        setting_show_translation_bar_target: 翻訳対象の言語のときに表示
-        setting_show_translation_bar_never: 表示しない
-        setting_translation_preferred_mode_bilingual: 対訳のみ
-        setting_translation_preferred_mode_both: 両方
-        setting_translation_preferred_mode_translated: 翻訳のみ
+        setting_emoji_actions_disable_personal_remove: 登録解除を無効にする
+        setting_emoji_mute_disable_actions: 絵文字のミュート操作を無効にする
+        setting_emoji_mute_enabled: 絵文字ミュートを使う
+        setting_emoji_mute_modal: 絵文字のミュートと解除を確認する
+        setting_emoji_picker_disable_actions: 絵文字ピッカーの操作メニューを無効にする
+        setting_emoji_picker_disable_personal: 個人セットを使用しない
+        setting_emoji_picker_disable_standard: 標準ピッカーを使用しない
+        setting_emoji_picker_lazy_load_standard: 絵文字ピッカーの構築を呼び出し時まで遅延させる
+        setting_emoji_picker_prefer_personal: 個人セットを優先する
+        setting_emoji_preview_click_action: 拡大した絵文字をクリックした際の挙動
+        setting_emoji_preview_click_action_close: 閉じる
+        setting_emoji_preview_click_action_copy: 絵文字をコピー
+        setting_emoji_preview_click_action_detail: 絵文字の詳細
+        setting_emoji_preview_click_action_none: なにもしない
+        setting_emoji_reaction_fallback_policy: 相手の投稿のサーバーへいいねとして送るとき
         setting_emoji_scale: 絵文字の拡大倍率
         setting_emoji_size_in_mix: 混在
         setting_emoji_size_in_multi: 複数
@@ -409,6 +400,10 @@ ja:
         setting_enable_local_timeline: ローカルタイムラインを有効にする
         setting_enable_personal_timeline: 自分限定ホームを有効にする
         setting_enable_reaction: リアクションを有効にする
+        setting_enable_reboost: 再ブーストを有効にする
+        setting_enable_reboost_auto: 受入設定に従う（現在は%{state}）
+        setting_enable_reboost_off: オフ
+        setting_enable_reboost_on: オン
         setting_enable_status_polling: 投稿の更新を自動反映する
         setting_enable_status_polling_intersection: 表示している投稿の更新を自動反映する
         setting_enable_status_reference: 参照を有効にする
@@ -418,9 +413,8 @@ ja:
         setting_follow_button_to_list_adder: フォローボタンでリスト追加ダイアログを開く
         setting_follow_modal: フォローする前に確認ダイアログを表示する
         setting_follow_tag_modal: ハッシュタグをフォローする前に確認ダイアログを表示する
-        setting_hexagon_avatar: 六角形アイコンを体験する
         setting_heart_avatar: ハートアイコンを体験する
-        setting_burst_avatar: 爆弾アイコンを体験する
+        setting_hexagon_avatar: 六角形アイコンを体験する
         setting_hide_bot_on_public_timeline: 公開タイムラインのBotアカウントを非表示
         setting_hide_direct_from_timeline: ダイレクトメッセージをタイムラインから隠す
         setting_hide_followers_count: フォロワー数を隠す
@@ -448,8 +442,10 @@ ja:
         setting_hide_video_preview: プレビューカード（動画）を隠す
         setting_info_font_size: 情報ヘッダのフォントサイズ
         setting_match_visibility_of_references: 投稿の公開範囲を参照先に合わせる
-        setting_missing_alt_text_modal: 代替テキストなしでメディアを投稿する前に確認ダイアログを表示する
         setting_max_frequently_used_emojis: よく使う絵文字の表示数
+        setting_media_display_shape: メディアの初期形状
+        setting_media_display_size: メディアの初期サイズ
+        setting_missing_alt_text_modal: 代替テキストなしでメディアを投稿する前に確認ダイアログを表示する
         setting_new_features_policy: 新機能へのポリシー
         setting_new_features_policy_conservative: 無効にしておき、自分で判断する
         setting_new_features_policy_default: 推奨に従う（デフォルト）
@@ -461,10 +457,11 @@ ja:
         setting_prohibited_visibilities: 投稿禁止する公開範囲
         setting_prohibited_words: 投稿禁止する単語
         setting_reduce_motion: アニメーションの動きを減らす
-        setting_unselect_reference_modal: 参照を解除する前に確認ダイアログを表示する
         setting_show_application: 送信したアプリを開示する
         setting_show_bookmark_button: ブックマークボタンをアクションバーに表示する
+        setting_show_composer_posting_style_selector: コンポーザーに投稿スタイルの選択を表示する
         setting_show_follow_button_on_timeline: タイムライン上にフォローボタンを表示する
+        setting_show_followed_by: 被フォロー状態をフォローボタンに反映する
         setting_show_navigation_panel: ナビゲーションパネルを表示する
         setting_show_quote_button: 引用ボタンをアクションバーに表示する
         setting_show_reload_button: 再読み込みボタンを表示する
@@ -472,17 +469,25 @@ ja:
         setting_show_share_button: 共有ボタンをアクションバーに表示する
         setting_show_subscribe_button_on_timeline: タイムライン上に購読ボタンを表示する
         setting_show_tab_bar_label: タブバーにラベルを表示する
-        setting_show_followed_by: 被フォロー状態をフォローボタンに反映する
         setting_show_target: ターゲット機能を有効にする
+        setting_show_translation_bar: 翻訳バーの表示
+        setting_show_translation_bar_always: 常に表示
+        setting_show_translation_bar_never: 表示しない
+        setting_show_translation_bar_target: 翻訳対象の言語のときに表示
         setting_subscribe_modal: 購読する前に確認ダイアログを表示する
         setting_system_font_ui: システムのデフォルトフォントを使う
         setting_theme: サイトテーマ
         setting_theme_instance_ticker: インスタンス・ティッカー
         setting_theme_public: 公開ページにテーマを反映する
+        setting_translation_preferred_mode: 翻訳前に表示する操作
+        setting_translation_preferred_mode_bilingual: 対訳のみ
+        setting_translation_preferred_mode_both: 両方
+        setting_translation_preferred_mode_translated: 翻訳のみ
         setting_trends: 本日のトレンドタグを表示する
         setting_unfollow_modal: フォローを解除する前に確認ダイアログを表示する
         setting_unfollow_tag_modal: ハッシュタグのフォローを解除する前に確認ダイアログを表示する
         setting_unlocked_for_official_app: Mastodon公式アプリに対し、フォロー承認制を無効にする
+        setting_unselect_reference_modal: 参照を解除する前に確認ダイアログを表示する
         setting_unsubscribe_modal: 購読を解除する前に確認ダイアログを表示する
         setting_use_blurhash: 非表示のメディアを色付きのぼかしで表示する
         setting_use_fullsize_avatar_on_detail: 詳細画面でフルサイズのアバターを使う
@@ -534,7 +539,7 @@ ja:
         must_be_following: フォローしていないユーザーからの通知をブロック
         must_be_following_dm: フォローしていないユーザーからのダイレクトメッセージをブロック
         must_be_following_newcommer: フォローしていない新規ユーザーからの通知をブロック
-        must_be_following_newcommer_dm:  フォローしていない新規ユーザーからのダイレクトメッセージをブロック
+        must_be_following_newcommer_dm: フォローしていない新規ユーザーからのダイレクトメッセージをブロック
         must_be_following_reference: フォローしていないユーザーからの参照通知をブロック
       invite:
         comment: コメント
@@ -545,25 +550,25 @@ ja:
         ip: IP
         severities:
           no_access: ブロック
-          sign_up_requires_approval: 登録を制限
           sign_up_block: アカウント作成をブロック
+          sign_up_requires_approval: 登録を制限
         severity: ルール
       keyword_subscribe:
         disabled: 一時的に購読を無効にする
         exclude_keyword: 除外するキーワードまたは正規表現
-        ignorecase: 大文字と小文字を区別しない
         ignore_block: ユーザーによるドメインブロックを無視する
+        ignorecase: 大文字と小文字を区別しない
         keyword: キーワードまたは正規表現
+        list_id: 対象タイムライン
         match_hashtags: ハッシュタグも対象にする
         match_urls: URLも対象にする
         media_only: メディアのみ
-        list_id: 対象タイムライン
         name: 名称
         regexp: キーワードに正規表現を使う
       keyword_subscribes:
         disabled: 状態
-        ignorecase: 大小
         ignore_block: ブロック
+        ignorecase: 大小
         keyword: 設定値
         match_hashtags: ハッシュタグ
         match_urls: URL

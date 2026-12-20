@@ -60,9 +60,12 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     return reject_payload! if unsupported_object_type? || non_matching_uri_hosts?(@account.uri, object_uri) || tombstone_exists? || !related_to_local_activity? || reject_pattern?(content)
 
     with_redis_lock("create:#{object_uri}") do
-      return if delete_arrived_first?(object_uri) || poll_vote?
+      return if delete_arrived_first?(object_uri) || RemoteStatusExpiryMarker.recorded?(@account, object_uri)
 
       @status = find_existing_status
+
+      # A retained expired status is not a new post or a new audience delivery.
+      return if @status&.expired? || poll_vote?
 
       if @status.nil?
         process_status
@@ -141,11 +144,35 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
   end
 
   def audience_to
-    as_array(@object['to'] || @json['to']).map { |x| value_or_id(x) }
+    compact_audience(@object['to'] || @json['to'])
   end
 
   def audience_cc
-    as_array(@object['cc'] || @json['cc']).map { |x| value_or_id(x) }
+    compact_audience(@object['cc'] || @json['cc'])
+  end
+
+  # as_array(nil) is [nil]. That placeholder is not an audience, so a missing
+  # to/cc is empty and stays personal instead of becoming direct.
+  def compact_audience(value)
+    as_array(value).filter_map { |item| value_or_id(item).presence }
+  end
+
+  def empty_audience?
+    audience_to.empty? && audience_cc.empty?
+  end
+
+  def local_inbox_recipient
+    return @local_inbox_recipient if defined?(@local_inbox_recipient)
+
+    account_id = @options[:delivered_to_account_id]
+    @local_inbox_recipient = account_id.present? ? Account.local.find_by(id: account_id) : nil
+  end
+
+  # Shared inbox, fetch, and a bearcap token do not grant view access.
+  # Only an HTTP-authenticated personal inbox delivery does: delivery is set
+  # by the signed inbox pipeline, and delivered_to is the local inbox owner.
+  def legitimate_personal_inbox_delivery?
+    @options[:delivery] == true && local_inbox_recipient.present?
   end
 
   def process_status
@@ -188,14 +215,24 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
   end
 
   def find_existing_status
-    status   = status_from_uri(object_uri)
-    status ||= Status.find_by(uri: @object['atomUri']) if @object['atomUri'].present?
-    status if status&.account_id == @account.id
+    # Check the exact, actor-owned URI first, including retained expired rows.
+    # Keep the legacy local/fragment lookup and atomUri fallback for old posts.
+    status = Status.include_expired.find_by(uri: object_uri, account: @account)
+    return status if status
+
+    status = status_from_uri(object_uri) if object_uri.include?('#') || ActivityPub::TagManager.instance.local_uri?(object_uri)
+    return status if status&.account_id == @account.id
+
+    Status.include_expired.find_by(uri: @object['atomUri'], account: @account) if @object['atomUri'].present?
   end
 
   def process_status_params
     # Remote name and remote object type stay out of post_title and
     # ap_object_type. A remote Page is still the existing converted Note.
+    # Dates come from the dereferenced object. Equality of published and
+    # updated is a first-fetch rule; Update keeps its own edited_at comparison.
+    @status_parser = ActivityPub::Parser::StatusParser.new(@json, object: @object)
+
     @params = begin
       {
         uri: object_uri,
@@ -204,7 +241,8 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
         text: add_compatible_content(text_from_content || ''),
         language: detected_language,
         spoiler_text: converted_object_type? ? '' : (text_from_summary || ''),
-        created_at: @object['published'],
+        created_at: @status_parser.created_at,
+        edited_at: edited_at_for_first_fetch,
         override_timestamps: @options[:override_timestamps],
         reply: @object['inReplyTo'].present?,
         sensitive: @account.sensitized? || @object['sensitive'] || false,
@@ -219,6 +257,68 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
         fetch: !@options[:delivery],
       }
     end
+  end
+
+  def process_audience
+    super
+    grant_personal_inbox_limited_access!
+  end
+
+  def grant_personal_inbox_limited_access!
+    return unless @params[:visibility] == :personal && empty_audience? && legitimate_personal_inbox_delivery?
+
+    recipient = local_inbox_recipient
+    # Mention tags outside the empty audience are not view permission.
+    # A tag naming the inbox owner is still not an audience, so it stays silent.
+    @mentions.select! { |mention| mention.account_id == recipient.id }
+    @mentions.each { |mention| mention.silent = true }
+    @mentions << Mention.new(account: recipient, silent: true) if @mentions.empty?
+    @params[:visibility] = :limited
+  end
+
+  def postprocess_audience_and_deliver
+    if @status.personal_visibility? && empty_audience?
+      promote_personal_inbox_delivery!
+    else
+      super
+    end
+  end
+
+  # Runs inside create:URI. A personal row is promoted only when this
+  # activity's exact URI is owned by the authenticated actor and every
+  # stored mention is that inbox recipient. Other mentions are left in place.
+  def promote_personal_inbox_delivery!
+    return unless @status.account_id == @account.id && @status.uri == object_uri
+    return unless legitimate_personal_inbox_delivery?
+
+    recipient = local_inbox_recipient
+    return if @status.mentions.where.not(account_id: recipient.id).exists?
+
+    mention = @status.mentions.find_by(account_id: recipient.id)
+    if mention
+      mention.update!(silent: true) unless mention.silent?
+    else
+      @status.mentions.create!(account: recipient, silent: true)
+    end
+    @status.update!(visibility: :limited)
+
+    return unless recipient.following?(@account)
+
+    if @account.high_priority?
+      PriorityFeedInsertWorker.perform_async(@status.id, recipient.id, 'home')
+    else
+      FeedInsertWorker.perform_async(@status.id, recipient.id, 'home')
+    end
+  end
+
+  def edited_at_for_first_fetch
+    edited = @status_parser.edited_at
+    return if edited.nil?
+
+    created = @status_parser.created_at
+    return if created.present? && edited == created
+
+    edited
   end
 
   def process_expiry_params

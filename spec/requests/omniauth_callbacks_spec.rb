@@ -28,6 +28,7 @@ describe 'OmniAuth callbacks' do
             .and change(LoginActivity, :count)
             .by(1)
 
+          expect(LoginActivity.last.user_id).to eq(User.last.id)
           expect(User.last.email).to eq('user@host.example')
           expect(Identity.find_by(user: User.last).uid).to eq('123')
           expect(response).to redirect_to(root_path)

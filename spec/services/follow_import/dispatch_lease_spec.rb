@@ -35,7 +35,6 @@ RSpec.describe FollowImport::DispatchLease do # rubocop:disable Metrics/BlockLen
 
   def with_extra_connection
     pool = ActiveRecord::Base.connection_pool
-    pool.lock_thread = false
     conn = pool.checkout
     yield conn
   ensure
@@ -44,7 +43,6 @@ RSpec.describe FollowImport::DispatchLease do # rubocop:disable Metrics/BlockLen
       conn.disconnect!
       pool.remove(conn)
     end
-    ActiveRecord::Base.connection_pool.lock_thread = true
   end
 
   after do
@@ -279,9 +277,6 @@ RSpec.describe FollowImport::DispatchLease do # rubocop:disable Metrics/BlockLen
     self.use_transactional_tests = false
 
     it 'does not allow two threads to enter the critical section' do
-      pool = ActiveRecord::Base.connection_pool
-      pool.lock_thread = false
-
       ready = Queue.new
       release = Queue.new
       second_status = Queue.new
@@ -307,7 +302,6 @@ RSpec.describe FollowImport::DispatchLease do # rubocop:disable Metrics/BlockLen
       release << true if release
       holder&.join(2)
       waiter&.join(2)
-      ActiveRecord::Base.connection_pool.lock_thread = true
     end
 
     it 'does not mutate Follow Import rows while the lease is held' do

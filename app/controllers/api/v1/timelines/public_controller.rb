@@ -5,10 +5,28 @@ class Api::V1::Timelines::PublicController < Api::BaseController
   before_action :require_user!, only: [:show], if: :require_auth?
   after_action :insert_pagination_headers, unless: -> { @statuses.empty? }
 
+  around_action :measure_profile_cache, only: :show
+
   def show
     cache_if_unauthenticated!
     @statuses = load_statuses
 
+    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, preload_emojis: anonymous_federated_page?) { render_statuses }
+  end
+
+  private
+
+  def anonymous_federated_page?
+    !(doorkeeper_token || current_user || compact? || truthy_param?(:local) || truthy_param?(:remote) || params[:domain])
+  end
+
+  def measure_profile_cache(&block)
+    return yield unless anonymous_federated_page?
+
+    ProfileCacheMetrics.measure(-> { @statuses.size }, &block)
+  end
+
+  def render_statuses
     if compact?
       render json: CompactStatusesPresenter.new(statuses: @statuses), serializer: REST::CompactStatusesSerializer, application_name: doorkeeper_token&.application&.name
     else
@@ -17,8 +35,6 @@ class Api::V1::Timelines::PublicController < Api::BaseController
       render json: @statuses, each_serializer: REST::StatusSerializer, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(account_ids, current_user&.account_id), application_name: doorkeeper_token&.application&.name
     end
   end
-
-  private
 
   def require_auth?
     !Setting.timeline_preview

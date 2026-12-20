@@ -22,7 +22,7 @@ let sharedConnection;
 /**
   * @typedef StreamEvent
   * @property {string} event
-  * @property {object} payload
+  * @property {unknown} payload
   */
 
 /**
@@ -138,6 +138,7 @@ const releaseSubscription = subscription => {
 };
 
 const failSharedTransport = () => {
+  /** @type {Record<string, boolean>} */
   const notified = {};
   const current = subscriptions.slice();
 
@@ -168,6 +169,11 @@ const failSharedTransport = () => {
 };
 
 // Group feeds are separate channels for the same id when tagged differs.
+/**
+ * @param {string} channelName
+ * @param {Record<string, string>} params
+ * @param {readonly string[]} stream
+ */
 export const subscriptionMatchesStream = (channelName, params, stream) => {
   const streamChannelName = stream[0];
 
@@ -202,6 +208,7 @@ const sharedCallbacks = {
     subscriptions.slice().forEach(subscription => attachSubscription(subscription));
   },
 
+  /** @param {StreamEvent & { stream: string[] }} data */
   received (data) {
     const { stream } = data;
     const deliveries = subscriptions.filter(subscription => (
@@ -239,8 +246,8 @@ const channelNameWithInlineParams = (channelName, params) => {
 /**
  * @param {string} channelName
  * @param {Object.<string, string>} params
- * @param {function(Function, Function): { onConnect: (function(): void), onReceive: (function(StreamEvent): void), onDisconnect: (function(): void), onDispose: ?(function(): void) }} callbacks
- * @return {function(): void}
+ * @param {(dispatch: Function, getState: Function) => Pick<Subscription, 'onConnect' | 'onReceive' | 'onDisconnect' | 'onDispose'>} callbacks
+ * @return {(dispatch: Function, getState: () => { getIn(path: ['meta', 'streaming_api_base_url' | 'access_token']): string }) => () => void}
  */
 export const connectStream = (channelName, params, callbacks) => (dispatch, getState) => {
   const streamingAPIBaseURL = getState().getIn(['meta', 'streaming_api_base_url']);
@@ -251,6 +258,11 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
   // to using individual connections for each channel
   if (!streamingAPIBaseURL.startsWith('ws')) {
     let disposed = false;
+    /**
+     * @template {unknown[]} Args
+     * @param {(...args: Args) => void} fn
+     * @param {Args} args
+     */
     const accept = (fn, ...args) => {
       if (!disposed && typeof fn === 'function') {
         fn(...args);
@@ -352,16 +364,19 @@ const handleEventSourceMessage = (e, received) => {
  * @param {string} streamingAPIBaseURL
  * @param {string} accessToken
  * @param {string} channelName
- * @param {{ connected: Function, received: function(StreamEvent): void, disconnected: Function, reconnected: Function }} callbacks
+ * @param {{ connected(): void, received(data: StreamEvent): void, disconnected(): void, reconnected(): void }} callbacks
  * @return {WebSocketClient | EventSource}
  */
 const createConnection = (streamingAPIBaseURL, accessToken, channelName, { connected, received, disconnected, reconnected }) => {
   const params = channelName.split('&');
 
-  channelName = params.shift();
+  channelName = /** @type {string} */ (params.shift());
 
   if (streamingAPIBaseURL.startsWith('ws')) {
-    const ws = new WebSocketClient(`${streamingAPIBaseURL}/api/v1/streaming/?${params.join('&')}`, accessToken);
+    // The client accepts a single protocol string as well as an array.
+    // Its bundled declaration only lists the array form.
+    /** @typedef {new (url: string, protocols: string | string[]) => WebSocketClient} ClientConstructor */
+    const ws = new (/** @type {ClientConstructor} */ (WebSocketClient))(`${streamingAPIBaseURL}/api/v1/streaming/?${params.join('&')}`, accessToken);
 
     ws.onopen      = connected;
     ws.onmessage   = e => received(JSON.parse(e.data));

@@ -21,11 +21,11 @@ class REST::CustomEmojiSerializer < ActiveModel::Serializer
   end
 
   def url
-    full_asset_url(object.image.url)
+    public_image_url(:original) { full_asset_url(object.image.url) }
   end
 
   def static_url
-    full_asset_url(object.image.url(:static), ext: '.png')
+    public_image_url(:static) { full_asset_url(object.image.url(:static), ext: '.png') }
   end
 
   def category
@@ -78,5 +78,13 @@ class REST::CustomEmojiSerializer < ActiveModel::Serializer
 
   def ruby?
     object.ruby.present?
+  end
+  private
+
+  def public_image_url(style, &block)
+    page = TimelineLinkLookups.page_emojis
+    return yield unless page && (use_storage? || ActionController::Base.asset_host.nil?)
+
+    page.image_url(object, style, root_url, &block)
   end
 end

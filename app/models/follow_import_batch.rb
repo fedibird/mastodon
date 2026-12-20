@@ -30,11 +30,11 @@
 class FollowImportBatch < ApplicationRecord
   self.table_name = 'follow_import_batches'
 
-  enum mode: { unknown: 0, merge: 1, overwrite: 2 }, _suffix: :mode
-  enum migration_evidence: { none: 0, weak: 1, strong: 2 }, _prefix: :migration
-  enum dispatch_owner: { legacy: 0, scheduler: 1 }, _suffix: :dispatch_owner
-  enum dispatch_cohort: { historical: 0, operational: 1 }, _suffix: :dispatch_cohort
-  enum preflight_state: { screening: 0, ready: 1, review_required: 2, stopped: 3 }, _suffix: :preflight_state
+  enum :mode, { unknown: 0, merge: 1, overwrite: 2 }, suffix: :mode
+  enum :migration_evidence, { none: 0, weak: 1, strong: 2 }, prefix: :migration
+  enum :dispatch_owner, { legacy: 0, scheduler: 1 }, suffix: :dispatch_owner
+  enum :dispatch_cohort, { historical: 0, operational: 1 }, suffix: :dispatch_cohort
+  enum :preflight_state, { screening: 0, ready: 1, review_required: 2, stopped: 3 }, suffix: :preflight_state
 
   belongs_to :subject, class_name: 'ModerationSubject'
 
