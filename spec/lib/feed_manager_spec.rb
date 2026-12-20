@@ -533,18 +533,19 @@ RSpec.describe FeedManager do
       it 'saves a new reblog of a long-ago-reblogged status' do
         account = Fabricate(:user, current_sign_in_at: Time.now.utc).account
         reblogged = Fabricate(:status)
-        reblogs = 2.times.map { Fabricate(:status, reblog: reblogged) }
+        old = Fabricate(:status, reblog: reblogged, created_at: 2.hours.ago)
 
         # The first reblog will be accepted
-        FeedManager.instance.push_to_home(account, reblogs.first)
+        FeedManager.instance.push_to_home(account, old)
 
         # Fill the feed with intervening statuses
-        FeedManager::REBLOG_FALLOFF.times do
-          FeedManager.instance.push_to_home(account, Fabricate(:status))
+        FeedManager::REBLOG_FALLOFF.times do |index|
+          status = Fabricate(:status, created_at: (index + 1).minutes.ago)
+          expect(FeedManager.instance.push_to_home(account, status)).to be true
         end
 
         # The second reblog should also be accepted
-        expect(FeedManager.instance.push_to_home(account, reblogs.last)).to be true
+        expect(FeedManager.instance.push_to_home(account, Fabricate(:status, reblog: reblogged))).to be true
       end
     end
 

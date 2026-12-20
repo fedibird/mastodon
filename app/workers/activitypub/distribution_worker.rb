@@ -119,7 +119,7 @@ class ActivityPub::DistributionWorker
   def delivery_inboxes
     if @status.limited_visibility?
       DeliveryFailureTracker.without_unavailable(Account.remote.joins(:mentions).merge(@status.mentions).pluck(:inbox_url))
-    elsif @status.reblog? && @status.distributable? && @status.reblog.account.remote?
+    elsif @status.reblog? && @status.distributable? && !@status.reblog.account.local?
       @account.delivery_followers.inboxes | Account.where(id: @status.reblog.account_id).inboxes.compact_blank
     elsif @status.in_reply_to_local_account? && @status.distributable?
       @account.delivery_followers.or(@status.thread.account.delivery_followers).inboxes

@@ -24,7 +24,7 @@ class Api::V1::Statuses::ReblogsController < Api::BaseController
     render json: @status, serializer: REST::StatusSerializer
   rescue Mastodon::ReboostCooldownError => e
     response.headers['Retry-After'] = e.retry_after.to_s
-    render json: { error: e.message, retry_after: e.retry_after }, status: 429
+    render json: { error: I18n.t('statuses.errors.reboost_cooldown', seconds: e.retry_after), retry_after: e.retry_after }, status: 429
   rescue Mastodon::ReboostPendingError => e
     render json: {
       error: 'reboost_pending',
