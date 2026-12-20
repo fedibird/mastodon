@@ -69,7 +69,7 @@ const initial = fromJS({
     rules: [],
     availability: 'enabled',
     display: 'apply',
-        established: false,
+    established: false,
   },
 });
 

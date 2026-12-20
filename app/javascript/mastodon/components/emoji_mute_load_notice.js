@@ -148,7 +148,7 @@ export default class EmojiMuteLoadNotice extends React.PureComponent {
     const session = boot === 'session-changed';
     const unauthorized = !session && !ignored && failure === 'unauthorized';
     const forbidden = !session && !ignored && failure === 'forbidden';
-    const allowRetry = boot === 'error' && !unauthorized && !forbidden;
+    const allowRetry = ignored || (boot === 'error' && !unauthorized && !forbidden);
     const allowIgnore = boot === 'error';
     const allowDisable = !session;
     const allowSignIn = unauthorized;

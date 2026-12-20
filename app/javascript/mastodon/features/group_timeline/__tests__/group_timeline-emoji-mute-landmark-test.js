@@ -144,7 +144,6 @@ const headingButton = () => document.querySelector('#tabs-bar__portal h1 button'
 const headingText = () => headingButton().textContent;
 const region = container => container.querySelector('[role="region"]');
 
-const PLACEHOLDER = '\u25FB';
 
 const apply = (store, mutes, revision = '2') => {
   act(() => {

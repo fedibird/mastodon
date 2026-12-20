@@ -1808,7 +1808,7 @@ describe('HashtagMenuController', () => {
       rules: [],
       availability: 'enabled',
       display: 'apply',
-        established: false,
+      established: false,
     };
     const { container, store } = renderMenu({
       signedIn: true,
@@ -1907,7 +1907,7 @@ describe('HashtagMenuController', () => {
       rules: [],
       availability: 'enabled',
       display: 'apply',
-        established: false,
+      established: false,
     };
     const { container, store } = renderMenu({
       signedIn: true,
@@ -2081,7 +2081,7 @@ describe('HashtagMenuController', () => {
       rules: [],
       availability: 'enabled',
       display: 'apply',
-        established: false,
+      established: false,
     };
     const literalStatus = buildStatus({ contentHtml: literal, tags: [] });
     const imageStatus = buildStatus({ contentHtml: image, tags: [] });
@@ -2315,7 +2315,7 @@ describe('open hashtag menu beside another dropdown', () => {
     rules: [],
     availability: 'enabled',
     display: 'apply',
-        established: false,
+    established: false,
   };
 
   const mountOpen = () => {

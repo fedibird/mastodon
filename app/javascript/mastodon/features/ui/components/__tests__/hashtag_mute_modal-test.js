@@ -138,7 +138,7 @@ describe('HashtagMuteModal', () => {
       rules: [],
       availability: 'enabled',
       display: 'apply',
-        established: false,
+      established: false,
     }, [[5, 11]]);
 
     const title = () => document.getElementById('hashtag-mute-title');
@@ -201,7 +201,7 @@ describe('HashtagMuteModal', () => {
       rules: [],
       availability: 'enabled',
       display: 'apply',
-        established: false,
+      established: false,
     };
     const store = renderModal('party:blob:', ready, [[5, 11]]);
     const guard = createUnverifiedEmojiGuard();
@@ -266,7 +266,7 @@ describe('HashtagMuteModal', () => {
       rules,
       availability: 'enabled',
       display: 'apply',
-        established: false,
+      established: false,
     }, [[5, 11]]);
     const guard = createUnverifiedEmojiGuard();
     const stopGuard = store.subscribe(() => guard(store.getState()));
@@ -325,7 +325,7 @@ describe('HashtagMuteModal', () => {
       }],
       availability: 'enabled',
       display: 'apply',
-        established: false,
+      established: false,
     });
     const dialog = await screen.findByRole('dialog', { name: `Mute #${'\u25FB'}?` });
 

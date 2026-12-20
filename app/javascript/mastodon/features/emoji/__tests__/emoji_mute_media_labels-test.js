@@ -46,7 +46,6 @@ jest.mock('mastodon/components/blurhash', () => () => null);
 jest.mock('mastodon/components/thumbhash', () => () => null);
 
 const THUMB = '👍';
-const PLACEHOLDER = '\u25FB';
 
 const rule = (emoji, replacement, effects = {}) => ({
   id: `rule-${replacement}`,

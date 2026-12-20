@@ -51,7 +51,6 @@ import Story from '../story';
 
 const THUMB = '👍';
 const FAMILY = '👨‍👩‍👧‍👧';
-const PLACEHOLDER = '\u25FB';
 
 const rule = (emoji, replacement) => ({
   id: `rule-${replacement}`,
