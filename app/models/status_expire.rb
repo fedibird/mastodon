@@ -10,7 +10,7 @@
 #  updated_at :datetime         not null
 #
 class StatusExpire < ApplicationRecord
-  enum action: [:delete, :mark], _prefix: :expires
+  enum :action, [:delete, :mark], prefix: :expires
 
   belongs_to :status
 
@@ -18,22 +18,25 @@ class StatusExpire < ApplicationRecord
 
   def queue_action
     ExpiredStatusWorker.perform_at(expires_at, status_id)
-  end    
+  end
 
-  private
-  
-  def reset_parent_cache
-    return if status_id.nil?
-
+  def self.invalidate_parent_cache(status_id, create_missing: false)
     stat = StatusStat.find_by(status_id: status_id)
     if stat
       stat.touch
-    elsif destroyed?
-      # The parent may already be expired or discarded and therefore hidden
-      # by Status's default scope. Invalidate its cache without creating stats.
-      Rails.cache.delete("statuses/#{status_id}")
-    else
+    elsif create_missing
       StatusStat.create!(status_id: status_id)
+    else
+      # An expired or discarded parent is hidden by Status's default scope.
+      Rails.cache.delete("statuses/#{status_id}")
     end
+  end
+
+  private
+
+  def reset_parent_cache
+    return if status_id.nil?
+
+    self.class.invalidate_parent_cache(status_id, create_missing: !destroyed?)
   end
 end

@@ -32,7 +32,7 @@ class Import < ApplicationRecord
 
   belongs_to :account
 
-  enum type: [:following, :account_subscribings, :blocking, :muting, :domain_blocking, :bookmarks]
+  enum :type, [:following, :account_subscribings, :blocking, :muting, :domain_blocking, :bookmarks]
 
   # Recovery-aware: this revision's supported Follow Import pipeline version.
   # The marker is execution intent, not "executor ownership" — it is persisted

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'digest/sha2'
 require 'singleton'
 
 class Formatter
@@ -8,6 +9,39 @@ class Formatter
 
   include ActionView::Helpers::TextHelper
   include StatusesHelper
+
+  # Only the strict sanitizer's output is independent of the viewer and
+  # current link targets. Keep it local to this process and code version.
+  class ProfileFragments
+    MAX_ENTRIES = 1024
+    MAX_BYTES = 4096
+
+    def initialize
+      @entries = {}
+      @lock = Mutex.new
+    end
+
+    def fetch(html)
+      return yield(html) unless html.is_a?(String) && html.bytesize.between?(1, MAX_BYTES) && html.encoding == Encoding::UTF_8 && html.valid_encoding?
+
+      source = html.frozen? ? html : html.dup.freeze
+      key = Digest::SHA256.digest(source)
+      cached = @lock.synchronize { @entries[key] }
+      return cached if cached
+
+      clean = yield(source)
+      return clean if clean.empty? || clean.bytesize > MAX_BYTES
+
+      @lock.synchronize do
+        @entries.fetch(key) do
+          @entries.shift if @entries.size >= MAX_ENTRIES
+          @entries[key] = clean.dup.freeze
+        end
+      end
+    end
+  end
+
+  PROFILE_FRAGMENTS = ProfileFragments.new
 
   NEWLINE_TAGS_RE = %r{(<br />|<br>|</p>)+}
   CLOSING_PARAGRAPH_RE = %r{</p>\z}
@@ -56,7 +90,11 @@ class Formatter
       html = reformat(raw_content)
       html = strip_break_adjacent_newline(html)
       html = apply_inner_link(html, **options.merge(redirected_urls: redirected_urls(status)))
-      html = apply_reference_link(html, status)
+      # The legacy second parse can introduce significant whitespace around
+      # reference spans. Only bypass it for plain, unreferenced timeline HTML.
+      if !TimelineLinkLookups.parsed_links || !status.association(:references).loaded? || html.include?('reference-link-inline') || status.persisted_references?
+        html = apply_reference_link(html, status)
+      end
       html = encode_custom_emojis(html, status.emojis, options[:autoplay]) if options[:custom_emojify]
       html = nyaize_html(html) if options[:nyaize]
       html = apply_emoji_compatibility(html, status.emojis) if options[:emoji_compatibility]
@@ -91,7 +129,8 @@ class Formatter
   end
 
   def reformat(html)
-    sanitize(html, Sanitize::Config::MASTODON_STRICT)
+    sanitizer = TimelineLinkLookups.sanitizer
+    sanitizer ? sanitizer.fragment(html) : sanitize(html, Sanitize::Config::MASTODON_STRICT)
   rescue ArgumentError
     ''
   end
@@ -107,7 +146,7 @@ class Formatter
   end
 
   def simplified_format(account, **options)
-    html = account.local? ? linkify(account.note, **options) : apply_inner_link(reformat(account.note), **options)
+    html = account.local? ? linkify(account.note, **options) : apply_inner_link(reformat_profile(account.note), **options)
     html = encode_custom_emojis(html, account.emojis, options[:autoplay]) if options[:custom_emojify]
     html = apply_emoji_compatibility(html, account.emojis) if options[:emoji_compatibility]
     html.html_safe # rubocop:disable Rails/OutputSafety
@@ -143,7 +182,7 @@ class Formatter
   end
 
   def format_field(account, str, **options)
-    html = account.local? ? encode_and_link_urls(str, **options.merge(me: true, with_domain: true)) : apply_inner_link(reformat(str), **options)
+    html = account.local? ? encode_and_link_urls(str, **options.merge(me: true, with_domain: true)) : apply_inner_link(reformat_profile(str), **options)
     html = encode_custom_emojis(html, account.emojis, options[:autoplay]) if options[:custom_emojify]
     html = apply_emoji_compatibility(html, account.emojis) if options[:emoji_compatibility]
     html.html_safe # rubocop:disable Rails/OutputSafety
@@ -279,6 +318,12 @@ class Formatter
   end
 
   private
+
+  def reformat_profile(html)
+    return reformat(html) unless TimelineLinkLookups.sanitizer
+
+    PROFILE_FRAGMENTS.fetch(html) { |source| reformat(source) }
+  end
 
   def strip_break_adjacent_newline(html)
     return html if html.blank? || !html.include?('<br')
@@ -439,8 +484,13 @@ class Formatter
 
   def attachment_and_reference_fragments(status)
     fragments = []
-    fragments << original_media_link_html(status) if status.media_attachments.count > 4
-    fragments << compatible_reference_link_html(status) if status.references.exists?
+    attachment_count = if TimelineLinkLookups.parsed_links && status.association(:media_attachments).loaded?
+                         status.media_attachments.count(&:persisted?)
+                       else
+                         status.media_attachments.count
+                       end
+    fragments << original_media_link_html(status) if attachment_count > 4
+    fragments << compatible_reference_link_html(status) if status.persisted_references?
     fragments
   end
 
@@ -806,7 +856,7 @@ class Formatter
         end
       end
     else
-      emoji = CustomEmoji.find_by(uri: url)
+      emoji = TimelineLinkLookups.emoji(url)
     end
 
     if emoji.present?
@@ -826,7 +876,7 @@ class Formatter
       html_attrs[:'data-path']               = path
     elsif options[:redirected_urls]&.key?(url)
       entity_url = url = options[:redirected_urls][url]
-    elsif (redirect_link = RedirectLink.find_by(url: url))
+    elsif (redirect_link = TimelineLinkLookups.redirect(url))
       entity_url = url = redirect_link.redirected_url
     elsif (options[:rest] && FetchLinkCardService.redirect_target_host?(Addressable::URI.parse(url).host))
       return encode(entity[:url])
@@ -839,9 +889,10 @@ class Formatter
 
   def apply_inner_link(html, **options)
     doc = Nokogiri::HTML.parse(html, nil, 'utf-8')
-    doc.css('a').each do |x|
+    doc.xpath('//a').each do |x|
       begin
-        href = Addressable::URI.parse(x['href']).normalize.to_s
+        parsed = TimelineLinkLookups.parse(x['href'])
+        href = parsed.to_s
       rescue ArgumentError, Addressable::URI::InvalidURIError, IDN::Idna::IdnaError
         next
       end
@@ -852,14 +903,14 @@ class Formatter
       account       = account.moved_to_account if account&.moved?
 
       emoji = nil
-      if TagManager.instance.local_url?(href)
+      if local_link?(parsed)
         (Rails.application.routes.recognize_path(href) rescue {}).tap do |recognized_params|
           if recognized_params[:action] == 'show' && recognized_params[:controller] == 'emojis'
             emoji = CustomEmoji.find_by(shortcode: recognized_params[:id], domain: nil)
           end
         end
       else
-        emoji = CustomEmoji.find_by(uri: href) if status.nil? && account.nil?
+        emoji = TimelineLinkLookups.emoji(href) if status.nil? && account.nil?
       end
 
       if emoji.present?
@@ -880,21 +931,21 @@ class Formatter
       elsif options[:redirected_urls]&.key?(href)
         x['href']    = options[:redirected_urls][href]
         x.inner_html = link_html(href) if x.text.start_with?('https://')
-      elsif (redirect_link = RedirectLink.find_by(url: href))
+      elsif (redirect_link = TimelineLinkLookups.redirect(href))
         x['href']    = redirect_link.redirected_url
         x.inner_html = link_html(href) if x.text.start_with?('https://')
-      elsif (
-        begin 
-          options[:rest] && FetchLinkCardService.redirect_target_host?(Addressable::URI.parse(href).host)
-        rescue Addressable::URI::InvalidURIError
-          true
-        end
-        )
+      elsif options[:rest] && FetchLinkCardService.redirect_target_host?(parsed.host)
         x.replace(x.children)
       end
     end
-    html = doc.css('body')[0]&.inner_html || ''
+    html = doc.at_xpath('/html/body')&.inner_html || ''
     html.html_safe # rubocop:disable Rails/OutputSafety
+  end
+
+  def local_link?(parsed)
+    return false if parsed.host.blank?
+
+    TagManager.instance.web_domain?(parsed.host + (parsed.port ? ":#{parsed.port}" : ''))
   end
 
   def remove_reference_link(html)
@@ -908,7 +959,7 @@ class Formatter
     doc = Nokogiri::HTML.parse(html, nil, 'utf-8')
     reference_link_url = detach_reference_link(doc)
 
-    if status.references.exists?
+    if status.persisted_references?
       insert_remote_reference_link(doc, reference_link_url || status.url, status)
     end
 
@@ -916,40 +967,21 @@ class Formatter
     html.html_safe # rubocop:disable Rails/OutputSafety
   end
 
-  def normalize_url_without_fragment(url)
-    return if url.nil?
-
-    uri = Addressable::URI.parse(url).normalize
-    uri.fragment = nil
-    uri.to_s
-  rescue
-    nil
-  end
-
+  # Both callers have already normalized the URL. Keep the original href
+  # intact for exact emoji and redirect lookups.
   def url_to_holding_account(url)
-    url = normalize_url_without_fragment(url)
-
-    return if url.nil?
-
-    account_url, path = url.match(%r{^(.+)(/tagged/[^/]+|/with_replies|/media|/following|/followers).*$}).to_a.values_at(1,2)
-
-    url  = account_url if account_url.present?
+    url = url.partition('#').first if url.include?('#')
+    url, path = TimelineLinkLookups.account_path(url)
     path = "/posts#{path.delete_prefix('/tagged')}" if path&.start_with?('/tagged')
 
-    [EntityCache.instance.holding_account(url), path]
+    [TimelineLinkLookups.cached_entity(:holding_account_v2, url) { EntityCache.instance.holding_account(url) }, path]
   end
 
   def url_to_holding_status(url)
-    url = normalize_url_without_fragment(url)
+    url = url.partition('#').first if url.include?('#')
+    url, path = TimelineLinkLookups.status_path(url)
 
-    return if url.nil?
-
-    if url.end_with?('/references')
-      path = '/references'
-      url.delete_suffix!(path)
-    end
-
-    [EntityCache.instance.holding_status(url), path]
+    [TimelineLinkLookups.cached_entity(:holding_status_v2, url) { EntityCache.instance.holding_status(url) }, path]
   end
 
   def link_to_mention(entity, linkable_accounts, **options)
@@ -1021,7 +1053,8 @@ class Formatter
   end
 
   def hashtag_html(tag)
-    "<a href=\"#{encode(tag_url(tag))}\" class=\"mention hashtag\" rel=\"tag\">#<span>#{encode(tag)}</span></a>"
+    url = TimelineLinkLookups.tag_url_for(tag) { tag_url(tag) }
+    "<a href=\"#{encode(url)}\" class=\"mention hashtag\" rel=\"tag\">#<span>#{encode(tag)}</span></a>"
   end
 
   def mention_html(account, with_domain: false)

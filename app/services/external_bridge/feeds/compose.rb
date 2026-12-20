@@ -146,10 +146,10 @@ module ExternalBridge
         ProjectionAccess.prepare!(ordered)
         external_records = ordered.select { |status| status.external_projection == true || status.external_visibility? }
         if external_records.any?
-          ActiveRecord::Associations::Preloader.new.preload(
-            external_records,
-            external_status_projection: ExternalBridge::Presentation::PRELOAD
-          )
+          ActiveRecord::Associations::Preloader.new(
+            records: external_records,
+            associations: { external_status_projection: ExternalBridge::Presentation::PRELOAD }
+          ).call
         end
         ordered.select { |status| visible_record?(status) }
       end

@@ -2,8 +2,16 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import Icon from 'mastodon/components/icon';
 
-const IconWithBadge = ({ id, count, countMax, issueBadge, className }) => {
-  const formatNumber = num => num > countMax ? `${countMax}+` : num;
+interface Props {
+  id: string;
+  count: number;
+  countMax: number;
+  issueBadge?: boolean;
+  className?: string;
+}
+
+const IconWithBadge = ({ id, count, countMax, issueBadge, className }: Props) => {
+  const formatNumber = (num: number) => num > countMax ? `${countMax}+` : num;
 
   return (
     <i className='icon-with-badge'>
@@ -11,7 +19,7 @@ const IconWithBadge = ({ id, count, countMax, issueBadge, className }) => {
       {count > 0 && <i className='icon-with-badge__badge'>{formatNumber(count)}</i>}
       {issueBadge && <i className='icon-with-badge__issue-badge' />}
     </i>
-  )
+  );
 };
 
 IconWithBadge.propTypes = {

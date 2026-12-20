@@ -57,6 +57,7 @@ function createHarness({ onSyncMutes } = {}) {
   const controller = new EmojiActionsMenuController({
     intl,
     signedIn: true,
+    muteActionsEnabled: true,
     onSyncMutes: onSyncMutes || jest.fn(() => Promise.resolve()),
   });
 
@@ -84,7 +85,6 @@ function openReady(controller, reference, { mute = null } = {}) {
     },
     mute,
     categories: [],
-    busy: isMuteMutationInFlight(reference),
   });
 }
 
@@ -119,6 +119,9 @@ describe('EmojiActionsMenuController mute flight across close→reopen', () => {
 
     openReady(controller, referenceA);
     expect(controller.state.busy).toBe(true);
+
+    controller.handleMute();
+    expect(createEmojiMute).toHaveBeenCalledTimes(1);
 
     const savedMute = { id: '10', revision: '4', emoji: referenceA };
     pending.resolve({ revision: '4', emoji_mute: savedMute });
@@ -164,6 +167,7 @@ describe('EmojiActionsMenuController mute flight across close→reopen', () => {
     openReady(controller, referenceA);
     controller.handleMute();
 
+    expect(isMuteMutationInFlight(referenceA)).toBe(true);
     openReady(controller, referenceB);
     expect(controller.state.reference).toEqual(referenceB);
     expect(controller.state.busy).toBe(false);
@@ -194,6 +198,9 @@ describe('EmojiActionsMenuController mute flight across close→reopen', () => {
     controller.handleClose();
     openReady(controller, referenceA, { mute: savedMute });
     expect(controller.state.busy).toBe(true);
+
+    controller.handleUnmute();
+    expect(deleteEmojiMute).toHaveBeenCalledTimes(1);
 
     pending.resolve({ revision: '5' });
     await pending.promise;
