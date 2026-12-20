@@ -11,6 +11,7 @@ RSpec.shared_context 'domain page fixtures' do
 
   before do
     stub_const('PublicFeed::DomainPage::PROBE_SIZE', 2)
+    stub_const('PublicFeed::DomainPage::MAX_PROBE_SIZE', 4)
     stub_const('PublicFeed::DomainPage::BATCH_SIZE', 2)
   end
 
@@ -108,5 +109,30 @@ RSpec.describe PublicFeed::DomainPage, 'guards and membership' do
         expect(described_class.new(domain, nil, {}, 20, max_id: 12).fetch { nil }).to eq([])
       end
     end
+  end
+end
+
+RSpec.describe PublicFeed::DomainPage, 'range selection' do
+  include_context 'domain page fixtures'
+
+  it 'keeps scanning disjoint ranges for large domains in both directions' do
+    stub_const('PublicFeed::DomainPage::AUTHOR_LIMIT', 1)
+    Fabricate(:account, domain: domain)
+    first = Fabricate(:status, account: other)
+    7.times { Fabricate(:status, account: other) }
+    posts = Array.new(3) { Fabricate(:status, account: author) }
+    7.times { Fabricate(:status, account: other) }
+    last = Fabricate(:status, account: other)
+    expect_any_instance_of(described_class).not_to receive(:domain_ids)
+    expect(page_ids(feed, max: last.id, since: first.id)).to eq(posts.reverse.map(&:id))
+    expect(page_ids(feed, min: first.id, max: last.id)).to eq(posts.reverse.map(&:id))
+  end
+
+  it 'continues past a partial range with a bounded author lookup on a sparse domain' do
+    posts = Array.new(3) { Fabricate(:status, account: author) }
+    7.times { Fabricate(:status, account: other) }
+    last = Fabricate(:status, account: author)
+    expect_any_instance_of(described_class).to receive(:domain_ids).and_call_original
+    expect(page_ids).to eq([last.id, posts.last.id, posts[1].id])
   end
 end

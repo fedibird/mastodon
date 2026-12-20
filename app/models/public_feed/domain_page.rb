@@ -6,7 +6,9 @@ class PublicFeed::DomainPage
   class Unavailable < StandardError; end
 
   BUDGET_MS = 8_000
-  PROBE_SIZE = 512
+  PROBE_SIZE = 8_192
+  MAX_PROBE_SIZE = 32_768
+  AUTHOR_LIMIT = 12_000
   BATCH_SIZE = 128
   MAX_BATCH_SIZE = 1_024
   FILTERS = %i(local remote index only_media without_media without_bot with_replies with_reblogs).freeze
@@ -85,32 +87,65 @@ class PublicFeed::DomainPage
   end
 
   def read_page(scope)
-    # Probe a fixed number of adjacent IDs first. Busy domains should not
-    # need an index lookup per author to serve their newest page.
-    set_remaining_timeout!
-    ids = window(Status.unscoped, PROBE_SIZE).pluck(:id)
-    size = PROBE_SIZE
     records = []
-
+    size = PROBE_SIZE
+    large = nil
     loop do
-      break if ids.empty?
-
-      # Only the original viewer-scoped relation may return records.
+      # Bound the range by actual rows, not by snowflake arithmetic.
       set_remaining_timeout!
-      records.concat(scope.where(id: ids).reorder(@ascending ? Status.arel_table[:id].asc : Status.arel_table[:id].desc).limit(@limit - records.size).to_a)
-      break if records.size == @limit || ids.size < size
+      ids = window(Status.unscoped, size).select(:id)
+      low, high, count = Status.unscoped.from(ids, :statuses).pick(Arel.sql('MIN(id)'), Arel.sql('MAX(id)'), Arel.sql('COUNT(*)'))
+      break if count.zero?
 
-      # Continue past the last *candidate*, even if every row was filtered.
-      if @ascending
-        @min_id = ids.last
-      else
-        @max_id = ids.last
+      append_records(scope, records, low..high)
+      break if records.size == @limit || count < size
+
+      advance(@ascending ? high : low)
+      if size >= MAX_PROBE_SIZE
+        large = large_domain? if large.nil?
+        unless large
+          refill_by_author(scope, records)
+          break
+        end
       end
-      size = @batches.zero? ? BATCH_SIZE : [size * 2, MAX_BATCH_SIZE].min
-      ids = domain_ids(size)
+      size = [size * 4, MAX_PROBE_SIZE].min
     end
 
     @ascending ? records.reverse : records
+  end
+
+  def large_domain?
+    # A bounded index probe avoids counting or loading every author.
+    set_remaining_timeout!
+    Account.where(domain: @domain).offset(AUTHOR_LIMIT).exists?
+  end
+
+  def append_records(scope, records, candidates)
+    set_remaining_timeout!
+    order = @ascending ? Status.arel_table[:id].asc : Status.arel_table[:id].desc
+    records.concat(scope.where(id: candidates).reorder(order).limit(@limit - records.size).to_a)
+  end
+
+  def advance(id)
+    if @ascending
+      @min_id = id
+    else
+      @max_id = id
+    end
+  end
+
+  def refill_by_author(scope, records)
+    size = BATCH_SIZE
+    loop do
+      ids = domain_ids(size)
+      break if ids.empty?
+
+      append_records(scope, records, ids)
+      break if records.size == @limit || ids.size < size
+
+      advance(ids.last)
+      size = [size * 2, MAX_BATCH_SIZE].min
+    end
   end
 
   def domain_ids(size)
