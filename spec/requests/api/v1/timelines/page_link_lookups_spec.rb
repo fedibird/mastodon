@@ -2,6 +2,91 @@
 
 require 'rails_helper'
 
+RSpec.describe 'List timeline page loading', type: :request do
+  let(:user) { Fabricate(:user) }
+  let(:list) { Fabricate(:list, account: user.account) }
+  let(:headers) { auth_headers_for(user, 'read:lists') }
+  let(:tag) { Fabricate(:tag, name: 'listpage') }
+
+  def add(post)
+    redis.zadd(FeedManager.instance.key(:list, list.id), post.id, post.id)
+    post
+  end
+
+  def page(compact)
+    get "/api/v1/timelines/list/#{list.id}", params: { limit: 20, compact: compact }, headers: headers
+    expect(response).to have_http_status(:ok)
+    [response.body, response.headers.fetch('Link').to_s]
+  end
+
+  [true, false].each do |compact|
+    it "preserves the full response and pagination with boosts and replies (compact=#{compact})" do
+      author = Fabricate(:account, domain: 'list.example', username: 'poster', url: 'https://list.example/@poster')
+      parent = Fabricate(:status, account: author)
+      post = add(Fabricate(:status, account: author, thread: parent, tags: [tag]))
+      add(Fabricate(:status, account: author, text: 'Another post'))
+      add(Fabricate(:status, account: user.account, reblog: post))
+      TagAccountMute.create!(account: user.account, tag: tag)
+      ConversationMute.create!(account: user.account, conversation_id: post.conversation_id)
+
+      optimized = false
+      allow(ListTimelinePreloader).to receive(:call).and_wrap_original do |original, records, viewer|
+        if optimized
+          original.call(records, viewer)
+        else
+          Status.preload_cacheable_associations(records)
+          EmojiMutes::IdentityBreakdown.prepare(records, viewer)
+          records
+        end
+      end
+      allow(REST::StatusSerializer).to receive(:new).and_wrap_original do |original, record, options = {}|
+        original.call(record, optimized ? options : options.except(:list_accounts))
+      end
+
+      expected = page(compact)
+      optimized = true
+      queries = []
+      listener = ->(*args) { queries << args.last[:sql] }
+      ActiveSupport::Notifications.subscribed(listener, 'sql.active_record') do
+        expect(page(compact)).to eq(expected)
+      end
+
+      statuses = compact ? body_as_json[:statuses] : body_as_json
+      expect(statuses.size).to eq(3)
+      expect(statuses.find { |s| s[:id] == post.id.to_s }[:muted]).to be(true)
+      expect(queries.grep(/FROM "(conversations|tag_account_mutes)"/i)).to be_empty unless compact
+    end
+  end
+
+  it 'renders a repeated author once per normal page, without carrying the result across requests' do
+    author = Fabricate(:account, username: 'poster', domain: 'list.example', display_name: 'One')
+    3.times { add(Fabricate(:status, account: author)) }
+    expect(REST::AccountSerializer).to receive(:new).with(an_object_having_attributes(id: author.id), anything).twice.and_call_original
+    page(false)
+    expect(body_as_json.pluck(:account).pluck(:display_name)).to eq(['One'] * 3)
+    author.update!(display_name: 'Two')
+    page(false)
+    expect(body_as_json.pluck(:account).pluck(:display_name)).to eq(['Two'] * 3)
+  end
+
+  it 'uses a single node lookup for unlisted authors while preserving Misskey visibility compatibility' do
+    posts = 3.times.map do |i|
+      domain = "list#{i}.example"
+      Node.create!(domain: domain, info: { 'upstream_name' => 'misskey' }, last_fetched_at: Time.now.utc)
+      author = Fabricate(:account, domain: domain)
+      Fabricate(:status, account: author, visibility: :unlisted, searchability: nil)
+    end
+    records = Status.where(id: posts).to_a
+    sql = []
+    listener = ->(*args) { sql << args.last[:sql] if args.last[:sql].match?(/FROM "nodes"/i) }
+    ActiveSupport::Notifications.subscribed(listener, 'sql.active_record') do
+      loaded = ListTimelinePreloader.call(records, user)
+      expect(loaded.map(&:compatible_visibility)).to eq(%w(public public public))
+    end
+    expect(sql.size).to eq(1)
+  end
+end
+
 RSpec.describe AccountRelationshipsPresenter, 'compact timeline caching' do
   let(:viewer) { Fabricate(:account) }
   let(:other) { Fabricate(:account) }
