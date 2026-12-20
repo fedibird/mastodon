@@ -1151,7 +1151,7 @@ class Status extends ImmutablePureComponent {
         : <EmojiMutedPlain tag='strong' plain={booster.get('display_name') || booster.get('username') || booster.get('acct') || ''} html='' />;
       const name = (
         <a
-          href={booster.get('url')}
+          href={browserHref(booster.get('url'))}
           data-id={booster.get('id')}
           data-group={booster.get('group')}
           className='timeline-card__context-account status__display-name'

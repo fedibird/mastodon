@@ -57,7 +57,7 @@ describe('verified WebUI entrance', () => {
   it('does not start a socket or EventSource for an invalid endpoint', () => {
     const { connectStream } = require('../stream');
     const { streamingBase } = require('../web_ui_origin');
-    const socket = require('@gamestdio/websocket').default;
+    const socket = require('@gamestdio/websocket');
     const original = global.EventSource;
     global.EventSource = jest.fn();
     try {

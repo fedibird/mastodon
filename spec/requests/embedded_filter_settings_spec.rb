@@ -8,6 +8,7 @@ RSpec.describe 'Embedded Rails filter settings' do
   let(:attributes) { { title: 'Quiet words', context: ['home'], filter_action: 'hide', keywords_attributes: { '0' => { keyword: 'spoiler', whole_word: '1' } } } }
 
   before do
+    https! if ENV['LOCAL_HTTPS'] == 'true'
     manifest = Webpacker.instance.manifest
     resolver = ->(name, **opts) { opts[:with_integrity] ? ["/packs-test/#{name}", nil] : "/packs-test/#{name}" }
     allow(manifest).to receive(:lookup!, &resolver)
