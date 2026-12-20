@@ -431,7 +431,14 @@ class Status < ApplicationRecord
   end
 
   def proper
-    reblog? ? Status.include_expired.with_discarded.find(reblog_of_id) : self
+    return self unless reblog?
+
+    # Only list response wrappers with a fully preloaded original opt in.
+    # Other callers can require the unscoped lookup, including discarded rows.
+    original = TimelineLinkLookups.list_originals&.[](self)
+    return original if original && original.equal?(reblog) && original.id == reblog_of_id && original.persisted? && !original.has_changes_to_save?
+
+    Status.include_expired.with_discarded.find(reblog_of_id)
   end
 
   def content

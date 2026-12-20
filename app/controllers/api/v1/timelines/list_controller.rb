@@ -11,7 +11,9 @@ class Api::V1::Timelines::ListController < Api::BaseController
   def show
     return render_statuses if @statuses.empty?
 
-    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?) { render_statuses }
+    originals = {}.compare_by_identity
+    @statuses.each { |status| originals[status] = status.reblog if status.reblog? }
+    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, list_originals: originals) { render_statuses }
   end
 
   private
@@ -24,7 +26,7 @@ class Api::V1::Timelines::ListController < Api::BaseController
     else
       account_ids = @statuses.filter(&:quote?).map { |status| status.quote.account_id }.uniq
 
-      render json: @statuses, each_serializer: REST::StatusSerializer, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(account_ids, current_user&.account_id), application_name: doorkeeper_token&.application&.name
+      render json: @statuses, each_serializer: REST::StatusSerializer, list_accounts: {}.compare_by_identity, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(account_ids, current_user&.account_id), application_name: doorkeeper_token&.application&.name
     end
   end
 
@@ -37,7 +39,7 @@ class Api::V1::Timelines::ListController < Api::BaseController
   end
 
   def cached_list_statuses
-    cache_collection list_statuses, Status
+    ListTimelinePreloader.call(list_statuses.to_a, current_user)
   end
 
   def list_statuses
