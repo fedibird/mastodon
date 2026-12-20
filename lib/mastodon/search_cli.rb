@@ -81,9 +81,12 @@ module Mastodon
         index.specification.lock!
       end
 
-      db_config = ActiveRecord::Base.configurations[Rails.env].dup
-      db_config['pool'] = options[:concurrency] + 1
-      ActiveRecord::Base.establish_connection(db_config)
+      # Keep the active database and avoid replacing a pool that already fits.
+      required_connections = options[:concurrency] + 1
+      if ActiveRecord::Base.connection_pool.size < required_connections
+        db_config = ActiveRecord::Base.connection_db_config.configuration_hash
+        ActiveRecord::Base.establish_connection(db_config.merge(pool: required_connections, max_connections: required_connections))
+      end
 
       pool    = Concurrent::FixedThreadPool.new(options[:concurrency])
       added   = Concurrent::AtomicFixnum.new(0)
