@@ -6,9 +6,9 @@ class PublicFeed::DomainPage
   class Unavailable < StandardError; end
 
   BUDGET_MS = 8_000
-  # A cheap initial ID interval (about 15 minutes for Snowflake IDs).
+  # A cheap initial ID interval (about 30 minutes for Snowflake IDs).
   # Density and wall-clock time are never used to decide exhaustion.
-  FAST_SPAN = (15 * 60 * 1_000) << 16
+  FAST_SPAN = (30 * 60 * 1_000) << 16
   PROBE_SIZE = 8_192
   MAX_PROBE_SIZE = 32_768
   AUTHOR_LIMIT = 12_000
