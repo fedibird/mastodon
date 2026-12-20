@@ -40,6 +40,18 @@ RSpec.describe 'WebUI document origins' do
     expect(JSON.parse(html.at_css('#initial-state').text).dig('meta', 'streaming_api_base_url')).to eq "wss://#{entrance}"
   end
 
+  it 'excludes sibling asset hosts from markup and CSP, leaving explicit storage available' do
+    ClimateControl.modify(CDN_HOST: 'https://web.example.org', S3_ENABLED: 'true', S3_ALIAS_HOST: 'files.example.org') do
+      html = document(WebUiDomains::Gate.open_for_test)
+      expect(html.at_css('meta[name="cdn-host"]')).to be_nil
+      expect(html.css('link[rel="dns-prefetch"]').map { |node| node['href'] }).to eq ['https://files.example.org']
+      csp = response.headers.fetch('Content-Security-Policy').split(';').map(&:strip)
+      expect(csp.grep(/\Aconnect-src/).first.split).to contain_exactly('connect-src', "'self'", "wss://#{entrance}", 'https://files.example.org')
+      expect(csp.grep(/\Ascript-src/).first).to eq "script-src 'self'"
+      expect(csp).to include "form-action 'self'"
+    end
+  end
+
   it 'does not activate from a configured candidate alone' do
     html = document(WebUiDomains::Gate.closed)
     expect(html.at_css('head meta[name="web-ui-canonical-origin"]')).to be_nil

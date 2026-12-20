@@ -1,3 +1,4 @@
+import { readWebUIData } from 'mastodon/web_ui_assets';
 import { webUIFetch } from 'mastodon/web_ui_origin';
 import React from 'react';
 import ReactDOM from 'react-dom';
@@ -44,7 +45,7 @@ const getCustomEmojiData = () => {
         throw new Error(response.status);
       }
 
-      return response.json();
+      return readWebUIData(response);
     }).then(data => {
       const all = fromJS(Array.isArray(data) ? data : []);
       const visible = all.filter(emoji => emoji.get('visible_in_picker'));

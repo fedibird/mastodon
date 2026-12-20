@@ -4,21 +4,22 @@
     %meta{ charset: 'utf-8' }/
     - if (context = web_ui_context)
       %meta{ name: 'web-ui-canonical-origin', content: context.canonical_origin }/
+      %meta{ name: 'web-ui-asset-origins', content: { entrances: web_ui_assets.hosts, dedicated: [web_ui_assets.cdn, *web_ui_assets.storage].compact }.to_json }/
     %meta{ name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' }/
 
-    - if cdn_host?
+    - if cdn_host? && (!context || web_ui_assets.cdn)
       %link{ rel: 'dns-prefetch', href: cdn_host }/
       %meta{ name: 'cdn-host', content: cdn_host }/
 
-    - if storage_host?
+    - if storage_host? && (!context || web_ui_assets.storage.include?(storage_host))
       %link{ rel: 'dns-prefetch', href: storage_host }/
 
     - SiteUpload::FAVICON_SIZES.each do |size|
-      %link{ rel: 'icon', sizes: "#{size}x#{size}", href: favicon_path(size) || default_favicon_path(size), type: 'image/png' }/
+      %link{ rel: 'icon', sizes: "#{size}x#{size}", href: web_ui_asset(favicon_path(size)) || default_favicon_path(size), type: 'image/png' }/
 
     - if instance_presenter.app_icon.present?
       - SiteUpload::APPLE_ICON_SIZES.each do |size|
-        %link{ rel: 'apple-touch-icon', sizes: "#{size}x#{size}", href: app_icon_path(size) }/
+        %link{ rel: 'apple-touch-icon', sizes: "#{size}x#{size}", href: web_ui_asset(app_icon_path(size)) }/
     - else
       %link{ rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' }/
 

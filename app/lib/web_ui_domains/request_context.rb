@@ -24,6 +24,7 @@ module WebUiDomains
     end
 
     def initialize(attrs)
+      @configuration = attrs.fetch(:configuration)
       @canonical_origin = attrs.fetch(:canonical_origin)
       @access_origin = attrs.fetch(:access_origin)
       @observed_origin = attrs.fetch(:observed_origin)
@@ -53,6 +54,10 @@ module WebUiDomains
 
     def metadata_url(url)
       project(url, access_origin, canonical_origin)
+    end
+
+    def asset_policy
+      AssetPolicy.new(self, @configuration) if strict_mode?
     end
 
     def streaming_url
@@ -96,6 +101,7 @@ module WebUiDomains
         mode = mode_for(authority, roles, codes)
         rails_host, rails_scheme = rails_observation
         RequestContext.new(
+          configuration: @configuration,
           canonical_origin: @configuration.canonical_origin,
           access_origin: mode == :strict ? origin_for(forwarding.scheme, authority) : nil,
           observed_origin: authority.ok? ? origin_for(forwarding.scheme, authority) : nil,

@@ -34,7 +34,14 @@ class MediaProxyController < ApplicationController
       end
     end
 
-    redirect_to full_asset_url(@media_attachment.file.url(version))
+    target = full_asset_url(@media_attachment.file.url(version))
+    assets = WebUiDomains::Middleware.assets(request)
+    return redirect_to(target) unless assets
+
+    destination = assets.project(target)
+    return not_found unless destination
+
+    redirect_to destination, allow_other_host: true
   end
 
   private

@@ -6,12 +6,12 @@
   .batch-table__row__content
     .status__content><
       - if status.spoiler_text.blank?
-        = Formatter.instance.format(status, custom_emojify: true)
+        = Formatter.instance.format(status, web_ui_assets: web_ui_assets, custom_emojify: true)
       - else
         %details<
           %summary><
-            %strong> Content warning: #{Formatter.instance.format_spoiler(status)}
-          = Formatter.instance.format(status, custom_emojify: true)
+            %strong> Content warning: #{Formatter.instance.format_spoiler(status, web_ui_assets: web_ui_assets)}
+          = Formatter.instance.format(status, web_ui_assets: web_ui_assets, custom_emojify: true)
 
     - status.ordered_media_attachments.each do |media_attachment|
       %abbr{ title: media_attachment.description }

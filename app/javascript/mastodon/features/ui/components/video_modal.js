@@ -1,3 +1,4 @@
+import { browserAsset } from 'mastodon/web_ui_assets';
 import React from 'react';
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import PropTypes from 'prop-types';
@@ -65,11 +66,11 @@ class VideoModal extends ImmutablePureComponent {
       <div className='modal-root__modal video-modal'>
         <div className='video-modal__container' style={modalVideoFrameStyle(dimensions)}>
           <Video
-            preview={media.get('preview_url')}
+            preview={browserAsset(media.get('preview_url'))}
             frameRate={media.getIn(['meta', 'original', 'frame_rate'])}
             thumbhash={media.get('thumbhash')}
             blurhash={media.get('blurhash')}
-            src={media.get('url')}
+            src={browserAsset(media.get('url'))}
             width={dimensions.width}
             height={dimensions.height}
             currentTime={options.startTime}

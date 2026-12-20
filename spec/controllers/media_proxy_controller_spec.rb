@@ -28,6 +28,17 @@ describe MediaProxyController do # rubocop:disable Metrics/BlockLength
       allow_any_instance_of(MediaAttachment).to receive(:needs_reprocess?).and_return(false)
     end
 
+    it 'authorizes first and projects a cached media redirect on a verified entrance' do
+      stub_cached_media
+      context = instance_double(WebUiDomains::RequestContext, strict_mode?: true, access_origin: 'https://cf.example.org')
+      configuration = instance_double(WebUiDomains::Configuration, web_host: 'example.org', local_host: 'example.org', alternate_hosts: [], additional_hosts: ['cf.example.org'])
+      allow(context).to receive(:asset_policy).and_return(WebUiDomains::AssetPolicy.new(context, configuration, env: {}))
+      request.env[WebUiDomains::Middleware::CONTEXT_KEY] = context
+      allow(controller).to receive(:full_asset_url).and_return('https://example.org/system/a.png?123')
+      show_variant('small')
+      expect(response).to redirect_to('https://cf.example.org/system/a.png?123')
+    end
+
     it 'redirects when attached to a status' do
       stub_cached_media
       show_variant

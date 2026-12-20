@@ -711,7 +711,7 @@ entries:
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:41
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -756,7 +756,7 @@ entries:
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:42
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -901,7 +901,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:58
   - app/serializers/initial_state_serializer.rb:111
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -959,7 +959,7 @@ entries:
   - app/views/settings/preferences/appearance/show.html.haml:39
   - app/serializers/initial_state_serializer.rb:106
   - app/javascript/mastodon/initial_state.js:8
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -1905,7 +1905,7 @@ entries:
   - app/views/settings/preferences/appearance/show.html.haml:74
   - app/serializers/initial_state_serializer.rb:92
   - app/javascript/mastodon/initial_state.js:79
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group boolean. Getter is delegated to ScopedSettings with
@@ -2994,7 +2994,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:19
   - app/serializers/initial_state_serializer.rb:112
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -3040,7 +3040,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:30
   - app/serializers/initial_state_serializer.rb:115
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -3086,7 +3086,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:28
   - app/serializers/initial_state_serializer.rb:114
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -3132,7 +3132,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:32
   - app/serializers/initial_state_serializer.rb:116
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -3178,7 +3178,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:26
   - app/serializers/initial_state_serializer.rb:113
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -3763,7 +3763,7 @@ entries:
   - app/views/settings/custom_emojis/settings/show.html.haml:35
   - app/serializers/initial_state_serializer.rb:118
   - app/javascript/mastodon/initial_state.js:92
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group boolean. Getter is delegated to ScopedSettings with
@@ -3817,7 +3817,7 @@ entries:
   - app/views/settings/custom_emojis/settings/show.html.haml:51
   - app/serializers/initial_state_serializer.rb:119
   - app/javascript/mastodon/initial_state.js:93
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group boolean. Getter is delegated to ScopedSettings with
@@ -5451,7 +5451,7 @@ entries:
   - app/views/settings/preferences/appearance/show.html.haml:40
   - app/serializers/initial_state_serializer.rb:110
   - app/javascript/mastodon/initial_state.js:9
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -5866,7 +5866,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/serializers/initial_state_serializer.rb:117
   - app/javascript/mastodon/initial_state.js:91
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -6983,7 +6983,7 @@ entries:
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:28
-  - app/controllers/application_controller.rb:161
+  - app/controllers/application_controller.rb:171
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -7077,7 +7077,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:34
   - app/serializers/initial_state_serializer.rb:98
-  - app/helpers/accounts_helper.rb:129
+  - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group boolean. Getter is delegated to ScopedSettings with

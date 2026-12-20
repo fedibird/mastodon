@@ -34,6 +34,8 @@ class ApplicationController < ActionController::Base
     service_unavailable
   end
 
+  after_action :restrict_web_ui_assets, if: -> { request.get_header(WebUiDomains::Middleware::CONTEXT_KEY)&.strict_mode? }
+
   before_action :assign_external_bridge_viewer
   before_action :store_current_location, except: :raise_not_found, unless: :devise_controller?
   before_action :require_functional!, if: :user_signed_in?
@@ -45,6 +47,14 @@ class ApplicationController < ActionController::Base
   end
 
   private
+
+  def restrict_web_ui_assets
+    return unless response.media_type == 'text/html' && request.content_security_policy && !request.path.start_with?('/api/')
+
+    policy = request.content_security_policy.clone
+    WebUiDomains::Middleware.assets(request).apply(policy, WebUiDomains::Middleware.strict_context(request).streaming_url)
+    request.content_security_policy = policy
+  end
 
   def authorized_fetch_mode?
     ENV['AUTHORIZED_FETCH'] == 'true' || Rails.configuration.x.whitelist_mode

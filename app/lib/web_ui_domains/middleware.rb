@@ -16,6 +16,13 @@ module WebUiDomains
       context if context&.strict_mode?
     end
 
+    def self.assets(request)
+      return unless request
+
+      context = strict_context(request)
+      request.env['web_ui_domains.assets'] ||= context.asset_policy if context
+    end
+
     def initialize(app)
       @app = app
     end

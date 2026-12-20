@@ -1,3 +1,4 @@
+import { parseWebUIData } from 'mastodon/web_ui_assets';
 import React, { PureComponent, Fragment } from 'react';
 import ReactDOM from 'react-dom';
 import PropTypes from 'prop-types';
@@ -67,7 +68,7 @@ export default class MediaContainer extends PureComponent {
 
   handleOpenVideo = (options) => {
     const { components } = this.props;
-    const { media } = JSON.parse(components[options.componetIndex].getAttribute('data-props'));
+    const { media } = parseWebUIData(components[options.componetIndex].getAttribute('data-props'));
     const mediaList = fromJS(media);
 
     this.lockScroll();
@@ -163,7 +164,7 @@ export default class MediaContainer extends PureComponent {
           {[].map.call(components, (component, i) => {
             const componentName = component.getAttribute('data-component');
             const Component = MEDIA_COMPONENTS[componentName];
-            const { media, card, poll, hashtag, ...props } = JSON.parse(component.getAttribute('data-props'));
+            const { media, card, poll, hashtag, ...props } = parseWebUIData(component.getAttribute('data-props'));
 
             const handlers = this.handlersFor(componentName, i);
 

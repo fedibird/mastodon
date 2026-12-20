@@ -1,3 +1,4 @@
+import { parseWebUIData } from 'mastodon/web_ui_assets';
 import * as registerPushNotifications from './actions/push_notifications';
 import { setupBrowserNotifications } from './actions/notifications';
 import { default as Mastodon, store } from './containers/mastodon';
@@ -20,7 +21,7 @@ function main() {
 
   ready(() => {
     const mountNode = document.getElementById('mastodon');
-    const props = JSON.parse(mountNode.getAttribute('data-props'));
+    const props = parseWebUIData(mountNode.getAttribute('data-props'));
 
     ReactDOM.render(<Mastodon {...props} />, mountNode);
     store.dispatch(setupBrowserNotifications());
