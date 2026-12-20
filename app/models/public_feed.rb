@@ -22,6 +22,12 @@ class PublicFeed
   # @param [Integer] min_id
   # @return [Array<Status>]
   def get(limit, max_id = nil, since_id = nil, min_id = nil)
+    if domain_only? && domain.present?
+      return Status.none if !local_only? && account? && account.excluded_from_timeline_domains.include?(domain)
+
+      return PublicFeed::DomainPage.new(domain, account, options, limit, max_id: max_id, since_id: since_id, min_id: min_id).fetch { scoped_relation }
+    end
+
     scope = scoped_relation
     return Status.none if scope.nil?
 
@@ -33,6 +39,11 @@ class PublicFeed
   # empty relation, which is what get used to return before pagination.
   def relation
     scoped_relation || Status.none
+  end
+
+  # TimelineSeek needs one exact membership check, not a preceding page.
+  def contains_id?(id)
+    relation.where(statuses: { id: id }).exists?
   end
 
   private
