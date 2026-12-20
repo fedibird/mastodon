@@ -67,10 +67,13 @@ class PublicFeed::DomainPage
   end
 
   def acquire_lock!
+    raise Unavailable, 'busy' unless @connection.select_value("SELECT pg_try_advisory_xact_lock(#{lock_id})")
+  end
+
+  def lock_id
     filters = FILTERS.map { |name| !!@options[name] }
     key = ['domain-page', @domain, @account&.id, filters, @limit, @max_id, @since_id, @min_id]
-    lock_id = Digest::SHA256.digest(key.to_json).unpack1('q>')
-    raise Unavailable, 'busy' unless @connection.select_value("SELECT pg_try_advisory_xact_lock(#{lock_id})")
+    Digest::SHA256.digest(key.to_json).unpack1('q>')
   end
 
   def window(relation, size)

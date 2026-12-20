@@ -5,7 +5,7 @@ require 'rails_helper'
 RSpec.describe PublicFeed::DomainPage do
   let(:domain) { 'sparse.example' }
   let(:viewer) { Fabricate(:account) }
-  let(:author) { Fabricate(:account, domain: domain) }
+  let(:author) { Fabricate(:account, domain: domain, actor_type: 'Person') }
   let(:other) { Fabricate(:account, domain: 'elsewhere.example') }
   let(:feed) { PublicFeed.new(viewer, domain: domain) }
 
@@ -58,7 +58,19 @@ RSpec.describe PublicFeed::DomainPage do
     viewer.block_domain!(domain)
     Fabricate(:status, account: author)
     2.times { Fabricate(:status, account: other) }
+    expect(described_class).not_to receive(:new)
     expect(page_ids).to be_empty
+  end
+
+  it 'checks exact seek membership without walking earlier pages' do
+    post = Fabricate(:status, account: author)
+    hidden = Fabricate(:status, account: author, visibility: :private)
+    outside = Fabricate(:status, account: other)
+    expect(feed).not_to receive(:get)
+    reader = TimelineSeek::FeedReader.new(feed)
+    expect(reader.contains?(post.id)).to be(true)
+    expect(reader.contains?(hidden.id)).to be(false)
+    expect(reader.contains?(outside.id)).to be(false)
   end
 
   it 'does not fall back to the global feed when a domain is exhausted' do
@@ -80,15 +92,13 @@ RSpec.describe PublicFeed::DomainPage do
 
   it 'rejects a concurrent identical request without waiting' do
     page = described_class.new(domain, nil, {}, 20, nil, nil, nil)
-    page.fetch do
-      Thread.new do
-        Status.connection_pool.with_connection do
-          duplicate = described_class.new(domain, nil, {}, 20, nil, nil, nil)
-          expect { duplicate.fetch { nil } }.to raise_error(described_class::Unavailable, 'busy')
-          expect(described_class.new(domain, nil, {}, 20, 12, nil, nil).fetch { nil }).to eq([])
-        end
-      end.value
-      nil
+    # Transactional fixtures pin the Active Record connection across threads.
+    PG.connect(Status.connection.raw_connection.conninfo_hash.compact) do |peer|
+      peer.transaction do
+        peer.exec_params('SELECT pg_advisory_xact_lock($1::bigint)', [page.send(:lock_id)])
+        expect { page.fetch { nil } }.to raise_error(described_class::Unavailable, 'busy')
+        expect(described_class.new(domain, nil, {}, 20, 12, nil, nil).fetch { nil }).to eq([])
+      end
     end
   end
 end
