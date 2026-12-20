@@ -10,7 +10,7 @@ jest.mock('../../api', () => ({
 import { Map as ImmutableMap, fromJS } from 'immutable';
 
 import api from '../../api';
-import { connectTimelineStream } from '../streaming';
+import { connectTimelineStream, disposeStreamingTimelineMembersForTests } from '../streaming';
 import {
   closeExternalFeedView,
   discardExternalFeedSessionForTests,
@@ -111,6 +111,7 @@ describe('external feed reconnect guard', () => {
   });
 
   beforeEach(() => {
+    disposeStreamingTimelineMembersForTests();
     calls = [];
     api.mockImplementation(() => ({
       get: (path, config) => {
@@ -216,6 +217,7 @@ describe('external feed reconnect guard', () => {
     partial.onConnect();
     await drain();
     expect(homeItems()).toEqual([null, '100', null, '80', '70']);
+    partial.onDispose();
 
     state = base(ImmutableMap({
       home: loaded(['80', '70']),
@@ -237,6 +239,7 @@ describe('external feed reconnect guard', () => {
     await drain();
     expect(homeItems()).toEqual([null, '80', '70']);
     expect(state.getIn(['timelines', 'home', 'isLoading'])).toBe(false);
+    failed.onDispose();
 
     const interrupted = connectTimelineStream('home', 'user', {})(dispatch, () => state);
 
@@ -311,6 +314,7 @@ describe('external feed reconnect guard', () => {
 
     expect(state.getIn(['statuses', '90', 'content'])).toBe('<p>NEW</p>');
     expect(homeItems()).toEqual(expect.arrayContaining(['95', '90']));
+    home.onDispose();
 
     state = base(ImmutableMap({
       home: loaded(['90', '80']),
@@ -357,6 +361,7 @@ describe('external feed reconnect guard', () => {
     releaseOf()(compact([body('95', '<p>late</p>')]));
     await drain();
     expect(homeItems()).toEqual([null, '80', '70']);
+    home.onDispose();
 
     const releaseClosed = armHome();
     const closed = connectTimelineStream('home', 'user', {})(dispatch, () => state);
@@ -371,7 +376,7 @@ describe('external feed reconnect guard', () => {
     expect(state.getIn(['statuses', '96'])).toBeUndefined();
   });
 
-  it('reads held ids again after reconnect and after the tab returns', async () => {
+  it('reads held ids again after reconnect and after a long-hidden tab return', async () => {
     state = base(ImmutableMap({
       home: loaded(['90']),
       'list:4': loaded(['15']),
@@ -413,11 +418,25 @@ describe('external feed reconnect guard', () => {
     expect(memberships().some(call => (call.payload.ids || []).indexOf('15') !== -1)).toBe(true);
 
     const afterList = bodies().length;
+    const clock = jest.spyOn(Date, 'now');
 
+    clock.mockReturnValue(1000);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    clock.mockReturnValue(1000 + 119000);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await drain();
+    expect(bodies().length).toBe(afterList);
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    clock.mockReturnValue(1000 + 119000 + 120000);
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
     await drain();
     expect(bodies().length).toBeGreaterThan(afterList);
+    clock.mockRestore();
   });
 
   it('keeps a streamed id that sits between the remaining reconnect rows', async () => {
@@ -449,6 +468,7 @@ describe('external feed reconnect guard', () => {
       expect(state.getIn(['statuses', '100', 'content'])).toBe('<p>LIVE</p>');
       expect(state.getIn(['statuses', '110', 'content'])).toBe('<p>newer</p>');
       expect(state.getIn(['statuses', '90', 'content'])).toBe('<p>between</p>');
+      stream.onDispose();
 
       state = base(ImmutableMap({ [timelineId]: loaded(['80', '70']) }));
       const releaseEdit = armHome();
@@ -463,6 +483,7 @@ describe('external feed reconnect guard', () => {
       await drain();
       expect(ids()).toEqual(['110', '100', '90', null, '80', '70']);
       expect(state.getIn(['statuses', '100', 'content'])).toBe('<p>EDIT</p>');
+      edited.onDispose();
 
       state = base(ImmutableMap({ [timelineId]: loaded(['80', '70']) }));
       const releaseDelete = armHome();

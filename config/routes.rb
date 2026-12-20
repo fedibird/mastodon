@@ -3,7 +3,7 @@
 require 'sidekiq_unique_jobs/web' if ENV['ENABLE_SIDEKIQ_UNIQUE_JOBS_UI'] == true
 require 'sidekiq-scheduler/web'
 
-class RedirectWithVary < ActionDispatch::Routing::PathRedirect
+module RedirectWithVary
   def build_response(req)
     super.tap do |response|
       response.headers['Vary'] = 'Origin, Accept'
@@ -12,7 +12,7 @@ class RedirectWithVary < ActionDispatch::Routing::PathRedirect
 end
 
 def redirect_with_vary(path)
-  RedirectWithVary.new(301, path)
+  redirect(path, status: 301).extend(RedirectWithVary)
 end
 
 Rails.application.routes.draw do
@@ -74,7 +74,7 @@ Rails.application.routes.draw do
     confirmations:      'auth/confirmations',
   }
 
-  with_options constraints: ->(req) { req.format.nil? || req.format.html? } do
+  constraints ->(req) { req.format.nil? || req.format.html? } do
     get '/users/:username', to: redirect_with_vary('/@%{username}')
     get '/users/:username/following', to: redirect_with_vary('/@%{username}/following')
     get '/users/:username/followers', to: redirect_with_vary('/@%{username}/followers')

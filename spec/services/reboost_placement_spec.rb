@@ -8,10 +8,31 @@ RSpec.describe ReblogService do
   let(:original) { Fabricate(:status, account: account) }
 
   before do
-    allow(DistributionWorker).to receive(:perform_async)
+    allow(DistributionWorker).to receive(:perform_async).and_return('jid')
     allow(ActivityPub::DistributionWorker).to receive(:perform_async)
-    allow(LocalNotificationWorker).to receive(:perform_async)
-    allow(Reboost::FederationWorker).to receive(:perform_in)
+    allow(LocalNotificationWorker).to receive(:perform_async).and_return('jid')
+    allow(Reboost::FederationWorker).to receive(:perform_in).and_return('jid')
+  end
+
+  it 'binds the request key to the original even after losing the Redis cache' do
+    first = described_class.new.call(account, original, idempotency: 'same')
+    RedisConfiguration.with { |r| r.del("idempotency:reboost:#{account.id}:same") }
+    other = Fabricate(:status, account: account)
+
+    expect { described_class.new.call(account, other, idempotency: 'same') }.to raise_error(Reboost::Placement::Conflict)
+    expect(described_class.new.call(account, original, idempotency: 'same')).to eq first
+    first.discard
+    travel 301.seconds do
+      expect { described_class.new.call(account, original, idempotency: 'same') }.to raise_error(Reboost::Placement::Conflict)
+    end
+  end
+
+  it 'checks the reaction restriction again when resuming' do
+    operation = ReboostOperation.create!(account: account, reblog_of: original, state: 'pending', reboost: true)
+    user.settings.disable_reactions = true
+    Reboost::Placement.resume!(operation)
+    expect(operation.reload.state).to eq 'failed'
+    expect(original.reblogs).to be_empty
   end
 
   describe 'a first boost' do
@@ -193,12 +214,19 @@ RSpec.describe ReblogService do
         operation = ReboostOperation.order(:id).last
         expect(operation).to have_attributes(state: 'federating', new_status_id: created_id)
 
-        allow(DistributionWorker).to receive(:perform_async)
+        allow(DistributionWorker).to receive(:perform_async).and_return('jid')
         retried = described_class.new.call(account, original, reboost: true, idempotency: 'again')
 
         expect(retried.id).to eq created_id
         expect(account.statuses.where(reblog_of_id: original.id).count).to eq 1
         expect(Reboost::FederationWorker).to have_received(:perform_in).with(Reboost::FEDERATION_GAP, operation.id)
+      end
+    end
+
+    it 'does not acknowledge a second key while the first replacement is federating' do
+      travel 301.seconds do
+        described_class.new.call(account, original, reboost: true, idempotency: 'one')
+        expect { described_class.new.call(account, original, reboost: true, idempotency: 'two') }.to raise_error(Reboost::Placement::Conflict)
       end
     end
 
@@ -215,9 +243,7 @@ RSpec.describe ReblogService do
         expect { described_class.new.call(account, original, reboost: true, idempotency: 'k1') }.to raise_error(Mastodon::ReboostPendingError)
         operation = ReboostOperation.open.find_by!(account: account, reblog_of: original)
 
-        expect { described_class.new.call(account, original, reboost: true, idempotency: 'k2') }.to raise_error(Mastodon::ReboostPendingError) do |error|
-          expect(error.operation.id).to eq operation.id
-        end
+        expect { described_class.new.call(account, original, reboost: true, idempotency: 'k2') }.to raise_error(Reboost::Placement::Conflict)
         expect { described_class.new.call(account, original) }.to raise_error(Mastodon::ReboostPendingError) do |error|
           expect(error.operation.id).to eq operation.id
         end
@@ -739,6 +765,8 @@ RSpec.describe ReblogService do
       allow(LocalNotificationWorker).to receive(:perform_async) do
         calls += 1
         raise Redis::BaseConnectionError if calls == 1
+
+        'jid'
       end
 
       travel 301.seconds do
@@ -760,6 +788,8 @@ RSpec.describe ReblogService do
       allow(Reboost::FederationWorker).to receive(:perform_in) do
         calls += 1
         raise Redis::BaseConnectionError if calls == 1
+
+        'jid'
       end
 
       travel 301.seconds do
@@ -781,6 +811,8 @@ RSpec.describe ReblogService do
       allow(Reboost::FederationWorker).to receive(:perform_in) do
         calls += 1
         raise Redis::BaseConnectionError if calls == 1
+
+        'jid'
       end
 
       travel 301.seconds do
@@ -826,7 +858,7 @@ RSpec.describe ReblogService do
     end
 
     it 'resumes a keyed pending operation instead of treating it as a duplicate' do
-      allow(Reboost::FederationWorker).to receive(:perform_async)
+      allow(Reboost::FederationWorker).to receive(:perform_async).and_return('jid')
       boost = described_class.new.call(account, original)
       boost.discard
       operation = ReboostOperation.create!(
@@ -874,7 +906,7 @@ RSpec.describe ReblogService do
     end
 
     it 'removes an unannounced replacement when mention processing fails' do
-      allow(Reboost::FederationWorker).to receive(:perform_async)
+      allow(Reboost::FederationWorker).to receive(:perform_async).and_return('jid')
       allow_any_instance_of(Reboost::Placement).to receive(:before_operation_link!).and_wrap_original do |method, created|
         raise Mastodon::ValidationError, 'mentions failed' if created.reblog_of_id == original.id && created.id != first.id
 
@@ -920,7 +952,7 @@ RSpec.describe ReblogService do
     end
 
     it 'keeps the saved Undo when the replacement cannot be created' do
-      allow(Reboost::FederationWorker).to receive(:perform_async)
+      allow(Reboost::FederationWorker).to receive(:perform_async).and_return('jid')
       described_class.new.call(account, original)
       allow_any_instance_of(Reboost::Placement).to receive(:create_reblog!).and_raise(Mastodon::ValidationError, 'nope')
 
@@ -967,7 +999,7 @@ RSpec.describe ReblogService do
     end
 
     it 'fails the same pending operation when the replacement cannot be created' do
-      allow(Reboost::FederationWorker).to receive(:perform_async)
+      allow(Reboost::FederationWorker).to receive(:perform_async).and_return('jid')
       boost = described_class.new.call(account, original)
       boost.discard
       operation = ReboostOperation.create!(

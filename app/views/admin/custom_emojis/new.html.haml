@@ -12,7 +12,7 @@
   .fields-group
     = f.input :shortcode, wrapper: :with_label, label: t('admin.custom_emojis.shortcode'), hint: t('admin.custom_emojis.shortcode_hint')
   .fields-group
-    = f.input :image, wrapper: :with_label, label: t('admin.custom_emojis.image'), input_html: { accept: (CustomEmoji::IMAGE_FILE_EXTENSIONS + CustomEmoji::IMAGE_MIME_TYPES).join(',') }, hint: t('admin.custom_emojis.image_hint', kbsize: CustomEmoji::LOCAL_LIMIT / 1.kilobytes, types: (CustomEmoji::IMAGE_MIME_TYPES - CustomEmoji::IMAGE_CONVERTIBLE_MIME_TYPES).map{|t| t.delete_prefix('image/').upcase}.join(', '))
+    = f.input :image, wrapper: :with_label, label: t('admin.custom_emojis.image'), input_html: { accept: (CustomEmoji::IMAGE_FILE_EXTENSIONS + CustomEmoji::IMAGE_MIME_TYPES).join(',') }, hint: custom_emoji_image_hint
   .fields-group
     .input.with_label.integer.optional.custom_emoji_category_id
       .label_input

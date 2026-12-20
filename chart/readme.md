@@ -19,6 +19,21 @@ The variables that _must_ be configured are:
 
 - SMTP settings for your mailer in the `mastodon.smtp` group.
 
+## Changing SMTP settings
+
+Rails reads these settings at boot. After changing or rolling back
+`mastodon.smtp.enable_starttls_auto`, restart both the Web and Sidekiq
+deployments if Helm has not already replaced their pods. Wait for both
+rollouts to finish. In each replacement pod, check the effective setting
+without printing credentials or sending mail:
+
+```sh
+bundle exec rails runner 'p ActionMailer::Base.smtp_settings[:enable_starttls_auto]'
+```
+
+The default is `true`. Explicit `false` disables automatic STARTTLS.
+Confirm the result matches the intended value on both upgrades and rollbacks.
+
 # Missing features
 
 Currently this chart does _not_ support:

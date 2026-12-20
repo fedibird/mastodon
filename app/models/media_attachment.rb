@@ -35,8 +35,8 @@ class MediaAttachment < ApplicationRecord
   include Attachmentable
   include PostDraftMediaReference
 
-  enum type: [:image, :gifv, :video, :unknown, :audio]
-  enum processing: [:queued, :in_progress, :complete, :failed], _prefix: true
+  enum :type, [:image, :gifv, :video, :unknown, :audio]
+  enum :processing, [:queued, :in_progress, :complete, :failed], prefix: true
 
   ATTACHMENTS_LIMIT = 20
 

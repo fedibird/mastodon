@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class FollowService < BaseService
+  class MovedAccountCycleError < StandardError; end
+
   include Redisable
   include Payloadable
   include DomainControlHelper
@@ -27,7 +29,11 @@ class FollowService < BaseService
     @options        = { bypass_locked: false, delivery: true, bypass_limit: false, with_rate_limit: false }.merge(options)
 
     if options[:tracking_moved_account]
+      visited = Set.new
+
       while @target_account.moved?
+        raise MovedAccountCycleError unless visited.add?(@target_account.id)
+
         raise ActiveRecord::RecordNotFound if following_not_possible?
         raise Mastodon::NotPermittedError  if following_not_allowed_without_move?
 

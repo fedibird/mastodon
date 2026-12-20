@@ -5,6 +5,11 @@ class ApplicationRecord < ActiveRecord::Base
 
   include Remotable
 
+  # Rails 6.1 cache entries lack the mode initialized by Rails 7.1.
+  def strict_loading_mode
+    super || :all
+  end
+
   class << self
     def update_index(_type_name, *_args, &_block)
       super if Chewy.enabled?

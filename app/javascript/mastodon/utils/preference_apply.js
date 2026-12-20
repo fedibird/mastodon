@@ -1,14 +1,9 @@
+import { acceptedPublicValue } from './preference_document';
 import { composerSearchability, searchabilityCap } from './searchability';
 
-// Public values from an accepted preference document.
-// `configured` is never applied. A missing or invalid key is skipped so the
-// other keys can still apply. `undefined` means "do not touch this key";
-// `null` is a real public value for the derived posting language.
+export { acceptedPublicValue, acceptedTranslationPreferences, defaultTranslationBarVisibility } from './preference_document';
 
 const SELECTABLE_PRIVACIES = new Set(['public', 'unlisted', 'private', 'mutual', 'personal']);
-const TRANSLATION_BAR_VISIBILITIES = new Set(['always', 'target', 'never']);
-const TRANSLATION_PREFERRED_MODES = new Set(['translated', 'bilingual', 'both']);
-const FEATURE_POLICIES = new Set(['conservative', 'default', 'tester']);
 
 const isBoolean = value => value === true || value === false;
 
@@ -17,87 +12,6 @@ const isSelectablePrivacy = value => typeof value === 'string' && SELECTABLE_PRI
 const isPostingLanguage = value => (
   value === null || (typeof value === 'string' && value.trim() !== '')
 );
-
-const isTranslationVisibility = value => typeof value === 'string' && TRANSLATION_BAR_VISIBILITIES.has(value);
-
-const isTranslationMode = value => typeof value === 'string' && TRANSLATION_PREFERRED_MODES.has(value);
-
-const isFeaturePolicy = value => typeof value === 'string' && FEATURE_POLICIES.has(value);
-
-const preferenceEntry = (document, key) => {
-  if (!document || typeof document !== 'object' || Array.isArray(document)) {
-    return null;
-  }
-
-  const preferences = document.preferences;
-
-  if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) {
-    return null;
-  }
-
-  const entry = preferences[key];
-
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry) || entry.public_valid !== true) {
-    return null;
-  }
-
-  if (entry.key !== undefined && entry.key !== key) {
-    return null;
-  }
-
-  return entry;
-};
-
-export const acceptedPublicValue = (document, key, accept) => {
-  const entry = preferenceEntry(document, key);
-
-  if (!entry || !accept(entry.public_value)) {
-    return undefined;
-  }
-
-  return entry.public_value;
-};
-
-// Ruby TranslationPreferences.default_visibility. Used only when the bar's
-// own public value cannot be applied. An explicit public bar value wins.
-export const defaultTranslationBarVisibility = (policy) => {
-  if (policy === 'conservative') {
-    return 'never';
-  }
-
-  if (policy === 'tester') {
-    return 'always';
-  }
-
-  if (policy === 'default') {
-    return 'target';
-  }
-
-  return null;
-};
-
-export const acceptedTranslationPreferences = (document) => {
-  if (!document) {
-    return { visibility: null, preferredMode: null };
-  }
-
-  const bar = acceptedPublicValue(document, 'user.show_translation_bar', isTranslationVisibility);
-  const policy = acceptedPublicValue(document, 'user.new_features_policy', isFeaturePolicy);
-  let visibility = null;
-
-  if (bar !== undefined) {
-    visibility = bar;
-  } else if (policy !== undefined) {
-    visibility = defaultTranslationBarVisibility(policy);
-  }
-
-  const preferredMode = acceptedPublicValue(document, 'user.translation_preferred_mode', isTranslationMode);
-
-  return {
-    visibility,
-    preferredMode: preferredMode === undefined ? null : preferredMode,
-  };
-};
 
 const collectionSize = (value) => (
   value && typeof value.size === 'number' ? value.size : 0

@@ -33,11 +33,11 @@ en:
       defaults:
         autofollow: People who sign up through the invite will automatically follow you
         avatar: PNG, GIF or JPG. At most %{size}. Will be downscaled to %{dimensions}px
-        birthday_caution: It will be published on the Internet. Please handle your personal information with care.
         birth_day: 1-31
+        birth_description: Specify the date of birth. If you enter a full date, it is compatible with Misskey.
         birth_month: 1-12
         birth_year: 0-9999
-        birth_description: Specify the date of birth. If you enter a full date, it is compatible with Misskey.
+        birthday_caution: It will be published on the Internet. Please handle your personal information with care.
         bot: Signal to others that the account mainly performs automated actions and might not be monitored
         context: One or multiple contexts where the filter should apply
         current_password: For security purposes please enter the password of the current account
@@ -60,19 +60,11 @@ en:
         scopes: Which APIs the application will be allowed to access. If you select a top-level scope, you don't need to select individual ones.
         searchability: This specification currently works as expected only in Fedibird. Regardless of what you specify, Mastodon uses "Reacted-users-only" behavior, external search sites often search only collected public posts, and Misskey searches all posts.
         setting_aggregate_reblogs: Group repeat boosts and reboosts of a post you recently saw, including boosts by other people, on home and lists (applies to posts received after you change this)
-        setting_enable_reboost: Reboost shows this post on the timeline again. To mention a post, use a quote or a reference. If you do not want to see the same post repeatedly, turn on Group boosts.
-        setting_compact_reaction: Emoji reaction display to be only the number of cases, except for the detail display
-        setting_card_reactions_single_line: On cards, keep reactions on one line and show ▼ only when they overflow. Off uses the previous wrapped rows and no ▼. The add button stays next to favourite.
+        setting_burst_avatar: Display everyone's avatar icon as a burst (joke feature)
         setting_card_collapse_long_text: When on, long card text is capped at about ten lines. Hold the text for 400 ms and drag to scroll inside it; release to resume timeline scrolling. Use ▼ to show all of the text. When off, it uses its natural height.
-        setting_media_display_shape: Initial shape for media timelines and account media. Changing it on a screen does not save over this default.
-        setting_media_display_size: Initial size for media timelines and account media. Changing it on a screen does not save over this default.
-        setting_media_display_shape_square: Square
-        setting_media_display_shape_original: Original
-        setting_media_display_size_small: Small
-        setting_media_display_size_medium: Medium
-        setting_media_display_size_large: Large
-        setting_media_display_size_max: Maximum
-        setting_confirm_follow_from_bot: Manually approve followers from bot accounts 
+        setting_card_reactions_single_line: On cards, keep reactions on one line and show ▼ only when they overflow. Off uses the previous wrapped rows and no ▼. The add button stays next to favourite.
+        setting_compact_reaction: Emoji reaction display to be only the number of cases, except for the detail display
+        setting_confirm_follow_from_bot: Manually approve followers from bot accounts
         setting_default_column_width_free: Free - Column width changes according to screen
         setting_default_column_width_x080: 80% - Fix to 80% of standard width
         setting_default_column_width_x100: 100% - Fix to Mastodon standard column width
@@ -88,16 +80,6 @@ en:
         setting_default_sensitive: Sensitive media is hidden by default and can be revealed with a click
         setting_disable_account_delete: Restrict account deletion due to temporary hesitation
         setting_disable_auto_focus_to_emoji_search: Disable autofocus on the search field of the emoji picker to deal with cases where autocomplete candidates appear and interfere with the search
-        setting_emoji_picker_prefer_personal: Open the emoji picker on your personal set. An empty personal set stays empty until you switch to the standard picker. Applies on the next reload.
-        setting_emoji_picker_disable_personal: Disable the personal picker and its data loading. If the standard picker is also disabled, hide all pickers and prevent new emoji reactions. Reload the page for changes to take effect.
-        setting_emoji_picker_disable_standard: Disable the standard picker and its data loading; use only personal emoji sets. If personal sets are also disabled, hide all pickers and prevent new emoji reactions. Reload the page for changes to take effect.
-        setting_emoji_picker_disable_actions: Disable the picker action controls and menu gestures (long press, right click, and keyboard) in both standard and personal emoji pickers. Normal emoji insertion and reactions continue to work. If the emoji picker behaves unexpectedly, try disabling this feature. Takes effect after a full reload.
-        setting_emoji_actions_disable_personal_remove: Prevent removing emojis from personal sets in the emoji action menu. Adding to a personal set and editing on the personal set settings page still work. Applies after a full reload.
-        setting_emoji_preview_click_action: Choose what happens when the enlarged emoji preview, its label, or its surrounding area is clicked. Defaults to Emoji details. Clicks never pass through to elements behind it. Applies after a full reload.
-        setting_emoji_mute_disable_actions: Block quick mute/unmute actions and make the mute management page read-only. Existing mute effects remain active; turn this option off to edit them. Applies after a full reload.
-        setting_emoji_mute_enabled: Apply saved emoji mutes. Off leaves the rules in place but stops hiding emoji, refusing reactions, and loading the list when the WebUI starts. The first mute turns this on unless you have explicitly turned it off. Applies after a reload, or immediately in other open tabs.
-        setting_emoji_mute_modal: Ask before muting or unmuting an emoji from the action menu. The first time this turns emoji muting on, the dialog says so. Bulk removal on the mute page always asks.
-        setting_emoji_picker_lazy_load_standard: Saves resources if you rarely use emoji, but makes the picker slower to open.
         setting_disable_block: Restricts you from accidentally blocking
         setting_disable_clear_all_notifications: Restrict clearing all notifications
         setting_disable_domain_block: Restrict domain blocking
@@ -106,14 +88,22 @@ en:
         setting_disable_post: Restricts you from accidentally posting
         setting_disable_reaction_streaming: Disable streaming events for real-time reflection of emoji reactions
         setting_disable_reactions: Restrict reactions for favorites, boosts ,emoji reactions and polls
-        setting_disable_relative_time: 
+        setting_disable_relative_time:
         setting_disable_report: Restricts you from accidentally reporting
         setting_disable_unfollow: Restricts you from accidentally unfollowing
         setting_display_media_default: Hide media marked as sensitive
         setting_display_media_hide_all: Always hide media
         setting_display_media_show_all: Always show media
-        setting_translation_preferred_mode: Choose which actions appear before a translation exists. After translating, you can switch among the original, the translation, and the bilingual view.
-        setting_show_translation_bar: “Show when the languages differ” hides the translation bar when the post language and the target language are the same. You can still show it for one post from the post menu.
+        setting_emoji_actions_disable_personal_remove: Prevent removing emojis from personal sets in the emoji action menu. Adding to a personal set and editing on the personal set settings page still work. Applies after a full reload.
+        setting_emoji_mute_disable_actions: Block quick mute/unmute actions and make the mute management page read-only. Existing mute effects remain active; turn this option off to edit them. Applies after a full reload.
+        setting_emoji_mute_enabled: Apply saved emoji mutes. Off leaves the rules in place but stops hiding emoji, refusing reactions, and loading the list when the WebUI starts. The first mute turns this on unless you have explicitly turned it off. Applies after a reload, or immediately in other open tabs.
+        setting_emoji_mute_modal: Ask before muting or unmuting an emoji from the action menu. The first time this turns emoji muting on, the dialog says so. Bulk removal on the mute page always asks.
+        setting_emoji_picker_disable_actions: Disable the picker action controls and menu gestures (long press, right click, and keyboard) in both standard and personal emoji pickers. Normal emoji insertion and reactions continue to work. If the emoji picker behaves unexpectedly, try disabling this feature. Takes effect after a full reload.
+        setting_emoji_picker_disable_personal: Disable the personal picker and its data loading. If the standard picker is also disabled, hide all pickers and prevent new emoji reactions. Reload the page for changes to take effect.
+        setting_emoji_picker_disable_standard: Disable the standard picker and its data loading; use only personal emoji sets. If personal sets are also disabled, hide all pickers and prevent new emoji reactions. Reload the page for changes to take effect.
+        setting_emoji_picker_lazy_load_standard: Saves resources if you rarely use emoji, but makes the picker slower to open.
+        setting_emoji_picker_prefer_personal: Open the emoji picker on your personal set. An empty personal set stays empty until you switch to the standard picker. Applies on the next reload.
+        setting_emoji_preview_click_action: Choose what happens when the enlarged emoji preview, its label, or its surrounding area is clicked. Defaults to Emoji details. Clicks never pass through to elements behind it. Applies after a full reload.
         setting_emoji_size_in_mix_html: Mixed emojis and links
         setting_emoji_size_in_multi_html: Multiple lined emojis
         setting_emoji_size_in_other_html: emoji in text
@@ -127,15 +117,15 @@ en:
         setting_enable_local_timeline: 'Enable a local timeline (default: enable)'
         setting_enable_personal_timeline: Enable a personal home to display personal post
         setting_enable_reaction: Enable the reaction display on the timeline and display the reaction button
+        setting_enable_reboost: Reboost shows this post on the timeline again. To mention a post, use a quote or a reference. If you do not want to see the same post repeatedly, turn on Group boosts.
         setting_enable_status_polling: Monitor and automatically reflect the completion of background processes, such as preview cards generated from links in posts
         setting_enable_status_polling_intersection: Monitors posts that have recently changed among the posts displayed on the screen and automatically reflects the changes
         setting_enable_status_reference: Enable the feature where a post references another post
         setting_enable_wide_emoji: Displays wide emoji derived from Misskey in their original proportions (for content)
         setting_enable_wide_emoji_reaction: Displays wide emoji derived from Misskey in their original proportions (for reaction)
         setting_follow_button_to_list_adder: Change the behavior of the Follow / Subscribe button, open a dialog where you can select a list to follow / subscribe, or opt out of receiving at home
-        setting_hexagon_avatar: Display everyone's avatar icon as a hollowed out hexagon (joke feature)
         setting_heart_avatar: Display everyone's avatar icon as a heart (joke feature)
-        setting_burst_avatar: Display everyone's avatar icon as a burst (joke feature)
+        setting_hexagon_avatar: Display everyone's avatar icon as a hollowed out hexagon (joke feature)
         setting_hide_bot_on_public_timeline: Disable Bot accounts from appearing on federation & hashtag & domain & group timelines (overridden by column setting)
         setting_hide_direct_from_timeline: Hide direct messages from the home and list timelines
         setting_hide_followers_count: The number of followers will be hidden in your profile
@@ -163,6 +153,14 @@ en:
         setting_hide_video_preview: Hide the video preview card linked to the post
         setting_match_visibility_of_references: If the referenced post is private, default the visibility of the post to private behavior accordingly
         setting_max_frequently_used_emojis: Specify the maximum number of "frequently used emojis" to be displayed in the emoji picker (max %{count})
+        setting_media_display_shape: Initial shape for media timelines and account media. Changing it on a screen does not save over this default.
+        setting_media_display_shape_original: Original
+        setting_media_display_shape_square: Square
+        setting_media_display_size: Initial size for media timelines and account media. Changing it on a screen does not save over this default.
+        setting_media_display_size_large: Large
+        setting_media_display_size_max: Maximum
+        setting_media_display_size_medium: Medium
+        setting_media_display_size_small: Small
         setting_new_features_policy: Set the acceptance policy when new features are added to Fedibird. The recommended setting will enable many new features, so set it to disabled if it is not desirable
         setting_noindex: Affects your public profile and post pages
         setting_place_tab_bar_at_bottom: When using a touch device, you can operate tabs within the reach of your fingers.
@@ -170,17 +168,18 @@ en:
         setting_prohibited_words: Prohibited words
         setting_show_application: The application you use to post will be displayed in the detailed view of your posts
         setting_show_bookmark_button: When turned off, the bookmark call will be in Mastodon's standard position (in the menu on the action bar)
+        setting_show_composer_posting_style_selector: Hides the style choices in the composer only. Saved defaults for a place, visibility, and content warnings still apply.
         setting_show_follow_button_on_timeline: You can easily check the follow status and build a follow list quickly
+        setting_show_followed_by: 'The color of the follow button changes according to the follow status (gray: no follow relationship, yellow: followed, blue: following, green: mutual follow)'
         setting_show_navigation_panel: Show the navigation panel at the right end of the advanced UI
         setting_show_quote_button: Selects whether to display the button on the action bar. It does not enable/disable the citation function.
-        setting_show_composer_posting_style_selector: Hides the style choices in the composer only. Saved defaults for a place, visibility, and content warnings still apply.
         setting_show_reload_button: Show reload button at the top of the iPhone / iPad timeline
         setting_show_reply_tree_button: Blue marker for replies to another post, yellow marker for posts with replies, and green marker for both
         setting_show_share_button: If you are using a browser that supports sharing, the share button will be displayed on the action bar.
         setting_show_subscribe_button_on_timeline: You can easily check the status of your subscriptions and quickly build a subscription list
         setting_show_tab_bar_label: When adding a list etc. to the tab bar, it is recommended to display the label because it is not possible to distinguish by the icon alone
-        setting_show_followed_by: "The color of the follow button changes according to the follow status (gray: no follow relationship, yellow: followed, blue: following, green: mutual follow)"
         setting_show_target: Enable the function to switch between posting target and follow / subscribe target
+        setting_show_translation_bar: "“Show when the languages differ” hides the translation bar when the post language and the target language are the same. You can still show it for one post from the post menu."
         setting_theme: Change the site's coloring, buttons, and other design elements
         setting_theme_instance_ticker_html: Display the poster's server information in the post (<a href="https://34.si/" target="_blank" rel="noopener noreferrer">#InstanceTicker</a>)
         setting_theme_instance_ticker_none: None
@@ -189,6 +188,7 @@ en:
         setting_theme_instance_ticker_type-2: Type-2 (Favicon + BG White)
         setting_theme_instance_ticker_type-3: Type-3 (Favicon + BG Black)
         setting_theme_public: Your public pages will reflect the theme currently in use
+        setting_translation_preferred_mode: Choose which actions appear before a translation exists. After translating, you can switch among the original, the translation, and the bilingual view.
         setting_unlocked_for_official_app: Force the official Mastodon app to recognize the account follow approval-only as disabled, making the default visibility public
         setting_use_blurhash: Gradients are based on the colors of the hidden visuals but obfuscate any details
         setting_use_fullsize_avatar_on_detail: Enable this option if you want to display full-size avatars on the detail screen even if you are using low-resolution thumbnails. Account payload will increase slightly
@@ -196,7 +196,7 @@ en:
         setting_use_low_resolution_thumbnails: Save on image traffic and improve cost and speed on mobile
         setting_use_pending_items: Hide timeline updates behind a click instead of automatically scrolling the feed
         username: Your username will be unique on %{domain}
-        whole_word: "When on, a word boundary is required at each end of the keyword that starts or ends with a word character. Word characters include letters in any language, such as Japanese, not only English letters and digits. The keyword does not have to be entirely alphanumeric. An end that is a symbol does not get a boundary. For example, cat matches a separate cat, not category or bobcat. #tag starts with a symbol, so there is no boundary before it, but it does not match #tags. Japanese ねこ also requires a boundary at both ends, so it does not match あねこ or これはねこです."
+        whole_word: 'When on, a word boundary is required at each end of the keyword that starts or ends with a word character. Word characters include letters in any language, such as Japanese, not only English letters and digits. The keyword does not have to be entirely alphanumeric. An end that is a symbol does not get a boundary. For example, cat matches a separate cat, not category or bobcat. #tag starts with a symbol, so there is no boundary before it, but it does not match #tags. Japanese ねこ also requires a boundary at both ends, so it does not match あねこ or これはねこです.'
       domain_allow:
         domain: This domain will be able to fetch data from this server and incoming data from it will be processed and stored
       domain_subscribe:
@@ -232,8 +232,8 @@ en:
         ip: Enter an IPv4 or IPv6 address. You can block entire ranges using the CIDR syntax. Be careful not to lock yourself out!
         severities:
           no_access: Block access to all resources
-          sign_up_requires_approval: New sign-ups will require your approval
           sign_up_block: New sign-ups will not be possible
+          sign_up_requires_approval: New sign-ups will require your approval
         severity: Choose what will happen with requests from this IP
       keyword_subscribe:
         exclude_keyword: List multiple excluded keywords separated by commas (or use regular expressions)
@@ -297,10 +297,10 @@ en:
       defaults:
         autofollow: Invite to follow your account
         avatar: Avatar
-        birthday: Birthday
         birth_day: Birth day
         birth_month: Birth month
         birth_year: Birth year
+        birthday: Birthday
         bot: This is a bot account
         chosen_languages: Filter languages
         confirm_new_password: Confirm new password
@@ -337,24 +337,22 @@ en:
         setting_auto_play_header: Auto-play animated GIFs header
         setting_auto_play_media: Auto-play animated GIFs media
         setting_boost_modal: Show confirmation dialog before boosting
+        setting_burst_avatar: Display everyone's avatar icon as a burst (joke feature)
+        setting_card_collapse_long_text: Collapse long post text
+        setting_card_reactions_single_line: Collapse card emoji reactions to one line
         setting_compact_reaction: Compact display of reaction
         setting_composer_font_size: Composer font size
         setting_composer_min_height: Composer minimum height
-        setting_show_composer_posting_style_selector: Show posting style choices in the composer
         setting_confirm_domain_block: Require domain input for domain block
         setting_confirm_follow_from_bot: Require follow requests from bot
         setting_content_emoji_reaction_size: Emoji reaction size
         setting_content_font_size: Content font size
-        setting_crop_images: Crop images in standard timeline posts (not post details) to 16:9
         setting_crop_card_images: Crop images in card views to 16:9
-        setting_card_reactions_single_line: Collapse card emoji reactions to one line
-        setting_card_collapse_long_text: Collapse long post text
-        setting_media_display_shape: Default media shape
-        setting_media_display_size: Default media size
+        setting_crop_images: Crop images in standard timeline posts (not post details) to 16:9
         setting_default_column_width: Default column width
         setting_default_expires_action: Default expiry action
-        setting_default_expires_action_mark: Mark as expired
         setting_default_expires_action_delete: Delete
+        setting_default_expires_action_mark: Mark as expired
         setting_default_expires_in: Default expiry duration
         setting_default_language: Posting language
         setting_default_privacy: Posting privacy
@@ -364,20 +362,6 @@ en:
         setting_delete_scheduled_status_modal: Show confirmation dialog before removing a scheduled status
         setting_disable_account_delete: Disable account delete
         setting_disable_auto_focus_to_emoji_search: Disable autofocus on the search field in the emoji picker
-        setting_emoji_picker_prefer_personal: Prefer the personal emoji set
-        setting_emoji_picker_disable_personal: Do not use personal emoji sets
-        setting_emoji_picker_disable_standard: Do not use the standard picker
-        setting_emoji_picker_disable_actions: Disable emoji picker action menus
-        setting_emoji_actions_disable_personal_remove: Disable removing emojis from personal sets
-        setting_emoji_preview_click_action: Click action for enlarged emoji previews
-        setting_emoji_preview_click_action_none: Do nothing
-        setting_emoji_preview_click_action_close: Close
-        setting_emoji_preview_click_action_detail: Emoji details
-        setting_emoji_preview_click_action_copy: Copy emoji
-        setting_emoji_mute_disable_actions: Disable emoji mute actions
-        setting_emoji_mute_enabled: Use emoji muting
-        setting_emoji_mute_modal: Confirm emoji mute and unmute
-        setting_emoji_picker_lazy_load_standard: Defer building the emoji picker until it is opened
         setting_disable_block: Disable block
         setting_disable_clear_all_notifications: Disable clear all notifications
         setting_disable_domain_block: Disable domain block
@@ -386,7 +370,6 @@ en:
         setting_disable_post: Disable post
         setting_disable_reaction_streaming: Disable streaming updates for reactions
         setting_disable_reactions: Disable reactions
-        setting_emoji_reaction_fallback_policy: Reaction sent as a favourite to the post's server
         setting_disable_relative_time: Disable relative time on posts
         setting_disable_report: Disable report
         setting_disable_swiping: Disable swiping motions
@@ -395,14 +378,21 @@ en:
         setting_display_media_default: Default
         setting_display_media_hide_all: Hide all
         setting_display_media_show_all: Show all
-        setting_translation_preferred_mode: Actions before translation
-        setting_show_translation_bar: Translation bar
-        setting_show_translation_bar_always: Always show
-        setting_show_translation_bar_target: Show when the languages differ
-        setting_show_translation_bar_never: Don't show
-        setting_translation_preferred_mode_bilingual: Bilingual only
-        setting_translation_preferred_mode_both: Both
-        setting_translation_preferred_mode_translated: Translation only
+        setting_emoji_actions_disable_personal_remove: Disable removing emojis from personal sets
+        setting_emoji_mute_disable_actions: Disable emoji mute actions
+        setting_emoji_mute_enabled: Use emoji muting
+        setting_emoji_mute_modal: Confirm emoji mute and unmute
+        setting_emoji_picker_disable_actions: Disable emoji picker action menus
+        setting_emoji_picker_disable_personal: Do not use personal emoji sets
+        setting_emoji_picker_disable_standard: Do not use the standard picker
+        setting_emoji_picker_lazy_load_standard: Defer building the emoji picker until it is opened
+        setting_emoji_picker_prefer_personal: Prefer the personal emoji set
+        setting_emoji_preview_click_action: Click action for enlarged emoji previews
+        setting_emoji_preview_click_action_close: Close
+        setting_emoji_preview_click_action_copy: Copy emoji
+        setting_emoji_preview_click_action_detail: Emoji details
+        setting_emoji_preview_click_action_none: Do nothing
+        setting_emoji_reaction_fallback_policy: Reaction sent as a favourite to the post's server
         setting_emoji_scale: Scaling factor for emoji
         setting_emoji_size_in_mix: Mix
         setting_emoji_size_in_multi: Multi
@@ -414,6 +404,10 @@ en:
         setting_enable_local_timeline: Enable local timeline
         setting_enable_personal_timeline: Enable personal timeline
         setting_enable_reaction: Enable reaction
+        setting_enable_reboost: Enable reboost
+        setting_enable_reboost_auto: Follow the acceptance policy (currently %{state})
+        setting_enable_reboost_off: 'Off'
+        setting_enable_reboost_on: 'On'
         setting_enable_status_polling: Enable automatic reflection of post updates
         setting_enable_status_polling_intersection: Automatically reflect updates to the posts you are viewing
         setting_enable_status_reference: Enable reference
@@ -423,13 +417,12 @@ en:
         setting_follow_button_to_list_adder: Open list add dialog with follow button
         setting_follow_modal: Show confirmation dialog before following someone
         setting_follow_tag_modal: Show confirmation dialog before following a tag
-        setting_hexagon_avatar: Display everyone's avatar icon as a hexagon (joke feature)
         setting_heart_avatar: Display everyone's avatar icon as a heart (joke feature)
-        setting_burst_avatar: Display everyone's avatar icon as a burst (joke feature)
+        setting_hexagon_avatar: Display everyone's avatar icon as a hexagon (joke feature)
         setting_hide_bot_on_public_timeline: Hide bot account on public timeline
         setting_hide_direct_from_timeline: Hide direct messages from the timeline
         setting_hide_followers_count: Hide your followers count
-        setting_hide_following_count_from_yourself: Hide your followers count from yourself
+        setting_hide_followers_count_from_yourself: Hide your followers count from yourself
         setting_hide_followers_from_yourself: Hide your followers from yourself
         setting_hide_following_count: Hide your following count
         setting_hide_following_count_from_yourself: Hide your following count from yourself
@@ -445,24 +438,22 @@ en:
         setting_hide_personal_from_timeline: Hide personal posts from the timeline
         setting_hide_photo_preview: Hide preview card (photo)
         setting_hide_privacy_meta: Hide visibility description
-        setting_hide_reblogged_by: Hide boost post headlines
         setting_hide_reaction_counter: Hide reactions counter
+        setting_hide_reblogged_by: Hide boost post headlines
         setting_hide_statuses_count: Hide your post count
         setting_hide_statuses_count_from_yourself: Hide your post count from yourself
         setting_hide_subscribing_count_from_yourself: Hide your subscribing count from yourself
         setting_hide_video_preview: Hide preview card (video)
         setting_info_font_size: Information header font size
         setting_match_visibility_of_references: Match the visibility of the post to the references
-        setting_missing_alt_text_modal: Show confirmation dialog before posting media without alt text
         setting_max_frequently_used_emojis: Number of frequently used emojis displayed
+        setting_media_display_shape: Default media shape
+        setting_media_display_size: Default media size
+        setting_missing_alt_text_modal: Show confirmation dialog before posting media without alt text
         setting_new_features_policy: Policy for new features
-        setting_enable_reboost: Enable reboost
-        setting_enable_reboost_auto: Follow the acceptance policy (currently %{state})
-        setting_enable_reboost_on: 'On'
-        setting_enable_reboost_off: 'Off'
-        setting_new_features_policy_tester: Participate in the beta test
         setting_new_features_policy_conservative: Leave it disabled. I use it if necessary
         setting_new_features_policy_default: Follow recommendations (default)
+        setting_new_features_policy_tester: Participate in the beta test
         setting_noindex: Opt-out of search engine indexing
         setting_picker_emoji_size: Emoji size in picker
         setting_place_tab_bar_at_bottom: Place the tab bar at the bottom
@@ -470,10 +461,11 @@ en:
         setting_prohibited_visibilities: Prohibited visibility
         setting_prohibited_words: Prohibited words
         setting_reduce_motion: Reduce motion in animations
-        setting_unselect_reference_modal: Show confirmation dialog before removing a reference
         setting_show_application: Disclose application used to send posts
         setting_show_bookmark_button: Show the bookmark button on the action bar
+        setting_show_composer_posting_style_selector: Show posting style choices in the composer
         setting_show_follow_button_on_timeline: Show follow button on timeline
+        setting_show_followed_by: Reflect the following status on the follow button
         setting_show_navigation_panel: Show the navigation panel
         setting_show_quote_button: Show the quote button on the action bar
         setting_show_reload_button: Show reload button
@@ -481,17 +473,25 @@ en:
         setting_show_share_button: Show the share button on the action bar
         setting_show_subscribe_button_on_timeline: Show subscribe button on timeline
         setting_show_tab_bar_label: Show labels in the tab bar
-        setting_show_followed_by: Reflect the following status on the follow button
         setting_show_target: Enable targeting features
+        setting_show_translation_bar: Translation bar
+        setting_show_translation_bar_always: Always show
+        setting_show_translation_bar_never: Don't show
+        setting_show_translation_bar_target: Show when the languages differ
         setting_subscribe_modal: Show confirmation dialog before subscribing someone
         setting_system_font_ui: Use system's default font
         setting_theme: Site theme
-        setting_theme_instance_ticker: '#InstanceTicker'
+        setting_theme_instance_ticker: "#InstanceTicker"
         setting_theme_public: Reflecting the theme on the public page
+        setting_translation_preferred_mode: Actions before translation
+        setting_translation_preferred_mode_bilingual: Bilingual only
+        setting_translation_preferred_mode_both: Both
+        setting_translation_preferred_mode_translated: Translation only
         setting_trends: Show today's trends
         setting_unfollow_modal: Show confirmation dialog before unfollowing someone
         setting_unfollow_tag_modal: Show confirmation dialog before unfollowing a tag
         setting_unlocked_for_official_app: Disable follow approval-only for against the official Mastodon App
+        setting_unselect_reference_modal: Show confirmation dialog before removing a reference
         setting_unsubscribe_modal: Show confirmation dialog before unsubscribing someone
         setting_use_blurhash: Show colorful gradients for hidden media
         setting_use_fullsize_avatar_on_detail: Use full-size avatar on detail
@@ -510,8 +510,8 @@ en:
         exclude_reblog: Exclude boost
         list_id: Target timeline
         media_only: Media only
-        timeline: Timeline
         reblog: Boost
+        timeline: Timeline
       email_domain_block:
         with_dns_records: Include MX records and IPs of the domain
       featured_tag:
@@ -550,14 +550,14 @@ en:
         ip: IP
         severities:
           no_access: Block access
-          sign_up_requires_approval: Limit sign-ups
           sign_up_block: Block sign-ups
+          sign_up_requires_approval: Limit sign-ups
         severity: Rule
       keyword_subscribe:
         disabled: Temporarily disable subscription
         exclude_keyword: Excluded keyword list or regular expression
-        ignorecase: Ignore case
         ignore_block: Ignore User's domain blocking
+        ignorecase: Ignore case
         keyword: Keyword list or regular expression
         list_id: Target timeline
         match_hashtags: Match hashtags
@@ -567,8 +567,8 @@ en:
         regexp: Use regular expressions for keywords
       keyword_subscribes:
         disabled: State
-        ignorecase: Case
         ignore_block: Block
+        ignorecase: Case
         keyword: String
         match_hashtags: Hashtags
         match_urls: URLs

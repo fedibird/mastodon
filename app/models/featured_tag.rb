@@ -102,7 +102,9 @@ class FeaturedTag < ApplicationRecord
   end
 
   def validate_tag_name
-    errors.add(:name, :blank) if @name.blank?
+    return errors.add(:name, :blank) if @name.blank?
+    return errors.add(:name, :too_long, count: Tag::HASHTAG_LENGTH_LIMIT) if @name.length > Tag::HASHTAG_LENGTH_LIMIT
+
     errors.add(:name, :invalid) unless @name.match?(Tag::HASHTAG_NAME_RE)
     errors.add(:name, :taken) if FeaturedTag.by_name(@name).where(account_id: account_id).exists?
   end

@@ -68,11 +68,14 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
     Rails.env.test? || Rails.env.development?
   end
 
-  devise :two_factor_authenticatable,
-         otp_secret_encryption_key: Rails.configuration.x.otp_secret
+  # Keep otp_secret virtual while attr_encrypted writes the legacy three columns.
+  self.ignored_columns += %w(otp_secret)
 
-  devise :two_factor_backupable,
-         otp_number_of_backup_codes: 10
+  devise :two_factor_authenticatable
+  include LegacyOtpStorage
+
+  # devise-two-factor 6 counts bytes. Keep ten 16-character hex codes.
+  devise :two_factor_backupable, otp_number_of_backup_codes: 10, otp_backup_code_length: 8
 
   devise :registerable, :recoverable, :rememberable, :validatable,
          :confirmable
@@ -155,9 +158,6 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
   after_commit :request_group_directory_index, on: [:create, :update, :destroy]
   after_create_commit :trigger_webhooks
 
-  # This avoids a deprecation warning from Rails 5.1
-  # It seems possible that a future release of devise-two-factor will
-  # handle this itself, and this can be removed from our User class.
   attribute :otp_secret
 
   has_many :session_activations, dependent: :destroy

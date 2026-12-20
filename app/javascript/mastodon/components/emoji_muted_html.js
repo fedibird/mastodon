@@ -2,7 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { ReactReduxContext } from 'react-redux';
 import { emojiMutedPlainLabel, emojiMutedPlainText, emojiMuteTextIndexFromState, replaceEmojiInDisplayHtml, replaceUnicodeEmojiInPreviewHtml, UNVERIFIED_EMOJI_PLACEHOLDER } from 'mastodon/features/emoji/emoji_mute_text';
-import { bindEmojiMuteHtmlSources } from 'mastodon/features/emoji/emoji_mute_sources';
+import { bindEmojiMuteHtmlSources, forgetEmojiMuteAttributeSource, forgetEmojiMuteTextSource, rememberEmojiMuteAttributeSource, rememberEmojiMuteDisplayAttribute, rememberEmojiMuteDisplayName, rememberEmojiMuteTextSource } from 'mastodon/features/emoji/emoji_mute_sources';
 
 // One Redux subscription per mounted display node. The shared account and
 // status records keep the emojify HTML. A rules change re-renders only these
@@ -256,15 +256,111 @@ class EmojiMutedPlainInner extends React.PureComponent {
     className: PropTypes.string,
     tag: PropTypes.string,
     format: PropTypes.func,
+    emptyLabel: PropTypes.string,
     emojiMuteTextIndex: PropTypes.object,
   };
+
+  componentDidMount() {
+    this.bindDisplaySource();
+    this.bindButtonName();
+  }
+
+  componentDidUpdate() {
+    this.bindDisplaySource();
+    this.bindButtonName();
+  }
+
+  componentWillUnmount() {
+    this.releaseButtonName();
+  }
+
+  setNode = node => {
+    this.node = node;
+  };
+
+  labelHost() {
+    const emptyLabel = this.props.emptyLabel;
+
+    if (typeof emptyLabel !== 'string' || emptyLabel.trim() === '' || !this.node || !this.node.closest) {
+      return null;
+    }
+
+    // The visible string lives in this node. The control that announces it
+    // is the nearest button or link, which is what the guard rewrites.
+    return this.node.closest('button, a');
+  }
+
+  bindButtonName() {
+    const host = this.labelHost();
+
+    if (!host) {
+      return;
+    }
+
+    const projected = this.node.textContent || '';
+    const name = projected.trim() === '' ? this.props.emptyLabel : projected;
+
+    if (host.getAttribute('aria-label') !== name) {
+      host.setAttribute('aria-label', name);
+    }
+
+    const plain = typeof this.props.plain === 'string' ? this.props.plain : '';
+    const html = typeof this.props.html === 'string' ? this.props.html : '';
+
+    if (html !== '') {
+      rememberEmojiMuteDisplayAttribute(host, 'aria-label', plain, html, this.props.emptyLabel, true);
+      return;
+    }
+
+    rememberEmojiMuteAttributeSource(host, 'aria-label', plain, 'plain', this.props.emptyLabel, true);
+  }
+
+  releaseButtonName() {
+    const host = this.labelHost();
+
+    if (!host) {
+      return;
+    }
+
+    host.removeAttribute('aria-label');
+    forgetEmojiMuteAttributeSource(host, 'aria-label');
+  }
+
+  bindDisplaySource() {
+    if (!this.node) {
+      return;
+    }
+
+    const text = Array.from(this.node.childNodes).find(node => node.nodeType === Node.TEXT_NODE);
+
+    if (!text) {
+      return;
+    }
+
+    // A formatter wraps the projected string, so this node is not the raw
+    // name. Drop a source left on a reused text node.
+    if (typeof this.props.format === 'function') {
+      forgetEmojiMuteTextSource(text);
+      return;
+    }
+
+    const plain = typeof this.props.plain === 'string' ? this.props.plain : '';
+    const html = this.props.html;
+
+    if (typeof html === 'string' && html !== '') {
+      rememberEmojiMuteDisplayName(text, plain, html);
+      return;
+    }
+
+    rememberEmojiMuteTextSource(text, plain);
+  }
 
   render() {
     const { html, plain, className, format, tag: Tag = 'div', emojiMuteTextIndex } = this.props;
     const value = emojiMutedPlainText(plain, typeof html === 'string' ? html : '', emojiMuteTextIndex);
     const text = typeof format === 'function' ? format(value) : value;
 
-    return <Tag className={className}>{text}</Tag>;
+    return <Tag ref={this.setNode} className={className}>{text}</Tag>;
   }
 
 }
