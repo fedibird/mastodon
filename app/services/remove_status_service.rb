@@ -40,7 +40,7 @@ class RemoveStatusService < BaseService
       # original object being removed implicitly removes reblogs
       # of it. The Delete activity of the original is forwarded
       # separately.
-      remove_from_remote_reach if @account.local? && !@options[:original_removed] && !@status.ap_page?
+      remove_from_remote_reach if @account.local? && !@options[:original_removed] && !@status.ap_page? && !@options[:skip_remote]
 
       # Since reblogs don't mention anyone, don't get reblogged,
       # favourited and don't contain their own media attachments
@@ -61,7 +61,11 @@ class RemoveStatusService < BaseService
         @status_expire&.destroy
       else
         @status_expire&.destroy
-        @status.destroy! if permanently?
+        if permanently?
+          @status.destroy!
+        elsif @status.reblog? && @status.local?
+          Reboost::RetainedCount.release!(@status.reblog, @status)
+        end
       end
     end
   end

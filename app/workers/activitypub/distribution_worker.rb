@@ -7,6 +7,8 @@ class ActivityPub::DistributionWorker
   sidekiq_options queue: 'push'
 
   def perform(status_id)
+    return true if suppressed_reboost_announce?(status_id)
+
     @status  = Status.find(status_id)
     @account = @status.account
 
@@ -24,6 +26,10 @@ class ActivityPub::DistributionWorker
   end
 
   private
+
+  def suppressed_reboost_announce?(status_id)
+    RedisConfiguration.with { |redis| redis.exists?("reboost:suppress_announce:#{status_id}") }
+  end
 
   def skip_distribution?
     @status.direct_visibility? || @status.ap_page? || ExternalBridge::ProjectionPrivacy.private_status?(@status)
@@ -93,6 +99,7 @@ class ActivityPub::DistributionWorker
 
   def delivery_options_for(inbox_url, observation_key, audience_inbox)
     options = { 'synchronize_followers' => !@status.distributable? }
+    options['announce_status_id'] = @status.id if @status.reblog_of_id.present?
     return options if observation_key.blank? || inbox_url != audience_inbox
 
     options.merge(PostingContext::GroupFederationObservation::OPTION => observation_key)
@@ -112,6 +119,8 @@ class ActivityPub::DistributionWorker
   def delivery_inboxes
     if @status.limited_visibility?
       DeliveryFailureTracker.without_unavailable(Account.remote.joins(:mentions).merge(@status.mentions).pluck(:inbox_url))
+    elsif @status.reblog? && @status.distributable? && !@status.reblog.account.local?
+      @account.delivery_followers.inboxes | Account.where(id: @status.reblog.account_id).inboxes.compact_blank
     elsif @status.in_reply_to_local_account? && @status.distributable?
       @account.delivery_followers.or(@status.thread.account.delivery_followers).inboxes
     else
@@ -134,7 +143,9 @@ class ActivityPub::DistributionWorker
 
   def relay!
     ActivityPub::DeliveryWorker.push_bulk(Relay.enabled.pluck(:inbox_url)) do |inbox_url|
-      [payload(node_software_name(inbox_url)), @account.id, inbox_url]
+      args = [payload(node_software_name(inbox_url)), @account.id, inbox_url]
+      args << { 'announce_status_id' => @status.id } if @status.reblog_of_id.present?
+      args
     end
   end
 end

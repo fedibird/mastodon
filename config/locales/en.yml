@@ -3036,6 +3036,9 @@ en:
       page_title_required: A page needs a title
       post_title_invalid: Title cannot contain line breaks or control characters
       post_title_too_long: Title cannot be longer than %{max} characters
+      reboost_cooldown: Wait %{seconds} seconds before boosting this post again
+      reboost_disabled: Reboost is turned off in your settings
+      reboost_unsupported: This post cannot be reboosted
       redraft_reported: This post is part of an open report, so it cannot be deleted and redrafted. Edit it instead.
       unreleased_activity_object: This activity object is not available yet
     language_detection: Automatically detect language

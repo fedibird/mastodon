@@ -59,7 +59,7 @@ ja:
         phrase: 投稿内容の大文字小文字や閲覧注意に関係なく一致
         scopes: アプリの API に許可するアクセス権を選択してください。最上位のスコープを選択する場合、個々のスコープを選択する必要はありません。
         searchability: この指定は、現時点ではFedibirdとkmyblueでのみ期待通り動作します。Mastodon v4.2以降の検索範囲については、互換設定から指定してください。この指定にかかわらず、Mastodon v4.1以前は『リアクション限定』の動作をします。外部検索サイトは収集した公開投稿全てを検索対象にすることが多く、Misskeyは全ての投稿を検索対象にします。
-        setting_aggregate_reblogs: 最近ブーストされた投稿が新たにブーストされても表示しません (設定後受信したものにのみ影響)
+        setting_aggregate_reblogs: ブーストや再ブーストで同じ投稿が繰り返し表示されるのを抑えます。最近表示した投稿は、別の人がブーストした場合も含め、ホーム・リストタイムラインへの再表示をまとめます（設定後に受信した投稿から適用）。
         setting_burst_avatar: 全員のアバターアイコンを爆弾にくりぬいて表示します（ジョーク機能）
         setting_card_collapse_long_text: オンのとき、カードの長い本文はおよそ10行に畳まれます。本文を約400ミリ秒長押ししたまま上下に動かすと本文をスクロールし、離すとタイムラインのスクロールに戻ります。▼で全文表示できます。オフのときは初めから全文の高さで表示します。
         setting_card_reactions_single_line: カードではリアクションを1行に収め、はみ出すときだけ▼で複数行に展開します。オフにすると従来の折り返し表示になり、▼は出ません。追加ボタンは常にアカウント行のお気に入りの直後です。
@@ -113,6 +113,7 @@ ja:
         setting_enable_local_timeline: ローカルタイムラインを有効にします（デフォルト）
         setting_enable_personal_timeline: 自分限定を表示する自分限定ホームを有効にします
         setting_enable_reaction: タイムラインでリアクションの表示を有効にし、リアクションボタンを表示する
+        setting_enable_reboost: 再ブーストすると、この投稿をタイムラインにもう一度表示します。投稿への言及には引用や参照が適しています。同じ投稿を何度も見たくない場合は「ブーストをまとめる」を有効にしてください。
         setting_enable_status_polling: 投稿内のリンクから生成するプレビューカードなど、バックグラウンドで行う処理の完了を監視して自動反映させます
         setting_enable_status_polling_intersection: 画面表示している投稿のうち、最近変更のあった投稿を監視して変化を自動反映させます
         setting_enable_status_reference: 投稿が別の投稿を参照する機能を有効にします
@@ -399,6 +400,10 @@ ja:
         setting_enable_local_timeline: ローカルタイムラインを有効にする
         setting_enable_personal_timeline: 自分限定ホームを有効にする
         setting_enable_reaction: リアクションを有効にする
+        setting_enable_reboost: 再ブーストを有効にする
+        setting_enable_reboost_auto: 受入設定に従う（現在は%{state}）
+        setting_enable_reboost_off: オフ
+        setting_enable_reboost_on: オン
         setting_enable_status_polling: 投稿の更新を自動反映する
         setting_enable_status_polling_intersection: 表示している投稿の更新を自動反映する
         setting_enable_status_reference: 参照を有効にする

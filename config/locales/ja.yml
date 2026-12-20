@@ -3010,6 +3010,9 @@ ja:
       page_title_required: ページにはタイトルが必要です
       post_title_invalid: タイトルに改行や制御文字は使えません
       post_title_too_long: タイトルは%{max}文字までです
+      reboost_cooldown: この投稿を再びブーストするには%{seconds}秒お待ちください
+      reboost_disabled: 設定で再ブーストが無効になっています
+      reboost_unsupported: この投稿は再ブーストできません
       redraft_reported: この投稿は通報の確認対象となっているため、削除して下書きに戻すことはできません。通常の編集を利用してください。
       unreleased_activity_object: このActivityオブジェクトはまだ利用できません
     language_detection: 自動検出
