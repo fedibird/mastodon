@@ -313,7 +313,10 @@ class CustomEmoji < ApplicationRecord
 
       return [] if shortcodes.empty?
 
-      EntityCache.instance.emoji(shortcodes, domain)
+      page = TimelineLinkLookups.page_emojis
+      return EntityCache.instance.emoji(shortcodes, domain) unless page
+
+      page.fetch(shortcodes, domain) { EntityCache.instance.emoji(shortcodes, domain) }
     end
 
     # Insert U+200B before or after a recognized :shortcode: when that side
