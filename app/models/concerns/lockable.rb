@@ -6,12 +6,11 @@ module Lockable
   # @param [Boolean] raise_on_failure Raise an error if a lock cannot be acquired, or fail silently
   # @raise [Mastodon::RaceConditionError]
   def with_redis_lock(lock_name, autorelease: 15.minutes, raise_on_failure: true)
-    # The same thread already owns this key. A second acquire would wait
-    # until the outer block returned, which never happens.
-    held = Thread.current[:redis_locks] ||= {}
-    if held[lock_name]
-      yield
-      return
+    # Only nested reboost phases may reuse a lock. Other operations,
+    # including Create/Delete, must still report contention on this thread.
+    if lock_name.to_s.start_with?('reboost:')
+      held = Thread.current[:reboost_redis_locks] ||= {}
+      return yield if held[lock_name]
     end
 
     with_redis do |redis|
@@ -19,11 +18,11 @@ module Lockable
         next unless lock.acquired? || raise_on_failure
         raise Mastodon::RaceConditionError, "Could not acquire lock for #{lock_name}, try again later" unless lock.acquired?
 
-        held[lock_name] = true
+        held[lock_name] = true if held
         begin
           yield
         ensure
-          held.delete(lock_name)
+          held&.delete(lock_name)
         end
       end
     end
