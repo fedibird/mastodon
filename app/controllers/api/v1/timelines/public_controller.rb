@@ -11,13 +11,17 @@ class Api::V1::Timelines::PublicController < Api::BaseController
     cache_if_unauthenticated!
     @statuses = load_statuses
 
-    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?) { render_statuses }
+    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, preload_emojis: anonymous_federated_page?) { render_statuses }
   end
 
   private
 
+  def anonymous_federated_page?
+    !(doorkeeper_token || current_user || compact? || truthy_param?(:local) || truthy_param?(:remote) || params[:domain])
+  end
+
   def measure_profile_cache(&block)
-    return yield if doorkeeper_token || current_user || compact? || truthy_param?(:local) || truthy_param?(:remote) || params[:domain]
+    return yield unless anonymous_federated_page?
 
     ProfileCacheMetrics.measure(-> { @statuses.size }, &block)
   end

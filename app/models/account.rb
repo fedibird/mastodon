@@ -745,6 +745,11 @@ class Account < ApplicationRecord
     end
   end
 
+  def emojifiable_text
+    profile_fields = TimelineLinkLookups.profile(self, :fields) { fields }
+    [note, display_name, followed_message, profile_fields.map(&:name), profile_fields.map(&:value)].join(' ')
+  end
+
   def emojis
     @emojis ||= CustomEmoji.from_text(emojifiable_text, domain)
   end
@@ -784,11 +789,6 @@ class Account < ApplicationRecord
     return if local?
 
     super
-  end
-
-  def emojifiable_text
-    profile_fields = TimelineLinkLookups.profile(self, :fields) { fields }
-    [note, display_name, followed_message, profile_fields.map(&:name), profile_fields.map(&:value)].join(' ')
   end
 
   def clean_feed_manager
