@@ -36,7 +36,6 @@ import TabsBar, { getSwipeableIndex, getSwipeableLinks, swipeLoadingTitle } from
 
 const THUMB = '👍';
 const CAT = '😺';
-const PLACEHOLDER = '\u25FB';
 const LISTS = 'Lists';
 
 const rule = (emoji, replacement) => ({
@@ -206,7 +205,7 @@ describe('favourite list tabs', () => {
     expect(previewButton(container).outerHTML).not.toContain(THUMB);
   });
 
-  it('suppresses the tab and the loading preview before React commits, once', () => {
+  it('keeps the projected tab and loading preview until the new rules commit', () => {
     const raw = `Name ${THUMB}`;
     const store = buildStore({ z: favourite('z', raw) });
     const guard = createUnverifiedEmojiGuard();
@@ -252,12 +251,12 @@ describe('favourite list tabs', () => {
 
     act(() => {
       store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '3' });
-      expect(during.title).toBe(`Name ${PLACEHOLDER}`);
-      expect(during.short).toBe(`Name ${PLACEHOLDER}`);
-      expect(during.label).toBe(`Name ${PLACEHOLDER}`);
-      expect(during.name).toBe(`Name ${PLACEHOLDER}`);
-      expect(during.preview).toBe(`Name ${PLACEHOLDER}`);
-      expect(during.previewName).toBe(`Name ${PLACEHOLDER}`);
+      expect(during.title).toBe(`Name ${CAT}`);
+      expect(during.short).toBe(`Name ${CAT}`);
+      expect(during.label).toBe(`Name ${CAT}`);
+      expect(during.name).toBe(`Name ${CAT}`);
+      expect(during.preview).toBe(`Name ${CAT}`);
+      expect(during.previewName).toBe(`Name ${CAT}`);
       expect(during.title).not.toContain(THUMB);
       expect(during.short).not.toContain(THUMB);
       expect(during.name).not.toContain(THUMB);

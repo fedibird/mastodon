@@ -277,7 +277,7 @@ describe('hide_in_picker candidate visibility', () => {
     expect(again.emojisToShowFilter).toBe(projected.emojisToShowFilter);
   });
 
-  it('accepts immutable rules and ignores a stale stream until the next document', async () => {
+  it('keeps immutable picker rules active while a newer revision is pending or offline', async () => {
     installEmojiMutesForTests({
       revision: '1',
       emoji_mutes: [
@@ -287,11 +287,15 @@ describe('hide_in_picker candidate visibility', () => {
 
     expect(emojiPickerCandidateHidden({ kind: 'unicode', native: '👍' })).toBe(true);
 
-    const pending = noteEmojiMutesChanged({ revision: '2' });
+    const pending = expect(noteEmojiMutesChanged({ revision: '2' })).rejects.toThrow('offline');
 
-    expect(emojiPickerVisibility().ready).toBe(false);
+    expect(emojiPickerVisibility().ready).toBe(true);
     expect(emojiPickerCandidateHidden({ kind: 'unicode', native: '👍' })).toBe(true);
-    pending.catch(() => {});
+    expect(emojiPickerCandidateHidden({ kind: 'unicode', native: '😺' })).toBe(false);
+    await pending;
+    expect(emojiPickerVisibility().ready).toBe(true);
+    expect(emojiPickerCandidateHidden({ kind: 'unicode', native: '👍' })).toBe(true);
+    expect(emojiPickerCandidateHidden({ kind: 'unicode', native: '😺' })).toBe(false);
   });
 
   it('builds the hide index once per document, not once per render', () => {
