@@ -177,9 +177,9 @@ describe('mix list emoji mute', () => {
 
     act(() => {
       store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '3' });
-      expect(during.title).toBe(`Desk ${PLACEHOLDER}`);
-      expect(during.name).toBe(`Desk ${PLACEHOLDER}`);
-      expect(during.description).toContain(`Ada ${PLACEHOLDER}`);
+      expect(during.title).toBe(`Desk ${CAT}`);
+      expect(during.name).toBe(`Desk ${CAT}`);
+      expect(during.description).toContain(described);
       expect(during.description).toContain('News :blob:');
       expect(during.description).toContain('Saved Ada');
       expect(during.title).not.toContain(THUMB);

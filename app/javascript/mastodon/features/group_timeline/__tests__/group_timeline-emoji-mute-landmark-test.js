@@ -144,7 +144,6 @@ const headingButton = () => document.querySelector('#tabs-bar__portal h1 button'
 const headingText = () => headingButton().textContent;
 const region = container => container.querySelector('[role="region"]');
 
-const PLACEHOLDER = '\u25FB';
 
 const apply = (store, mutes, revision = '2') => {
   act(() => {
@@ -280,10 +279,11 @@ describe('group column emoji mute landmark', () => {
       store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '4' });
     });
 
-    expect(store.getState().getIn(['emojiMutes', 'phase'])).toBe('stale');
-    expect(store.getState().getIn(['emojiMutes', 'display'])).toBe('suppress');
-    expect(region(container).getAttribute('aria-label')).toBe(`Group ${PLACEHOLDER}`);
-    expect(headingText()).toBe(`Group ${PLACEHOLDER}`);
+    expect(store.getState().getIn(['emojiMutes', 'phase'])).toBe('ready');
+    expect(store.getState().getIn(['emojiMutes', 'display'])).toBe('apply');
+    expect(store.getState().getIn(['emojiMutes', 'appliedRevision'])).toBe('1');
+    expect(region(container).getAttribute('aria-label')).toBe('Group [first]');
+    expect(headingText()).toBe('Group [first]');
     expect(region(container).getAttribute('aria-label')).not.toContain(THUMB);
 
     act(() => {
@@ -294,7 +294,7 @@ describe('group column emoji mute landmark', () => {
       });
     });
 
-    expect(region(container).getAttribute('aria-label')).toBe(`Group ${PLACEHOLDER}`);
+    expect(region(container).getAttribute('aria-label')).toBe('Group [first]');
 
     apply(store, [
       rule({ kind: 'unicode', native: THUMB }, '[second]'),
@@ -333,9 +333,10 @@ describe('group column emoji mute landmark', () => {
       store.dispatch({ type: EMOJI_MUTES_FAIL, failure: 'unavailable' });
     });
 
-    expect(store.getState().getIn(['emojiMutes', 'display'])).toBe('suppress');
-    expect(region(container).getAttribute('aria-label')).toBe(`Group ${PLACEHOLDER}`);
-    expect(headingText()).not.toContain(THUMB);
+    expect(store.getState().getIn(['emojiMutes', 'display'])).toBe('apply');
+    expect(store.getState().getIn(['emojiMutes', 'phase'])).toBe('ready');
+    expect(region(container).getAttribute('aria-label')).toBe('Group [again]');
+    expect(headingText()).toBe('Group [again]');
 
     apply(store, [
       rule({ kind: 'unicode', native: THUMB }, '[again]'),
@@ -394,8 +395,8 @@ describe('group column emoji mute landmark', () => {
 
     act(() => {
       store.dispatch({ type: EMOJI_MUTES_REVISION, revision: '3' });
-      expect(during.region).not.toContain(':blob:');
-      expect(during.heading).not.toContain(':blob:');
+      expect(during.region).toBe('😺 :blob:');
+      expect(during.heading).toBe('😺 :blob:');
       expect(during.region).toBe(during.heading);
       store.dispatch({ type: EMOJI_MUTES_APPLY, revision: '3', mutes: [
         rule({ kind: 'unicode', native: '😺' }, '[cat]'),

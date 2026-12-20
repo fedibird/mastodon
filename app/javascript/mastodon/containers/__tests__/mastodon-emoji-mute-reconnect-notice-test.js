@@ -533,6 +533,33 @@ describe('emoji mute failure notice during streaming resync', () => {
     return view;
   };
 
+  it('ends temporary ignore on explicit retry and suppresses emoji until a document succeeds', async () => {
+    const view = await ignoredNotice();
+    expect(projectedEmoji()).toContain('👍');
+    clock.now += 1000;
+    fireEvent.click(view.getByText('Try again'));
+    expect(gets).toHaveLength(2);
+    expect(mockHarness.getState().getIn(['emojiMutes', 'display'])).toBe('suppress');
+    expect(projectedEmoji()).not.toContain('👍');
+
+    await rejectGet(gets[1]);
+    expect(mockHarness.getState().getIn(['emojiMutes', 'display'])).toBe('suppress');
+    expect(projectedEmoji()).not.toContain('👍');
+    expect(view.getByText('Ignore this time')).toBeEnabled();
+
+    clock.now += 1000;
+    fireEvent.click(view.getByText('Try again'));
+    expect(gets).toHaveLength(3);
+    await act(async () => {
+      gets[2].resolve(documentFor('4'));
+      await flush();
+    });
+    expect(notice(view)).toBeNull();
+    expect(mockHarness.getState().getIn(['emojiMutes', 'display'])).toBe('apply');
+    expect(mockHarness.getState().getIn(['emojiMutes', 'appliedRevision'])).toBe('4');
+    view.unmount();
+  });
+
   it('moves focus to the composer after a focused close, and leaves another control focused', async () => {
     const view = render(<Mastodon locale='en' />);
     expect(gets).toHaveLength(1);
