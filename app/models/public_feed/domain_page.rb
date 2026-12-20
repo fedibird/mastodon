@@ -6,6 +6,9 @@ class PublicFeed::DomainPage
   class Unavailable < StandardError; end
 
   BUDGET_MS = 8_000
+  # A cheap initial ID interval (about 15 minutes for Snowflake IDs).
+  # Density and wall-clock time are never used to decide exhaustion.
+  FAST_SPAN = (15 * 60 * 1_000) << 16
   PROBE_SIZE = 8_192
   MAX_PROBE_SIZE = 32_768
   AUTHOR_LIMIT = 12_000
@@ -33,7 +36,7 @@ class PublicFeed::DomainPage
     result = Status.transaction(requires_new: true) do
       Status.uncached do
         @connection = Status.connection
-        previous = @connection.select_value("SELECT setting FROM pg_settings WHERE name = 'statement_timeout'").to_i
+        previous = @connection.select_value("SELECT (EXTRACT(EPOCH FROM current_setting('statement_timeout')::interval) * 1000)::bigint").to_i
         @deadline = [@deadline, started + previous].min if previous.positive?
         set_remaining_timeout!
         acquire_lock!
@@ -87,10 +90,12 @@ class PublicFeed::DomainPage
   end
 
   def read_page(scope)
-    records = []
+    records = initial_records(scope)
+    return [] if records.nil?
+
     size = PROBE_SIZE
     large = nil
-    loop do
+    while records.size < @limit
       # Bound the range by actual rows, not by snowflake arithmetic.
       set_remaining_timeout!
       ids = window(Status.unscoped, size).select(:id)
@@ -112,6 +117,22 @@ class PublicFeed::DomainPage
     end
 
     @ascending ? records.reverse : records
+  end
+
+  def initial_records(scope)
+    # Start at the first real ID inside both cursors, even for historical
+    # pages or a cursor far outside the stored ID range.
+    set_remaining_timeout!
+    anchor = window(Status.unscoped, 1).pick(:id)
+    return if anchor.nil?
+
+    edge = (anchor + (@ascending ? FAST_SPAN : -FAST_SPAN)).clamp(-(2**63), (2**63) - 1)
+    interval = @ascending ? (anchor..edge) : (edge..anchor)
+    set_remaining_timeout!
+    records = window(scope.where(id: interval), @limit).to_a
+    # The entire interval has been checked if the page is incomplete.
+    advance(edge) if records.size < @limit
+    records
   end
 
   def large_domain?
