@@ -195,6 +195,30 @@ RSpec.describe 'ActivityPub expiry Delete arrival order', type: :service do
     end
   end
 
+  it 'does not replay mentions or delivery for an expired empty-audience note' do
+    payload = create_payload
+    payload['to'] = []
+    payload['cc'] = []
+    payload['object']['to'] = []
+    payload['object']['cc'] = []
+
+    deliver(payload)
+    original = stored
+    expect(original.visibility).to eq 'limited'
+    expect(original.mentions.find_by(account: recipient)).to be_silent
+
+    deliver(delete_payload)
+    expect(original.reload.expired_at).to be_present
+
+    late_recipient = Fabricate(:account)
+    expect_no_new_distribution
+    expect { deliver(payload, delivered_to: late_recipient) }.not_to change(original.mentions, :count)
+    expect(stored.id).to eq original.id
+    expect(stored.visibility).to eq 'limited'
+    expect(stored.expired_at).to eq original.expired_at
+    expect(original.mentions.where(account: late_recipient)).to be_empty
+  end
+
   it 'recognizes a retained expired status through its legacy atomUri' do
     atom_uri = 'tag:expiry.example,2026-12-09:note:1'
     original = Fabricate(:status, account: sender, uri: atom_uri)
