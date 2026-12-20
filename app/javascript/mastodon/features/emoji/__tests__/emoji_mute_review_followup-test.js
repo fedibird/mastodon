@@ -958,6 +958,45 @@ describe('emoji mute review follow-up', () => {
     expect(statuses.getIn(['s1', 'emoji_mutes_revision'])).toBe('0');
   });
 
+  it('recovers a detail that missed the initial refresh without accepting stale reactions', async () => {
+    const detail = deferred();
+    const restored = deferred();
+    const requests = [];
+    timelinesWithout('s1');
+    api().get.mockImplementation(url => {
+      if (url.endsWith('/context')) {
+        return Promise.resolve({ data: { ancestors: [], descendants: [], references: [] } });
+      }
+
+      if (url === '/api/v1/statuses/s1') {
+        return detail.promise;
+      }
+
+      if (url.startsWith('/api/v1/statuses?')) {
+        requests.push(url);
+        return restored.promise;
+      }
+
+      return Promise.resolve({ data: [] });
+    });
+
+    dispatch(fetchStatus('s1'));
+    establishOn('4', [hideThumb]);
+    detail.resolve({ data: statusBody('s1', '4', ['👍']) });
+    await detail.promise;
+    expect(statuses.getIn(['s1', 'content'])).toBe('<p>hello</p>');
+    expect(namesOf('s1')).toEqual([]);
+    expect(statuses.getIn(['s1', 'emoji_reactions_withheld'])).toBe(true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(requests).toEqual(['/api/v1/statuses?ids[]=s1']);
+
+    restored.resolve({ data: [statusBody('s1', '4', ['🎉'])] });
+    await restored.promise;
+    expect(namesOf('s1')).toEqual(['🎉']);
+    expect(statuses.getIn(['s1', 'emoji_reactions_withheld'])).not.toBe(true);
+    expect(requests).toHaveLength(1);
+  });
+
   it('keeps a same-mode reaction when an older status fetch resolves after OFF, ON, OFF', async () => {
     establishOn('4', [hideThumb]);
     const late = deferred();

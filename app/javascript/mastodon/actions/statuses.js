@@ -110,6 +110,12 @@ export function fetchStatus(id, force = false) {
     api(getState).get(`/api/v1/statuses/${id}`).then(response => {
       const status = stampEmojiMuteFetchPayload(response.data, fetchGeneration);
       dispatch(importFetchedStatus(status));
+      // The first rules refresh can finish before the detail arrives. If
+      // that response crossed modes, its reactions were withheld and the
+      // refresh could not have seen the new status. Restore only that id.
+      if (fetchGeneration !== emojiMuteProjectionGeneration() && getState().getIn(['statuses', id, 'emoji_reactions_withheld']) === true) {
+        dispatch(restoreVisibleEmojiMuteStatus(id));
+      }
       dispatch(fetchRelationshipsFromStatus(status));
       dispatch(fetchStatusSuccess(skipLoading));
     }).catch(error => {
