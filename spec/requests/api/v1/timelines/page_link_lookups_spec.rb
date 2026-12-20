@@ -39,6 +39,9 @@ RSpec.describe 'List timeline page loading', type: :request do
           records
         end
       end
+      allow(TimelineLinkLookups).to receive(:list_originals).and_wrap_original do |original|
+        original.call if optimized
+      end
       allow(REST::StatusSerializer).to receive(:new).and_wrap_original do |original, record, options = {}|
         original.call(record, optimized ? options : options.except(:list_accounts))
       end
@@ -56,6 +59,24 @@ RSpec.describe 'List timeline page loading', type: :request do
       expect(statuses.find { |s| s[:id] == post.id.to_s }[:muted]).to be(true)
       expect(queries.grep(/FROM "(conversations|tag_account_mutes)"/i)).to be_empty unless compact
     end
+  end
+
+  it 'reuses only clean originals for their own wrappers within the list render' do
+    original = Fabricate(:status)
+    wrapper = Fabricate(:status, account: user.account, reblog: original)
+    other = Status.find(wrapper.id)
+    originals = {}.compare_by_identity
+    originals[wrapper] = original
+
+    TimelineLinkLookups.for_page([wrapper], list_originals: originals) do
+      expect(wrapper.proper).to equal(original)
+      expect(other.proper).not_to equal(original)
+      TimelineLinkLookups.for_page([]) { expect(wrapper.proper).not_to equal(original) }
+      expect(wrapper.proper).to equal(original)
+      original.text = 'unsaved change'
+      expect(wrapper.proper.text).not_to eq(original.text)
+    end
+    expect(TimelineLinkLookups.list_originals).to be_nil
   end
 
   it 'renders a repeated author once per normal page, without carrying the result across requests' do

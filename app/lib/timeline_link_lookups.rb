@@ -7,6 +7,7 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
 
   attribute :processing_ids, :processing_flags, :profile_asset_urls, :thumbnail_preferences
 
+  attribute :list_originals
   attribute :tag_urls, :tag_profile_hosts, :account_tag_urls
 
   MAX_URLS = 512
@@ -48,7 +49,7 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
   PROFILE_LINKS = ProfileLinks.new
 
   class << self
-    def for_page(statuses, authenticated: false, &block)
+    def for_page(statuses, authenticated: false, list_originals: nil, &block)
       # Sanitize keeps mutable transformer state. Never share an instance
       # between render blocks or put it on the Formatter singleton.
       memo = {}.compare_by_identity
@@ -60,7 +61,7 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
       end
       links = candidates(page, memo)
       ids = (page.map(&:id) + page.filter_map(&:reblog_of_id)).compact.uniq
-      set(tag_urls: {}, tag_profile_hosts: {}, account_tag_urls: {},
+      set(list_originals: list_originals, tag_urls: {}, tag_profile_hosts: {}, account_tag_urls: {},
           profile_asset_urls: {}, thumbnail_preferences: {}.compare_by_identity,
           processing_ids: ids, processing_flags: nil, sanitizer: Sanitize.new(Sanitize::Config::MASTODON_STRICT), profiles: memo,
           parsed_links: links, **lookups(links), &block)

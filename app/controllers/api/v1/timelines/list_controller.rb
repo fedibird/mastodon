@@ -11,7 +11,9 @@ class Api::V1::Timelines::ListController < Api::BaseController
   def show
     return render_statuses if @statuses.empty?
 
-    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?) { render_statuses }
+    originals = {}.compare_by_identity
+    @statuses.each { |status| originals[status] = status.reblog if status.reblog? }
+    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, list_originals: originals) { render_statuses }
   end
 
   private
