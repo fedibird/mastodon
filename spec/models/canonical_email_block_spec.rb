@@ -3,6 +3,24 @@
 require 'rails_helper'
 
 RSpec.describe CanonicalEmailBlock, type: :model do
+  describe 'domain normalization' do
+    it 'stores the same digest for IDN labels and ASCII forms, including the DNS root dot' do
+      block = described_class.create!(email: 't.e.st+news@BÜCHER.example.')
+      expect(block.canonical_email_hash).to eq(Digest::SHA256.hexdigest('test@xn--bcher-kva.example'))
+      expect(described_class.block?('test@xn--bcher-kva.example')).to be(true)
+      expect(described_class.block?('test@bücher.example')).to be(true)
+      expect(described_class.block?('test@bucher.example')).to be(false)
+      expect(described_class.block?('someone@bücher.example')).to be(false)
+    end
+
+    it 'finds legacy hashes without changing their stored value' do
+      legacy = Digest::SHA256.hexdigest('test@bücher.example.')
+      block = described_class.create!(canonical_email_hash: legacy)
+      expect(described_class.matching_email('test@xn--bcher-kva.example')).to contain_exactly(block)
+      expect(block.reload.canonical_email_hash).to eq(legacy)
+    end
+  end
+
   describe '#email=' do
     let(:target_hash) { '973dfe463ec85785f5f95af5ba3906eedb2d931c24e69824a89ea65dba4e813b' }
 

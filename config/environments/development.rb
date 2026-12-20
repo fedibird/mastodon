@@ -6,6 +6,14 @@ Rails.application.configure do
   # since you don't have to restart the web server when you make code changes.
   config.cache_classes = false
 
+  if ENV['FEDIBIRD_VITE'] == 'true'
+    require_relative '../../lib/vite/development'
+
+    config.x.vite_build = Vite::Development::Build.new(Rails.root.join('tmp/vite-development'))
+    config.middleware.insert_after Rack::Sendfile, Vite::Development::Assets, config.x.vite_build
+    Webpacker::Helper.prepend(Vite::PackHelper)
+  end
+
   # Do not eager load code on boot.
   config.eager_load = false
 
@@ -20,7 +28,7 @@ Rails.application.configure do
     config.cache_store = :redis_cache_store, REDIS_CACHE_PARAMS
 
     config.public_file_server.headers = {
-      'Cache-Control' => "public, max-age=#{2.days.to_i}",
+      'cache-control' => "public, max-age=#{2.days.to_i}",
     }
   else
     config.action_controller.perform_caching = false

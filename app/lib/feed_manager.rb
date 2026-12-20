@@ -169,21 +169,28 @@ class FeedManager
     timeline_key = key(type, id)
     aggregate    = into_account.user&.aggregates_reblogs?
 
-    query        = from_account.statuses.without_link_boost_wrappers
-    query        = query.where(visibility: options[:public_only] ? :public : [:public, :unlisted, :private])
+    query        = from_account.statuses.without_link_boost_wrappers.list_eligible_visibility(public_only: options[:public_only])
 
     if options[:show_reblogs] && options[:media_only]
-      query = begin
-        Status
-          .union(query.where(reblog_of_id: nil).joins(:media_attachments))
-          .union(query.where.not(reblog_of_id: nil).joins({:reblog => :media_attachments}))
-      end
+      # Test membership before LIMIT without sorting a UNION of complete posts.
+      # Keep the kept/not_expired constraints from the former reblog join.
+      query = query.where(<<~SQL.squish)
+        EXISTS (
+          SELECT 1 FROM media_attachments ma
+          WHERE ma.status_id = COALESCE(statuses.reblog_of_id, statuses.id)
+        ) IS TRUE
+        AND (statuses.reblog_of_id IS NULL OR EXISTS (
+          SELECT 1 FROM statuses original
+          WHERE original.id = statuses.reblog_of_id
+            AND original.deleted_at IS NULL AND original.expired_at IS NULL
+        ))
+      SQL
     else
       query      = query.joins(:media_attachments) if options[:media_only]
       query      = query.where(reblog_of_id: nil) if options[:show_reblogs] == false
     end
 
-    query        = query.includes(reblog: :account).limit(FeedManager::MAX_ITEMS / 4)
+    query        = query.includes(:tags, reblog: :account).limit(FeedManager::MAX_ITEMS / 4)
 
     if redis.zcard(timeline_key) >= FeedManager::MAX_ITEMS / 4
       oldest_home_score = redis.zrange(timeline_key, 0, 0).first.to_i
@@ -303,7 +310,7 @@ class FeedManager
     end
 
     account.delivery_following.includes(:account_stat).find_each do |target_account|
-      query = target_account.statuses.without_link_boost_wrappers.list_eligible_visibility.includes(reblog: :account).limit(limit)
+      query = target_account.statuses.without_link_boost_wrappers.list_eligible_visibility.includes(:tags, reblog: :account).limit(limit)
 
       over_limit ||= redis.zcard(timeline_key) >= limit
       if over_limit

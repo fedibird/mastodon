@@ -78,9 +78,9 @@ io:
     '404': La pagino quan tu serchas ne existas.
     '406': This page is not available in the requested format.
     '410': La pagino quan tu serchas ne plus existas.
-    '422': 
+    '422':
     '429': Too many requests
-    '500': 
+    '500':
     '503': The page could not be served due to a temporary server failure.
   exports:
     blocks: Tu blokusas
@@ -106,8 +106,8 @@ io:
         one: Tu obtenis nova sequanto! Yey!
         other: Tu obtenis %{count} nova sequanti! Astonive!
       subject:
-        one: "1 nova savigo depos tua lasta vizito \U0001F418"
-        other: "%{count} nova savigi depos tua lasta vizito \U0001F418"
+        one: "1 nova savigo depos tua lasta vizito 🐘"
+        other: "%{count} nova savigi depos tua lasta vizito 🐘"
     favourite:
       body: "%{name} favoris tua mesajo:"
       subject: "%{name} favoris tua mesajo"

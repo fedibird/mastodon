@@ -4,7 +4,7 @@
 # explicit. Existing groups are not enrolled, and legacy_unassigned is stored
 # only so a later migration can use it. P0 refuses to write that origin.
 class ManagedGroup < ApplicationRecord
-  enum origin: { approved_request: 0, legacy_unassigned: 1 }
+  enum :origin, { approved_request: 0, legacy_unassigned: 1 }
 
   belongs_to :account, inverse_of: :managed_group
   belongs_to :creation_request, class_name: 'GroupCreationRequest', optional: true, inverse_of: :managed_group

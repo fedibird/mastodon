@@ -2,6 +2,8 @@
 
 class Import::RelationshipWorker
   include Sidekiq::Worker
+  include Redisable
+  include Lockable
 
   sidekiq_options queue: 'pull', retry: 8, dead: false
 
@@ -36,6 +38,13 @@ class Import::RelationshipWorker
   end
 
   def perform(account_id, target_account_uri, relationship, options)
+    target_id = follow_import_target_id(relationship, options)
+    claim = FollowImportTarget.find_by(id: target_id) if target_id.present?
+    return if target_id.present? && !claim&.state_queued?
+
+    expected_claim = options.delete('follow_import_claimed_at')
+    return if expected_claim && expected_claim != claim&.queued_at&.iso8601(6)
+
     from_account   = Account.find(account_id)
     target_domain  = domain(target_account_uri)
     target_account = resolve_target_account(target_account_uri, target_domain, relationship, options)
@@ -52,7 +61,11 @@ class Import::RelationshipWorker
     case relationship
     when 'follow'
       begin
-        FollowService.new.call(from_account, target_account, **options.merge(tracking_moved_account: true))
+        perform_follow(from_account, target_account, options, claim) do
+          # Shutdown may requeue the only copy before releasing its old lock.
+          retry_options = options.stringify_keys.merge('follow_import_claimed_at' => claim.queued_at&.iso8601(6))
+          self.class.perform_in(30.seconds, account_id, target_account_uri, relationship, retry_options)
+        end
       rescue ActiveRecord::RecordInvalid
         raise if FollowLimitValidator.limit_for_account(from_account) < from_account.following_count
 
@@ -96,6 +109,56 @@ class Import::RelationshipWorker
     raise if tracked && !terminalized
 
     true
+  end
+
+  private
+
+  def perform_follow(from_account, target_account, options, claim)
+    follow = -> { FollowService.new.call(from_account, target_account, **options.merge(tracking_moved_account: true)) }
+
+    if claim.nil?
+      begin
+        return follow.call
+      rescue FollowService::MovedAccountCycleError
+        return true
+      end
+    end
+
+    # Serialize duplicate jobs after remote resolution, without holding a DB
+    # transaction during FollowService. Recheck ownership before any Follow.
+    # A released claim can be re-enqueued while its former worker unwinds.
+    # Only duplicates of the same claim may coalesce.
+    claimed_at = claim.queued_at
+    acquired = false
+    result = with_redis_lock("follow_import:execute:#{claim.id}:#{claimed_at&.iso8601(6)}", raise_on_failure: false) do
+      acquired = true
+      target = FollowImportTarget.find_by(id: claim.id)
+      next unless target&.state_queued? && target.queued_at == claimed_at
+      next if options[:import_batch_id].present? && target.batch_id != options[:import_batch_id].to_i
+
+      # A saved URI alone does not prove delivery. Give an interrupted
+      # request a response deadline without sending another Follow.
+      if target.follow_request_uri.present?
+        FollowImport::TargetTransitionService.new.resume_queued_request(target)
+        next
+      end
+
+      begin
+        follow.call
+      rescue FollowService::MovedAccountCycleError
+        record_moved_account_cycle!(target)
+        true
+      end
+    end
+
+    acquired ? result : yield
+  end
+
+  # Keep persistence errors out of the outer follow-specific rescue clauses.
+  def record_moved_account_cycle!(target)
+    FollowImport::TargetTransitionService.new.mark_moved_account_cycle(target)
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotFound
+    raise Mastodon::RaceConditionError, 'Could not record moved account cycle'
   end
 
   def resolve_target_account(target_account_uri, target_domain, relationship, options)

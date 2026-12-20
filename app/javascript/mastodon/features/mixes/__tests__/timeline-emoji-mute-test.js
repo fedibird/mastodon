@@ -78,6 +78,7 @@ jest.mock('../../../actions/mix_streaming', () => ({
 }));
 
 jest.mock('../../../actions/external_feeds', () => ({
+  nextFeedOwner: () => 'feed-owner',
   openExternalFeedView: () => ({ type: 'EXTERNAL_FEED_OPEN' }),
   closeExternalFeedView: () => ({ type: 'EXTERNAL_FEED_CLOSE' }),
   resumeExternalFeedViews: () => ({ type: 'EXTERNAL_FEED_RESUME' }),

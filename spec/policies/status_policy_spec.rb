@@ -57,6 +57,16 @@ RSpec.describe StatusPolicy, type: :model do # rubocop:disable Metrics/BlockLeng
   end
 
   permissions :show? do
+    it 'hides public posts from a domain blocked by the viewer' do
+      remote_author = Fabricate(:account, domain: 'remote.example')
+      remote_status = Fabricate(:status, account: remote_author, visibility: :public)
+
+      expect(subject).to permit(alice, remote_status)
+      alice.block_domain!(remote_author.domain)
+      expect(subject).not_to permit(alice, remote_status)
+      expect(subject).to permit(bob, remote_status)
+    end
+
     it 'grants access when direct and account is viewer' do
       status.visibility = :direct
 

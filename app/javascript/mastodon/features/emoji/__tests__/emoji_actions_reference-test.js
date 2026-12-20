@@ -60,7 +60,7 @@ describe('emoji actions references', () => {
       { id: '1', emoji: { kind: 'custom', scope: 'local', custom_emoji_id: '11', shortcode: 'blob' } },
     ], { kind: 'custom', scope: 'local', custom_emoji_id: '22', shortcode: 'blob' })).toBeNull();
 
-    expect(DEFAULT_MUTE_REPLACEMENT).toBe('［絵文字］');
+    expect(DEFAULT_MUTE_REPLACEMENT).toBe('◻');
   });
 
   it('does not rewrite unresolved custom identity as a resolvable local id', () => {

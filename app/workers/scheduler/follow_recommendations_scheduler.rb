@@ -11,50 +11,56 @@ class Scheduler::FollowRecommendationsScheduler
   # leaves some room for accounts being filtered during live access
   SET_SIZE = 100
 
+  GENERATION_KEY = 'follow_recommendations_generation'
+
   def perform
-    # Maintaining a materialized view speeds-up subsequent queries significantly
-    AccountSummary.refresh
-    FollowRecommendation.refresh
+    # Keep the materialized views available for rollback. Build the full
+    # replacement before touching Redis, including languages with no matches.
+    rows = FollowRecommendationQuery.call
+    suppressed = suppressed_ids.to_set
+    rows.reject! { |row| suppressed.include?(row.fetch('account_id')) }
 
-    fallback_recommendations = FollowRecommendation.order(rank: :desc).limit(SET_SIZE).index_by(&:account_id)
+    fallback = rows.first(SET_SIZE)
+    localized = rows.group_by { |row| row.fetch('language') }
+    feeds = I18n.available_locales.to_h do |locale|
+      local = localized.fetch(locale.to_s, []).first(SET_SIZE)
+      selected = (local + fallback).uniq { |row| row.fetch('account_id') }.first(SET_SIZE)
+      [key(locale), selected.map { |row| [row.fetch('rank').to_f, row.fetch('account_id')] }]
+    end
 
-    I18n.available_locales.each do |locale|
-      recommendations = begin
-        if AccountSummary.safe.filtered.localized(locale).exists? # We can skip the work if no accounts with that language exist
-          FollowRecommendation.localized(locale).order(rank: :desc).limit(SET_SIZE).index_by(&:account_id)
-        else
-          {}
-        end
+    generation = SecureRandom.hex(16)
+    redis.multi do |transaction|
+      transaction.set(GENERATION_KEY, generation)
+      feeds.each do |name, entries|
+        transaction.del(name)
+        transaction.zadd(name, entries) unless entries.empty?
       end
+    end
 
-      # Use language-agnostic results if there are not enough language-specific ones
-      missing = SET_SIZE - recommendations.keys.size
+    # A suppression committed during publication may have removed the account
+    # from the previous feed. Reapply it to the replacement as well.
+    newly_suppressed = suppressed_ids - suppressed.to_a
+    return if newly_suppressed.empty?
 
-      if missing.positive?
-        added = 0
-
-        # Avoid duplicate results
-        fallback_recommendations.each_value do |recommendation|
-          next if recommendations.key?(recommendation.account_id)
-
-          recommendations[recommendation.account_id] = recommendation
-          added += 1
-
-          break if added >= missing
+    # A later publication owns its own suppression check. WATCH also
+    # protects the interval between comparing the generation and EXEC.
+    redis.watch(GENERATION_KEY) do
+      if redis.get(GENERATION_KEY) == generation
+        redis.multi do |transaction|
+          feeds.each_key { |name| transaction.zrem(name, newly_suppressed) }
         end
-      end
-
-      redis.pipelined do
-        redis.del(key(locale))
-
-        recommendations.each_value do |recommendation|
-          redis.zadd(key(locale), recommendation.rank, recommendation.account_id)
-        end
+      else
+        redis.unwatch
       end
     end
   end
 
   private
+
+  # The Rails executor may cache identical SELECTs for the entire job.
+  def suppressed_ids
+    FollowRecommendationSuppression.uncached { FollowRecommendationSuppression.pluck(:account_id) }
+  end
 
   def key(locale)
     "follow_recommendations:#{locale}"

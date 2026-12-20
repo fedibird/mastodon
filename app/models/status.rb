@@ -68,8 +68,8 @@ class Status < ApplicationRecord
   # external (201) is the internal visibility for a private external-content
   # projection. It is not a composable or searchable visibility. Integer order
   # is not an authorization ranking.
-  enum visibility: { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200, external: 201 }, _suffix: :visibility
-  enum searchability: { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200 }, _suffix: :searchability
+  enum :visibility, { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200, external: 201 }, suffix: :visibility
+  enum :searchability, { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200 }, suffix: :searchability
 
   STANDARD_VISIBILITY = %w(public unlisted private direct)
   FOLLOWER_VISIBILITY = %w(public unlisted private)
@@ -187,7 +187,13 @@ class Status < ApplicationRecord
   }
   scope :unset_searchability, -> { where(searchability: nil, reblog_of_id: nil) }
   scope :indexable, -> { without_reblogs.where(visibility: :public).joins(:account).where(account: { indexable: true }) }
-  scope :list_eligible_visibility, -> { where(visibility: %i(public unlisted private)) }
+  # Keep visibility as a filter during feed regeneration and merges. With a
+  # plain IN or equality, PostgreSQL 18 can scan statuses_pkey across all
+  # authors for an ID range instead of using the (account_id, id, ...) index.
+  scope :list_eligible_visibility, ->(public_only: false) {
+    allowed = public_only ? %w(public) : FOLLOWER_VISIBILITY
+    where('(statuses.visibility IN (?)) IS TRUE', visibilities.values_at(*allowed))
+  }
   # One residual predicate. It is not part of default_scope, so note queries
   # keep their existing indexes and only drop a stored page at the call site.
   scope :without_unreleased_pages, -> { where("#{table_name}.ap_object_type IS DISTINCT FROM 'page'") }
@@ -197,6 +203,7 @@ class Status < ApplicationRecord
                    :conversation,
                    :status_stat,
                    :status_expire,
+                   :unresolve_status_reference_param,
                    :preview_cards,
                    :preloadable_poll,
                    :generator,
@@ -212,6 +219,7 @@ class Status < ApplicationRecord
                      :conversation,
                      :status_stat,
                      :status_expire,
+                     :unresolve_status_reference_param,
                      :preloadable_poll,
                      tags: [:tag_account_mute_relationships],
                      external_status_projection: ExternalBridge::Presentation::PRELOAD,
@@ -337,7 +345,7 @@ class Status < ApplicationRecord
   end
 
   def compatible_visibility
-    account.node&.info&.fetch('upstream_name', '') == 'misskey' && unlisted_visibility? ? 'public' : visibility
+    unlisted_visibility? && account.node&.info&.fetch('upstream_name', '') == 'misskey' ? 'public' : visibility
   end
 
   def reply?
@@ -494,6 +502,12 @@ class Status < ApplicationRecord
     @reported ||= Report.where(target_account: account).unresolved.where('? = ANY(status_ids)', id).exists?
   end
 
+  def persisted_references?
+    return references.exists? unless TimelineLinkLookups.parsed_links && association(:references).loaded?
+
+    references.any?(&:persisted?)
+  end
+
   def needs_fetch?
     unresolve_status_reference_param.present?
   end
@@ -508,7 +522,7 @@ class Status < ApplicationRecord
   end
 
   def emojis_with_category
-    emojis.tap { |emojis| ActiveRecord::Associations::Preloader.new.preload(emojis, :category) }
+    emojis.tap { |emojis| ActiveRecord::Associations::Preloader.new(records: emojis, associations: :category).call }
   end
 
   def urls
@@ -630,7 +644,7 @@ class Status < ApplicationRecord
   # after its cache row disappears. The caller holds the status_stats lock.
   def generate_grouped_emoji_reactions(previous_cache: nil)
     records = emoji_reactions.group(:name).order(Arel.sql('MIN(created_at) ASC')).select('name, min(custom_emoji_id) as custom_emoji_id, count(*) as count, array_agg(account_id::text order by created_at) as account_ids').limit(EmojiReactionValidator::LIMIT)
-    ActiveRecord::Associations::Preloader.new.preload(records, :custom_emoji)
+    ActiveRecord::Associations::Preloader.new(records: records, associations: :custom_emoji).call
     rendered = Oj.dump(ActiveModelSerializers::SerializableResource.new(records, each_serializer: REST::GroupedEmojiReactionSerializer, scope: nil, scope_name: :current_user))
     groups = Oj.load(rendered, mode: :strict) || []
     EmojiMutes::CacheParts.attach!(self, groups, previous_cache: previous_cache || status_stat&.emoji_reactions_cache)
@@ -702,6 +716,7 @@ class Status < ApplicationRecord
   after_create_commit :update_statistics, if: :local?
   after_create_commit :set_status_expire, if: -> { expires_at.present? }
   after_update :update_status_expire, if: -> { expires_at.present? }
+  after_update_commit :invalidate_unscheduled_expiry, if: -> { saved_change_to_expired_at? && expired? && !expires? }
 
   after_create_commit :trigger_create_webhooks
   after_update_commit :trigger_update_webhooks
@@ -954,6 +969,12 @@ class Status < ApplicationRecord
 
   def update_status_expire
     status_expire&.update(expires_at: expires_at, action: expires_action) || set_status_expire
+  end
+
+  # Scheduled expiry invalidates the cache when its StatusExpire is destroyed.
+  # A remote expiry may have no such row, so use the status commit itself.
+  def invalidate_unscheduled_expiry
+    StatusExpire.invalidate_parent_cache(id)
   end
 
   def update_status_stat!(attrs)
