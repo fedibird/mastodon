@@ -132,9 +132,10 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
     end
 
     def cached_entity(type, url)
-      return yield unless entities
+      resolved = entities&.[](type)
+      return yield unless resolved
 
-      entities.fetch(EntityCache.instance.resource_url_cache_key(type, url)) { yield }
+      resolved.fetch(url) { yield }
     end
 
     def emoji(uri)
@@ -213,11 +214,25 @@ class TimelineLinkLookups < ActiveSupport::CurrentAttributes
       cache = Rails.cache.read_multi(*keys)
       preload(cache.values.grep(Status), account: :moved_to_account)
       preload(cache.values.grep(Account), :moved_to_account)
-      statuses.delete_if { |_, key| cache.key?(key) }
-      accounts.delete_if { |_, key| cache.key?(key) }
-      ActivityPub::KnownResourceResolver.statuses_for(statuses.keys).each { |url, record| cache[statuses.fetch(url)] = record }
-      ActivityPub::KnownResourceResolver.accounts_for(accounts.keys).each { |url, record| cache[accounts.fetch(url)] = record }
-      cache
+      {
+        holding_status_v2: resolve_urls(statuses, cache) { |urls| ActivityPub::KnownResourceResolver.statuses_for(urls) },
+        holding_account_v2: resolve_urls(accounts, cache) { |urls| ActivityPub::KnownResourceResolver.accounts_for(urls) },
+      }
+    end
+
+    # Keep the original URL as the page key so rendering does not hash it
+    # again. A cached nil is distinct from a missing or ambiguous lookup.
+    def resolve_urls(keys, cache)
+      resolved = {}
+      missing = []
+      keys.each do |url, key|
+        if cache.key?(key)
+          resolved[url] = cache[key]
+        else
+          missing << url
+        end
+      end
+      resolved.merge!(yield(missing))
     end
 
     def candidates(statuses, memo)
