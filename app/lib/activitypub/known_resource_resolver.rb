@@ -13,8 +13,8 @@ class ActivityPub::KnownResourceResolver
   def self.statuses_for(urls)
     return {} if urls.empty?
 
-    aliases = urls.index_with { |url| new(url).mastodon_status_uri if url.include?('/@') }
-    records = Status.where(uri: urls + aliases.values.compact).preload(account: :moved_to_account).index_by(&:uri)
+    aliases = urls.index_with { |url| new(url).mastodon_status_uri if url.match?(%r{/@[^/]+/}) }
+    records = Status.where(uri: (urls + aliases.values.compact).uniq).preload(account: :moved_to_account).index_by(&:uri)
     urls.index_with do |url|
       candidate = records[aliases[url]]
       records[url] || (candidate if candidate&.url == url)
@@ -24,6 +24,33 @@ class ActivityPub::KnownResourceResolver
   def self.accounts_for(urls)
     return {} if urls.empty?
 
+    # Both columns are indexed, but neither is unique. A repeated profile
+    # URL must not turn one page into an unbounded load of full accounts.
+    limit = urls.size * 2
+    matches = Account.where(uri: urls).or(Account.where(url: urls)).limit(limit + 1).to_a
+    return separate_accounts_for(urls) if matches.size > limit
+
+    exact = matches.group_by(&:uri)
+    profiles = matches.group_by(&:url)
+    result = {}
+    urls.each do |url|
+      canonical = exact[url]
+      # Omit ambiguous actor IDs so the caller can use its single lookup.
+      next if canonical&.many?
+
+      result[url] = canonical&.first || unique_profile(url, profiles[url])
+    end
+
+    records = result.values.compact.uniq
+    ActiveRecord::Associations::Preloader.new(records: records, associations: :moved_to_account).call if records.any?
+    result
+  end
+
+  def self.unique_profile(url, candidates)
+    candidates.first if candidates&.one? && new(url).profile_matches?(candidates.first)
+  end
+
+  def self.separate_accounts_for(urls)
     # The URI index for accounts isn't unique. Leave ambiguous URI matches
     # to the single lookup rather than changing which record is returned.
     exact = Account.where(uri: urls).preload(:moved_to_account).group_by(&:uri)
@@ -38,6 +65,8 @@ class ActivityPub::KnownResourceResolver
     exact.each { |url, matches| result[url] = matches.first if matches.one? }
     result
   end
+
+  private_class_method :unique_profile, :separate_accounts_for
 
   def initialize(url)
     @url = url

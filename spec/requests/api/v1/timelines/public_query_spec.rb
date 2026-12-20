@@ -73,7 +73,7 @@ RSpec.describe 'Public timeline rendering' do
     expect(EntityCache.instance).not_to have_received(:holding_status)
     expect(EntityCache.instance).not_to have_received(:holding_account)
     expect(counts.fetch('Status Load', 0)).to eq(1)
-    expect(counts.fetch('Account Load', 0)).to eq(2)
+    expect(counts.fetch('Account Load', 0)).to eq(1)
   end
 
   it 'keeps cached aliases, local routes, fragments and account suffixes distinct' do
@@ -229,6 +229,26 @@ RSpec.describe 'Public timeline rendering' do
       expect(TimelineLinkLookups.cached_entity(:holding_status_v2, 'https://short.example/Other') { :not_cached }).to eq(:not_cached)
       expect(TimelineLinkLookups.emojis_by_uri).not_to have_key(url)
       expect(TimelineLinkLookups.emoji(url)).to eq(CustomEmoji.find_by(uri: url))
+    end
+  end
+
+  it 'reuses page keys for both lookup types without keeping a miss on the next page' do
+    post = remote_status(0)
+    url = 'https://short.example/0'
+    allow(Rails.cache).to receive(:read_multi).and_return({})
+    cache = EntityCache.instance
+
+    TimelineLinkLookups.for_page([post]) do
+      allow(cache).to receive(:resource_url_cache_key).and_raise('unexpected digest')
+      expect(TimelineLinkLookups.cached_entity(:holding_status_v2, url) { :fallback }).to be_nil
+      expect(TimelineLinkLookups.cached_entity(:holding_account_v2, url) { :fallback }).to be_nil
+    end
+
+    allow(cache).to receive(:resource_url_cache_key).and_call_original
+    status = Fabricate(:status, uri: url)
+    TimelineLinkLookups.for_page([post]) do
+      expect(TimelineLinkLookups.cached_entity(:holding_status_v2, url) { :fallback }).to eq(status)
+      expect(TimelineLinkLookups.cached_entity(:holding_account_v2, url) { :fallback }).to be_nil
     end
   end
 
