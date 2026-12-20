@@ -21,6 +21,7 @@ class Reboost::RemoteApplyWorker
       return if hold.nil?
       return if reschedule_if_early(hold)
 
+      ActivityPub::Activity::Announce.finish_replaced_status!(hold)
       uri = hold.activity_uri
       if hold.account.suspended? || hold.account.local? || hold.payload['id'] != uri
         hold.destroy!
@@ -51,9 +52,7 @@ class Reboost::RemoteApplyWorker
       delivery: stored.fetch('delivery', true),
       override_timestamps: stored.fetch('override_timestamps', true),
     }
-    recipient_ids = Array(stored['delivered_to_account_ids'])
-    recipient_ids << stored['delivered_to_account_id'] if stored['delivered_to_account_id'].present?
-    recipient_ids = recipient_ids.compact.uniq
+    recipient_ids = RemoteReboostHold.recipient_ids(stored)
     options[:delivered_to_account_ids] = recipient_ids if recipient_ids.any?
     options[:delivered_to_account_id] = recipient_ids.first if recipient_ids.any?
     relay_id = stored['relayed_through_account_id']

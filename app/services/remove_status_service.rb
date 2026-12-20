@@ -12,7 +12,7 @@ class RemoveStatusService < BaseService
   # @option  [Boolean] :immediate
   # @option  [Boolean] :original_removed
   # @option  [Boolean] :mark_expired
-  def call(status, **options)
+  def call(status, reboost_replacement: nil, **options)
     return if ExternalBridge::ProjectionPrivacy.private_status?(status)
 
     @status        = status
@@ -24,9 +24,12 @@ class RemoveStatusService < BaseService
 
     return if mark_expired? && already_expired?
 
-    @status.discard unless mark_expired?
+    @status.discard unless mark_expired? || reboost_replacement
 
     with_redis_lock("distribute:#{@status.id}") do
+      # A remote replacement discards the old wrapper and saves the new
+      # one atomically. Do not touch its feeds until that transaction commits.
+      reboost_replacement&.call
       StatusPin.find_by(status: @status)&.destroy
 
       remove_from_self if @account.local?

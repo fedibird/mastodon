@@ -796,6 +796,162 @@ RSpec.describe ActivityPub::Activity::Announce do
       }.with_indifferent_access, sender).perform
     end
 
+    it 'only reuses a group dereference for that exact held activity' do
+      sender.update!(actor_type: 'Group')
+      status.update!(visibility: :private)
+      ReboostCooldown.stamp!(sender.id, status.id)
+      activity = described_class.new(announce_json(first_uri, Time.current.iso8601), sender)
+      allow(activity).to receive(:dereferenced?).and_return(true)
+      activity.perform
+      hold = RemoteReboostHold.find_by!(account: sender, reblog_of: status)
+
+      expect(announce(next_uri, 1.minute.from_now.iso8601)).to be_nil
+      travel 301.seconds do
+        Reboost::RemoteApplyWorker.new.perform(hold.id)
+        expect(sender.statuses.find_by!(reblog: status).uri).to eq first_uri
+      end
+    end
+
+    it 'replaces an expired but undiscarded wrapper without reviving it' do
+      first = announce(first_uri, 10.minutes.ago.iso8601)
+      first.update!(expired_at: Time.current)
+      expect(announce(first_uri, Time.current.iso8601)).to be_nil
+      expect(announce(next_uri, Time.current.iso8601)).to be_nil
+      travel 301.seconds do
+        announce(next_uri, Time.current.iso8601)
+        expect(Status.include_expired.where(account: sender, reblog: status).pluck(:uri)).to eq [next_uri]
+        expect(status.reload.reblogs_count).to eq 1
+      end
+    end
+
+    it 'does not mark notifications or fanout complete on a fetch interrupted before consumption' do
+      Fabricate(:user, account: status.account)
+      json = announce_json(first_uri, Time.current.iso8601)
+      fetch = described_class.new(json, sender, delivery: false)
+      allow(fetch).to receive(:consume_open_hold!).and_raise(Redis::BaseConnectionError)
+      expect { fetch.perform }.to raise_error(Redis::BaseConnectionError)
+      wrapper = sender.statuses.find_by!(reblog: status)
+      hold = RemoteReboostHold.find_by!(account: sender, reblog_of: status)
+      expect(hold.delivery_options['distribution_enqueued_at']).to be_nil
+      expect(hold.delivery_options['notified_at']).to be_nil
+
+      expect(DistributionWorker).to receive(:perform_async).with(wrapper.id).once.and_return('jid')
+      described_class.new(json, sender, delivery: true, override_timestamps: true).perform
+      expect(Notification.where(account: status.account, activity: wrapper, type: :reblog).count).to eq 1
+      expect(RemoteReboostHold.exists?(hold.id)).to be false
+    end
+
+    it 'retries an additional inbox when enqueue failed after saving the silent mention' do
+      inbox = Fabricate(:account)
+      inbox.follow!(sender)
+      json = announce_json(first_uri, Time.current.iso8601)
+      first = described_class.new(json, sender, delivery: true, override_timestamps: true)
+      allow(first).to receive(:consume_open_hold!).and_raise(Redis::BaseConnectionError)
+      expect(DistributionWorker).to receive(:perform_async).once.and_return('jid')
+      expect { first.perform }.to raise_error(Redis::BaseConnectionError)
+      wrapper = sender.statuses.find_by!(reblog: status)
+      expect(FeedInsertWorker).to receive(:perform_async).with(wrapper.id, inbox.id, 'home').twice.and_return(nil, 'jid')
+
+      expect do
+        described_class.new(json, sender, delivery: true, delivered_to_account_id: inbox.id).perform
+      end.to raise_error(Reboost::DeliveryResume::EnqueueRejected)
+      expect(wrapper.mentions.where(account_id: inbox.id, silent: true)).to exist
+      hold = RemoteReboostHold.find_by!(account: sender, reblog_of: status)
+      Reboost::RemoteApplyWorker.new.perform(hold.id)
+      expect(RemoteReboostHold.exists?(hold.id)).to be false
+    end
+
+    it 'does not turn a time of day into a later publication date' do
+      first = announce(first_uri, 1.day.ago.iso8601)
+      travel 301.seconds do
+        announce(next_uri, '12:00')
+        expect(sender.statuses.find_by!(reblog: status)).to eq first
+        expect(ReboostAnnounceState.superseded?(sender.id, next_uri)).to be true
+      end
+    end
+
+    it 'compares even a redelivered hold with the last accepted publication after Undo' do
+      announce(first_uri, 1.minute.ago.iso8601)
+      undo(first_uri)
+      older = 2.minutes.ago
+      json = announce_json(next_uri, older.iso8601)
+      hold = RemoteReboostHold.create!(account: sender, reblog_of: status, activity_uri: next_uri,
+                                       published_at: older, available_at: Time.current, payload: json)
+      travel 301.seconds do
+        announce(next_uri, Time.current.iso8601)
+        expect(sender.statuses.where(reblog: status)).not_to exist
+        expect(ReboostAnnounceState.superseded?(sender.id, next_uri)).to be true
+        expect(RemoteReboostHold.exists?(hold.id)).to be false
+      end
+    end
+
+    it 'preserves the earlier hold and its eligibility if storing a newer replacement fails' do
+      announce(first_uri, 10.minutes.ago.iso8601)
+      announce(next_uri, 1.minute.ago.iso8601)
+      original_hold = RemoteReboostHold.find_by!(account: sender, reblog_of: status)
+      allow(RemoteReboostHold).to receive(:create!).and_raise(ActiveRecord::RecordInvalid)
+      travel 301.seconds do
+        expect { announce('https://example.com/announce/c', Time.current.iso8601) }.to raise_error(ActiveRecord::RecordInvalid)
+        expect(original_hold.reload.activity_uri).to eq next_uri
+        expect(ReboostAnnounceState.superseded?(sender.id, next_uri)).to be false
+      end
+    end
+
+    it 'uses the same original and cooldown for an Announce of a public wrapper' do
+      wrapper = Fabricate(:status, account: Fabricate(:account, domain: 'wrappers.example'), uri: 'https://wrappers.example/announces/1', reblog: status, visibility: :public)
+      json = announce_json(first_uri, 1.minute.ago.iso8601)
+      json['object'] = ActivityPub::TagManager.instance.uri_for(wrapper)
+      described_class.new(json, sender).perform
+      expect(sender.statuses.find_by!(reblog: status).uri).to eq first_uri
+      announce(next_uri, Time.current.iso8601)
+      expect(RemoteReboostHold.find_by!(account: sender, reblog_of: status).activity_uri).to eq next_uri
+    end
+
+    it 'rejects a public wrapper when the original cannot be announced' do
+      status.update!(visibility: :private)
+      wrapper = Fabricate(:status, account: Fabricate(:account, domain: 'wrappers.example'), uri: 'https://wrappers.example/announces/1', reblog: status, visibility: :public)
+      json = announce_json(first_uri, 1.minute.ago.iso8601)
+      json['object'] = ActivityPub::TagManager.instance.uri_for(wrapper)
+      expect(described_class.new(json, sender).perform).to be_nil
+      expect(sender.statuses.where(reblog: status)).not_to exist
+    end
+
+    it 'leaves the feed untouched when the replacement state fails to commit' do
+      first = announce(first_uri, 10.minutes.ago.iso8601)
+      allow(ReboostAnnounceState).to receive(:remember_current!).and_raise(ActiveRecord::RecordInvalid)
+      expect_any_instance_of(RemoveStatusService).not_to receive(:remove_from_followers)
+      travel 301.seconds do
+        expect { announce(next_uri, Time.current.iso8601) }.to raise_error(ActiveRecord::RecordInvalid)
+        expect(sender.statuses.find_by!(reblog: status)).to eq first
+      end
+    end
+
+    it 'resumes old feed cleanup before fanout if Redis failed after the replacement committed' do
+      first = announce(first_uri, 10.minutes.ago.iso8601)
+      blocked = true
+      allow_any_instance_of(RemoveStatusService).to receive(:remove_from_followers).and_wrap_original do |method|
+        raise Redis::BaseConnectionError if blocked
+
+        method.call
+      end
+      allow(DistributionWorker).to receive(:perform_async).and_return('jid')
+
+      travel 301.seconds do
+        json = announce_json(next_uri, Time.current.iso8601)
+        expect { described_class.new(json, sender, delivery: true, override_timestamps: true).perform }.to raise_error(Redis::BaseConnectionError)
+        hold = RemoteReboostHold.find_by!(account: sender, reblog_of: status)
+        expect(hold.delivery_options['previous_status_id']).to eq first.id
+        expect(DistributionWorker).not_to have_received(:perform_async)
+        blocked = false
+        Reboost::RemoteApplyWorker.new.perform(hold.id)
+        replacement = sender.statuses.find_by!(reblog: status)
+        expect(replacement.uri).to eq next_uri
+        expect(DistributionWorker).to have_received(:perform_async).with(replacement.id).once
+        expect(Status.unscoped.exists?(first.id)).to be false
+        expect(status.reload.reblogs_count).to eq 1
+      end
+    end
+
     it 'preserves both the current and the queued boost on an invalid audience or conflicting URI' do
       first = announce(first_uri, 10.minutes.ago.iso8601)
       announce(next_uri, 5.minutes.ago.iso8601)

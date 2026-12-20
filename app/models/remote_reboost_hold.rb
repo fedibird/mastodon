@@ -75,7 +75,12 @@ class RemoteReboostHold < ApplicationRecord
   end
 
   def self.recipient_ids(*hashes)
-    hashes.flat_map { |hash| Array(hash['delivered_to_account_ids']) + Array(hash['delivered_to_account_id']) }.compact.uniq
+    ids = hashes.flat_map { |hash| Array(hash['delivered_to_account_ids']) + Array(hash['delivered_to_account_id']) }.compact.uniq
+    return [] if ids.empty?
+
+    # A hold can outlive its inbox owners. Preserve the original order when
+    # selecting the primary recipient for both redelivery and worker retries.
+    ids.map(&:to_i) & Account.local.where(id: ids).pluck(:id)
   end
 
   def self.stringify_options(options)

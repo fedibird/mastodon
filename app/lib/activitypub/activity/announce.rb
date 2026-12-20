@@ -10,7 +10,17 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
     return reject_payload! if ReboostAnnounceState.superseded?(@account.id, @json['id'])
 
     @original_status = status_from_object
-    return reject_payload! if @original_status.nil? || !announceable?(@original_status)
+    return reject_payload! unless @original_status
+
+    @dereferenced_status_id = @original_status.id if dereferenced?
+    return reject_payload! unless announceable?(@original_status)
+
+    # Status#set_reblog also unwraps a boost. Check the referenced wrapper
+    # first and authorize the live original separately before taking its lock.
+    if @original_status.reblog?
+      @original_status = Status.find_by(id: @original_status.reblog_of_id)
+      return reject_payload! if @original_status.nil? || !announceable?(@original_status)
+    end
 
     return reject_payload! if @options[:applying_hold] && @original_status.id != @options[:expected_original_id]
 
@@ -21,7 +31,10 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
 
       return reject_payload! if activity_bound_elsewhere?
 
-      @status = Status.find_by(account: @account, reblog: @original_status)
+      # Expiry hides the wrapper but does not free its unique account pair.
+      @status = Status.include_expired.find_by(account: @account, reblog: @original_status)
+      return reject_payload! if @status&.expired? && @status.uri == @json['id']
+
       return reject_payload! unless valid_candidate?
       finish_prior_delivery! if @status && @status.uri != @json['id']
       return if held_for_pending_removal?
@@ -41,7 +54,24 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
       end
     end
 
-    @status
+    @status unless @status&.expired?
+  end
+
+  # Resume cleanup after a crash between committing a replacement and
+  # removing the old wrapper from Redis. Undo also runs this under the pair lock.
+  def self.finish_replaced_status!(hold)
+    previous_id = hold&.delivery_options&.fetch('previous_status_id', nil)
+    return if previous_id.nil?
+
+    previous = Status.unscoped.where.not(deleted_at: nil).find_by(id: previous_id, account_id: hold.account_id, reblog_of_id: hold.reblog_of_id)
+    remove_wrapper!(previous) if previous
+    hold.update!(delivery_options: hold.delivery_options.except('previous_status_id'))
+  end
+
+  def self.remove_wrapper!(wrapper, replacement: nil)
+    reported = wrapper.reported?
+    RemoveStatusService.new.call(wrapper, skip_remote: true, preserve: reported, immediate: !reported, reboost_replacement: replacement)
+    Reboost::RetainedCount.release!(wrapper.reblog, wrapper) if reported && !wrapper.uncount_visibility?
   end
 
   private
@@ -75,11 +105,7 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
 
     # Undo changes state, but keeps the last accepted publication time.
     # Do not revive an unseen, older activity after the wrapper is gone.
-    latest = ReboostAnnounceState.where(account_id: @account.id, reblog_of_id: @original_status.id).maximum(:published_at)
-    if latest && (!parsed_published || parsed_published <= latest)
-      ReboostAnnounceState.supersede!(@account.id, @json['id'], reblog_of_id: @original_status.id)
-      return
-    end
+    return if stale_announce?
 
     return accept_new_announce! if @options[:applying_hold]
 
@@ -94,6 +120,19 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
     # The very first Announce can also fail after Status has committed.
     remember_direct_replacement!
     accept_new_announce!
+  end
+
+  def stale_announce?
+    latest = if @status
+               ReboostAnnounceState.current_for(@account.id, @original_status.id)&.published_at || @status.created_at
+             else
+               ReboostAnnounceState.where(account_id: @account.id, reblog_of_id: @original_status.id).maximum(:published_at)
+             end
+    return false unless latest
+    return false if parsed_published && parsed_published > latest
+
+    ReboostAnnounceState.supersede!(@account.id, @json['id'], reblog_of_id: @original_status.id)
+    true
   end
 
   def accept_new_announce!
@@ -117,33 +156,28 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
   end
 
   def deliver_held_announce!(hold)
-    options = hold.delivery_options || {}
-    if options['prepared_at'].blank?
-      prepare_held_delivery!(@status)
-      remember_hold_mark!(hold, 'prepared_at')
+    unless hold.delivery_options['links_prepared_at']
+      crawl_links(@status)
+      mark_delivery!(hold, 'links_prepared_at' => Time.current.iso8601)
     end
-    hold.reload
-    return if hold.delivery_options['distribution_enqueued_at'].present?
-
-    raise Reboost::DeliveryResume::EnqueueRejected if deliver_followers?(@status) && !distribute_to_followers(@status)
-    remember_hold_mark!(hold, 'distribution_enqueued_at')
-  end
-
-  def prepare_held_delivery!(status)
-    crawl_links(status)
     return unless @options[:delivery]
 
-    notify_about_reblog(status) if reblog_of_local_account?(status) && !reblog_by_following_group_account?(status)
-    notify_about_mentions(status)
+    unless hold.delivery_options['notified_at']
+      notify_about_reblog(@status) if reblog_of_local_account?(@status) && !reblog_by_following_group_account?(@status)
+      notify_about_mentions(@status)
+      mark_delivery!(hold, 'notified_at' => Time.current.iso8601)
+    end
+    return if hold.delivery_options['distribution_enqueued_at']
+    return unless @options[:override_timestamps] || @status.within_realtime_window?
+
+    raise Reboost::DeliveryResume::EnqueueRejected unless distribute_to_followers(@status)
+
+    mark_delivery!(hold, 'distribution_enqueued_at' => Time.current.iso8601, 'covered_inbox_ids' => Array(@options[:delivered_to_account_ids]))
   end
 
-  def deliver_followers?(status)
-    @options[:delivery] && (@options[:override_timestamps] || status.within_realtime_window?)
-  end
-
-  def remember_hold_mark!(hold, key)
+  def mark_delivery!(hold, changes)
     hold.with_lock do
-      hold.update!(delivery_options: (hold.delivery_options || {}).merge(key => Time.current.iso8601))
+      hold.update!(delivery_options: (hold.delivery_options || {}).merge(changes))
     end
   end
 
@@ -169,13 +203,9 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
     return if @status.uri == @json['id']
     return if deliver_known_hold!
 
-    incoming = parsed_published
-    current = ReboostAnnounceState.current_for(@account.id, @original_status.id)&.published_at || @status.created_at
-    unless incoming && current && incoming > current
-      ReboostAnnounceState.supersede!(@account.id, @json['id'], reblog_of_id: @original_status.id)
-      return
-    end
+    return if stale_announce?
 
+    incoming = parsed_published
     if ReboostCooldown.remaining_seconds(@account.id, @original_status.id).positive?
       hold_newer_announce!(incoming)
       return
@@ -194,20 +224,30 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
   def resume_saved_delivery!
     hold = current_hold
     if hold
+      self.class.finish_replaced_status!(hold)
       adopt_open_hold!(hold)
       Array(@options[:delivered_to_account_ids]).each do |recipient_id|
-        next if @status.mentions.exists?(account_id: recipient_id)
-
-        if hold.delivery_options['distribution_enqueued_at'].present?
-          @options[:delivered_to_account_id] = recipient_id
-          postprocess_audience_and_deliver
-        else
-          @status.mentions.create!(account_id: recipient_id, silent: true)
-        end
+        @status.mentions.find_or_create_by!(account_id: recipient_id) { |mention| mention.silent = true }
+        @status.update!(visibility: :limited) if @status.direct_visibility?
+        deliver_extra_inbox!(hold, recipient_id) if hold.delivery_options['distribution_enqueued_at']
       end
     end
 
     finish_accepted_announce!
+  end
+
+  # A saved mention grants access. Only an accepted enqueue covers the inbox.
+  def deliver_extra_inbox!(hold, recipient_id)
+    covered = Array(hold.delivery_options['covered_inbox_ids'])
+    return if covered.include?(recipient_id)
+
+    recipient = Account.local.find_by(id: recipient_id)
+    return unless recipient&.following?(@account)
+
+    worker = @account.high_priority? ? PriorityFeedInsertWorker : FeedInsertWorker
+    raise Reboost::DeliveryResume::EnqueueRejected unless worker.perform_async(@status.id, recipient_id, 'home')
+
+    mark_delivery!(hold, 'covered_inbox_ids' => covered + [recipient_id])
   end
 
   def replace_announce!
@@ -230,27 +270,24 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
     return if @json['id'].blank?
 
     existing = RemoteReboostHold.find_by(account_id: @account.id, reblog_of_id: @original_status.id)
-    if existing
-      return if existing.activity_uri == @json['id']
+    return if existing&.activity_uri == @json['id']
 
-      ReboostAnnounceState.supersede!(@account.id, existing.activity_uri, reblog_of_id: @original_status.id)
-      existing.destroy!
-    end
+    RemoteReboostHold.transaction do
+      if existing
+        ReboostAnnounceState.supersede!(@account.id, existing.activity_uri, reblog_of_id: @original_status.id)
+        existing.destroy!
+      end
 
-    RemoteReboostHold.create!(
-      account: @account,
-      reblog_of: @original_status,
-      activity_uri: @json['id'],
-      published_at: parsed_published,
-      available_at: Time.current,
-      payload: @json.is_a?(Hash) ? @json.deep_stringify_keys : {},
-      delivery_options: RemoteReboostHold.normalize_delivery_options(
-        'delivery' => @options[:delivery] == true,
-        'override_timestamps' => @options[:override_timestamps] == true,
-        'delivered_to_account_id' => @options[:delivered_to_account_id],
-        'relayed_through_account_id' => @options[:relayed_through_account]&.id
+      RemoteReboostHold.create!(
+        account: @account,
+        reblog_of: @original_status,
+        activity_uri: @json['id'],
+        published_at: parsed_published,
+        available_at: Time.current,
+        payload: @json.is_a?(Hash) ? @json.deep_stringify_keys : {},
+        delivery_options: RemoteReboostHold.normalize_delivery_options(incoming_delivery_options)
       )
-    )
+    end
   end
 
   def mark_direct_replacement_retryable!
@@ -267,20 +304,11 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
     pending = Status.unscoped.where(account_id: @account.id, reblog_of_id: @original_status.id).where.not(deleted_at: nil)
     return false unless pending.exists?
 
-    pending.find_each { |row| finish_discarded!(row) }
+    pending.find_each { |row| self.class.remove_wrapper!(row) }
     false
   rescue Mastodon::RaceConditionError
     hold_newer_announce!(parsed_published)
     true
-  end
-
-  def finish_discarded!(discarded)
-    if discarded.reported?
-      RemoveStatusService.new.call(discarded, skip_remote: true, preserve: true)
-      Reboost::RetainedCount.release!(@original_status, discarded)
-    else
-      RemoveStatusService.new.call(discarded, skip_remote: true, immediate: true)
-    end
   end
 
   # A redelivery of the held id keeps that id even when published is missing.
@@ -301,6 +329,10 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
     @json = hold.payload.deep_stringify_keys.with_indifferent_access
     @object = @json['object']
     return true unless valid_candidate?(stored: true)
+    if stale_announce?
+      consume_open_hold!
+      return true
+    end
 
     if @status
       replace_announce!
@@ -323,11 +355,8 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
       return false
     end
 
-    if incoming && (hold.published_at.nil? || incoming > hold.published_at)
-      ReboostAnnounceState.supersede!(@account.id, hold.activity_uri, reblog_of_id: @original_status.id)
-      hold.destroy!
-      return false
-    end
+    # Do not retire this hold until the replacement is durable.
+    return false if incoming && (hold.published_at.nil? || incoming > hold.published_at)
 
     ReboostAnnounceState.supersede!(@account.id, @json['id'], reblog_of_id: @original_status.id)
     true
@@ -335,14 +364,19 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
 
   # A fetch of the held id must keep the inboxes and delivery flag already stored.
   # The hold stays until that accept commits, so a failed accept can still be applied.
-  def adopt_open_hold!(hold)
-    incoming = {
+  def incoming_delivery_options
+    options = {
       'delivery' => @options[:delivery] == true,
       'override_timestamps' => @options[:override_timestamps] == true,
       'delivered_to_account_id' => @options[:delivered_to_account_id],
       'relayed_through_account_id' => @options[:relayed_through_account]&.id,
     }
-    merged = RemoteReboostHold.merge_delivery_options(hold.delivery_options, incoming)
+    options['dereferenced_status_id'] = @dereferenced_status_id if @dereferenced_status_id && @account.group?
+    options
+  end
+
+  def adopt_open_hold!(hold)
+    merged = RemoteReboostHold.merge_delivery_options(hold.delivery_options, incoming_delivery_options)
     hold.update!(delivery_options: merged)
     apply_merged_delivery!(merged)
     @consumed_hold = hold
@@ -375,12 +409,7 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
       published,
       @json.is_a?(Hash) ? @json.deep_stringify_keys : {},
       available_at,
-      delivery_options: {
-        'delivery' => @options[:delivery] == true,
-        'override_timestamps' => @options[:override_timestamps] == true,
-        'delivered_to_account_id' => @options[:delivered_to_account_id],
-        'relayed_through_account_id' => @options[:relayed_through_account]&.id,
-      }
+      delivery_options: incoming_delivery_options
     )
     Reboost::Log.emit('remote_held', account_id: @account.id, status_id: @original_status.id)
   end
@@ -393,7 +422,7 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
     raw = @json['published']
     return if raw.blank?
 
-    Time.zone.parse(raw.to_s)
+    Time.iso8601(raw).in_time_zone if raw.is_a?(String)
   rescue ArgumentError, TypeError
     nil
   end
@@ -426,17 +455,15 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
   def process_status
     prepare_status unless @params
     previous = @status
-    ApplicationRecord.transaction do
-      previous&.discard!
-      @status = Status.create!(@params)
-      attach_mentions(@status)
-      if previous
-        ReboostAnnounceState.supersede!(@account.id, previous.uri, reblog_of_id: @original_status.id) if previous.uri.present?
-        finish_discarded!(previous)
-        @original_status.association(:status_stat).reset
-      end
-      remember_current_announce!
-      stamp_remote_cooldown_once!
+    if previous
+      hold = current_hold
+      raise Mastodon::RaceConditionError if hold.nil?
+
+      self.class.remove_wrapper!(previous, replacement: -> { commit_wrapper!(previous, hold) })
+      hold.update!(delivery_options: hold.delivery_options.except('previous_status_id'))
+      @original_status.association(:status_stat).reset
+    else
+      commit_wrapper!(nil, nil)
     end
 
     @original_status.tags.each do |tag|
@@ -446,13 +473,27 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
     Trends.register!(@status)
   end
 
+  def commit_wrapper!(previous, hold)
+    ApplicationRecord.transaction do
+      previous&.discard!
+      @status = Status.create!(@params)
+      attach_mentions(@status)
+      if previous
+        ReboostAnnounceState.supersede!(@account.id, previous.uri, reblog_of_id: @original_status.id) if previous.uri.present?
+        mark_delivery!(hold, 'previous_status_id' => previous.id)
+      end
+      remember_current_announce!
+      stamp_remote_cooldown_once!
+    end
+  end
+
   def process_status_params
     @params = begin
       {
         account: @account,
         reblog: @original_status,
         uri: @json['id'],
-        created_at: @json['published'],
+        created_at: parsed_published,
         override_timestamps: @options[:override_timestamps],
         visibility: visibility_from_audience_with_correction,
         expires_at: @json['expiry'],
@@ -494,7 +535,16 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
   def announceable?(status)
     return false if status.ap_page? || status.expired? || status.account.suspended? || ExternalBridge::ProjectionPrivacy.private_status?(status)
 
-    status.account_id == @account.id || (@account.group? && dereferenced?) || status.distributable? || status.account.mutual?(@account)
+    status.account_id == @account.id || status.distributable? || status.account.mutual?(@account) || group_dereferenced?(status)
+  end
+
+  def group_dereferenced?(status)
+    return false unless @account.group?
+    return true if @dereferenced_status_id == status.id
+
+    # The object is now cached. Use only the server-side evidence for this
+    # exact activity, actor and status, never a flag in the remote payload.
+    current_hold&.delivery_options&.dig('dereferenced_status_id') == status.id
   end
 
   def related_to_local_activity?
