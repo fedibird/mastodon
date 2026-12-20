@@ -3,6 +3,7 @@
 module AccountsHelper
   def display_name(account, **options)
     if options[:custom_emojify]
+      options[:web_ui_assets] = web_ui_assets if respond_to?(:web_ui_assets)
       Formatter.instance.format_display_name(account, **options)
     else
       account.display_name.presence || account.username

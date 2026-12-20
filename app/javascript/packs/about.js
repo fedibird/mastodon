@@ -1,3 +1,4 @@
+import { parseWebUIData } from 'mastodon/web_ui_assets';
 import './public-path';
 import loadPolyfills from '../mastodon/load_polyfills';
 import { start } from '../mastodon/common';
@@ -11,7 +12,7 @@ function loaded() {
   const mountNode         = document.getElementById('mastodon-timeline');
 
   if (mountNode !== null) {
-    const props = JSON.parse(mountNode.getAttribute('data-props'));
+    const props = parseWebUIData(mountNode.getAttribute('data-props'));
     ReactDOM.render(<TimelineContainer {...props} />, mountNode);
   }
 }

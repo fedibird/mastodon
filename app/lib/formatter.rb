@@ -130,7 +130,7 @@ class Formatter
       if !TimelineLinkLookups.parsed_links || !status.association(:references).loaded? || html.include?('reference-link-inline') || status.persisted_references?
         html = apply_reference_link(html, status)
       end
-      html = encode_custom_emojis(html, status.emojis, options[:autoplay]) if options[:custom_emojify]
+      html = encode_custom_emojis(html, status.emojis, options[:autoplay], assets: options[:web_ui_assets]) if options[:custom_emojify]
       html = nyaize_html(html) if options[:nyaize]
       html = apply_emoji_compatibility(html, status.emojis) if options[:emoji_compatibility]
       return html.html_safe # rubocop:disable Rails/OutputSafety
@@ -142,7 +142,7 @@ class Formatter
     html = raw_content
     html = "RT @#{prepend_reblog} #{html}" if prepend_reblog
     html = encode_and_link_urls(html, **options.merge(accounts: linkable_accounts, redirected_urls: redirected_urls(status)))
-    html = encode_custom_emojis(html, status.emojis, options[:autoplay]) if options[:custom_emojify]
+    html = encode_custom_emojis(html, status.emojis, options[:autoplay], assets: options[:web_ui_assets]) if options[:custom_emojify]
     html = simple_format(html, {}, sanitize: false)
     html = insert_status_suffixes(html, local_status_suffix_fragments(status, **options))
     html = nyaize_html(html) if options[:nyaize]
@@ -159,7 +159,7 @@ class Formatter
     html = doc.css('body')[0].inner_html
     html.sub!(/^<p>(.+)<\/p>$/, '\1')
     html = Sanitize.clean(html).delete("\n").truncate(150)
-    html = encode_custom_emojis(html, status.emojis) if options[:custom_emojify]
+    html = encode_custom_emojis(html, status.emojis, assets: options[:web_ui_assets]) if options[:custom_emojify]
     html.html_safe # rubocop:disable Rails/OutputSafety
   end
 
@@ -182,14 +182,14 @@ class Formatter
 
   def simplified_format(account, **options)
     html = account.local? ? linkify(account.note, **options) : apply_profile_links(reformat_profile(account.note), **options)
-    html = encode_custom_emojis(html, account.emojis, options[:autoplay]) if options[:custom_emojify]
+    html = encode_custom_emojis(html, account.emojis, options[:autoplay], assets: options[:web_ui_assets]) if options[:custom_emojify]
     html = apply_emoji_compatibility(html, account.emojis) if options[:emoji_compatibility]
     html.html_safe # rubocop:disable Rails/OutputSafety
   end
 
   def format_message(account, message, **options)
     html = linkify(message, **options)
-    html = encode_custom_emojis(html, account.emojis, options[:autoplay]) if options[:custom_emojify]
+    html = encode_custom_emojis(html, account.emojis, options[:autoplay], assets: options[:web_ui_assets]) if options[:custom_emojify]
     html = apply_emoji_compatibility(html, account.emojis) if options[:emoji_compatibility]
     html.html_safe # rubocop:disable Rails/OutputSafety
   end
@@ -200,25 +200,25 @@ class Formatter
 
   def format_spoiler(status, **options)
     html = encode(status.spoiler_text)
-    html = encode_custom_emojis(html, status.emojis, options[:autoplay])
+    html = encode_custom_emojis(html, status.emojis, options[:autoplay], assets: options[:web_ui_assets])
     html.html_safe # rubocop:disable Rails/OutputSafety
   end
 
   def format_poll_option(status, option, **options)
     html = encode(option.title)
-    html = encode_custom_emojis(html, status.emojis, options[:autoplay])
+    html = encode_custom_emojis(html, status.emojis, options[:autoplay], assets: options[:web_ui_assets])
     html.html_safe # rubocop:disable Rails/OutputSafety
   end
 
   def format_display_name(account, **options)
     html = encode(account.display_name.presence || account.username)
-    html = encode_custom_emojis(html, account.emojis, options[:autoplay]) if options[:custom_emojify]
+    html = encode_custom_emojis(html, account.emojis, options[:autoplay], assets: options[:web_ui_assets]) if options[:custom_emojify]
     html.html_safe # rubocop:disable Rails/OutputSafety
   end
 
   def format_field(account, str, **options)
     html = account.local? ? encode_and_link_urls(str, **options.merge(me: true, with_domain: true)) : apply_profile_links(reformat_profile(str), **options)
-    html = encode_custom_emojis(html, account.emojis, options[:autoplay]) if options[:custom_emojify]
+    html = encode_custom_emojis(html, account.emojis, options[:autoplay], assets: options[:web_ui_assets]) if options[:custom_emojify]
     html = apply_emoji_compatibility(html, account.emojis) if options[:emoji_compatibility]
     html.html_safe # rubocop:disable Rails/OutputSafety
   end
@@ -430,10 +430,14 @@ class Formatter
   # characters. See CustomEmoji::SCAN_RE. Fedibird's own HTML does not insert
   # U+200B; the image replaces the shortcode directly.
   # rubocop:disable Metrics/BlockNesting
-  def encode_custom_emojis(html, emojis, animate = false)
+  def encode_custom_emojis(html, emojis, animate = false, assets: nil)
     return html if emojis.empty?
 
-    emoji_map = emojis.each_with_object({}) { |e, h| h[e.shortcode] = [full_asset_url(e.image.url), full_asset_url(e.image.url(:static))] }
+    emoji_map = emojis.each_with_object({}) do |emoji, index|
+      urls = [full_asset_url(emoji.image.url), full_asset_url(emoji.image.url(:static))]
+      urls.map! { |url| assets.project(url) } if assets
+      index[emoji.shortcode] = urls if urls.all?
+    end
 
     tree = Nokogiri::HTML.fragment(html)
     tree.xpath('./text()|.//text()[not(ancestor[@class="invisible"])]').to_a.each do |node|

@@ -24,10 +24,10 @@
   .status__content.emojify{ :data => ({ spoiler: current_account&.user&.setting_expand_spoilers ? 'expanded' : 'folded' } if status.spoiler_text?) }<
     - if status.spoiler_text?
       %p<
-        %span.p-summary> #{Formatter.instance.format_spoiler(status, autoplay: prefers_autoplay?)}&nbsp;
+        %span.p-summary> #{Formatter.instance.format_spoiler(status, web_ui_assets: web_ui_assets, autoplay: prefers_autoplay?)}&nbsp;
         %button.status__content__spoiler-link= t('statuses.show_more')
     .e-content
-      = Formatter.instance.format(status, custom_emojify: true, autoplay: prefers_autoplay?)
+      = Formatter.instance.format(status, web_ui_assets: web_ui_assets, custom_emojify: true, autoplay: prefers_autoplay?)
       - if status.preloadable_poll
         = render_poll_component(status)
 

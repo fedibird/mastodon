@@ -4,13 +4,14 @@
     %meta{ charset: 'utf-8' }/
     - if (context = web_ui_context)
       %meta{ name: 'web-ui-canonical-origin', content: context.canonical_origin }/
+      %meta{ name: 'web-ui-asset-origins', content: { entrances: web_ui_assets.hosts, dedicated: [web_ui_assets.cdn, *web_ui_assets.storage].compact }.to_json }/
     %meta{ name: 'robots', content: 'noindex' }/
 
-    - if cdn_host?
+    - if cdn_host? && (!context || web_ui_assets.cdn)
       %link{ rel: 'dns-prefetch', href: cdn_host }/
       %meta{ name: 'cdn-host', content: cdn_host }/
 
-    - if storage_host?
+    - if storage_host? && (!context || web_ui_assets.storage.include?(storage_host))
       %link{ rel: 'dns-prefetch', href: storage_host }/
 
     = stylesheet_pack_tag 'common', media: 'all', crossorigin: 'anonymous'

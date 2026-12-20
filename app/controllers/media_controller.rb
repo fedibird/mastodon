@@ -17,7 +17,14 @@ class MediaController < ApplicationController
   end
 
   def show
-    redirect_to @media_attachment.file.url(:original)
+    target = @media_attachment.file.url(:original)
+    assets = WebUiDomains::Middleware.assets(request)
+    return redirect_to(target) unless assets
+
+    destination = assets.project(target)
+    return not_found unless destination
+
+    redirect_to destination, allow_other_host: true
   end
 
   def player

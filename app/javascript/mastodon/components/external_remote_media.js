@@ -1,3 +1,4 @@
+import { browserAsset } from 'mastodon/web_ui_assets';
 import React from 'react';
 import PropTypes from 'prop-types';
 import ImmutablePropTypes from 'react-immutable-proptypes';
@@ -56,7 +57,7 @@ export const remoteMediaItems = (status) => {
       return;
     }
     const type = read(item, 'type');
-    const url = safeMediaUrl(read(item, 'url'));
+    const url = browserAsset(safeMediaUrl(read(item, 'url')), true);
     if ((type === 'video' || type === 'audio') && url) {
       items.push({
         id: read(item, 'id') || url,

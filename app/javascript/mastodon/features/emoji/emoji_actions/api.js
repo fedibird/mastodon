@@ -1,3 +1,4 @@
+import { readWebUIData } from 'mastodon/web_ui_assets';
 import { webUIFetch } from 'mastodon/web_ui_origin';
 import initialState from 'mastodon/initial_state_data';
 import { DEFAULT_MUTE_EFFECTS, DEFAULT_MUTE_REPLACEMENT, normalizeReference } from './reference';
@@ -33,7 +34,7 @@ export async function emojiActionsRequest(url, options = {}) {
   let body = null;
 
   try {
-    body = await response.json();
+    body = await readWebUIData(response);
   } catch (error) {
     body = null;
   }

@@ -1,3 +1,4 @@
+import { parseWebUIData } from 'mastodon/web_ui_assets';
 import { requestUrl, strictWebUI } from 'mastodon/web_ui_origin';
 import axios from 'axios';
 import LinkHeader from 'http-link-header';
@@ -48,7 +49,7 @@ export default getState => {
 
     transformResponse: [function (data) {
       try {
-        return JSON.parse(data);
+        return parseWebUIData(data);
       } catch(Exception) {
         return data;
       }

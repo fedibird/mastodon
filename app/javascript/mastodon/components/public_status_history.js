@@ -1,3 +1,4 @@
+import { readWebUIData } from 'mastodon/web_ui_assets';
 import { webUIFetch } from 'mastodon/web_ui_origin';
 import React from 'react';
 import PropTypes from 'prop-types';
@@ -61,7 +62,7 @@ class PublicStatusHistory extends React.PureComponent {
         throw new Error(response.status);
       }
 
-      return response.json();
+      return readWebUIData(response);
     }).then(data => {
       const revisions = Array.isArray(data) ? data : [];
       const items = revisions.map((item, index) => ({
