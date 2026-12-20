@@ -1,6 +1,8 @@
 import {
   REBLOG_REQUEST,
   REBLOG_FAIL,
+  REBOOST_COOLDOWN,
+  REBOOST_OPERATION,
   UNREBLOG_REQUEST,
   UNREBLOG_FAIL,
   FAVOURITE_REQUEST,
@@ -56,7 +58,22 @@ const importStatus = (state, status) => {
   // An older payload keeps the pair already applied; everything else in it is
   // imported as before. A status with no revision is not touched.
   const previous = state.get(status.id);
-  return state.set(status.id, fromJS(protectEmojiReactionProjection(previous, protectBoostState(previous, status))));
+  let next = fromJS(protectEmojiReactionProjection(previous, protectBoostState(previous, status)));
+  const operation = previous && previous.get('reboost_operation');
+
+  if (operation && status.reboost_operation === undefined) {
+    next = next.set('reboost_operation', operation);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(status, 'reboost_retry_after')) {
+    const seconds = Number(status.reboost_retry_after);
+
+    next = Number.isFinite(seconds) && seconds > 0 ? next.set('reboost_retry_until', Date.now() + (seconds * 1000)) : next.delete('reboost_retry_until');
+  } else if (previous && previous.get('reboost_retry_until')) {
+    next = next.set('reboost_retry_until', previous.get('reboost_retry_until'));
+  }
+
+  return state.set(status.id, next);
 };
 
 const importStatuses = (state, statuses) =>
@@ -421,6 +438,25 @@ export default function statuses(state = initialState, action) {
     return state;
   case EXTERNAL_LINK_BOOST_CHANGED:
     return applyBoostEvent(state, action);
+  case REBOOST_COOLDOWN:
+    return state.has(action.statusId) ? state.setIn([action.statusId, 'reboost_retry_until'], action.until) : state;
+  case REBOOST_OPERATION:
+    if (!state.has(action.statusId)) {
+      return state;
+    }
+
+    if (!action.operation) {
+      return state.deleteIn([action.statusId, 'reboost_operation']);
+    }
+
+    // A 202 acknowledges the operation, not the optimistic normal boost.
+    if (action.operation.pendingNormal) {
+      state = state.setIn([action.statusId, 'reblogged'], false);
+    }
+    return state.setIn([action.statusId, 'reboost_operation'], ImmutableMap({
+      id: action.operation.id === undefined || action.operation.id === null ? null : String(action.operation.id),
+      state: action.operation.state,
+    }));
   case REBLOG_REQUEST:
     if (hasBoostRevision(state, action.status.get('id'))) {
       return optimisticBoost(state, action.status.get('id'), true);
@@ -437,6 +473,9 @@ export default function statuses(state = initialState, action) {
     }
     return state.get(action.status.get('id')) === undefined ? state : state.setIn([action.status.get('id'), 'reblogged'], false);
   case UNREBLOG_FAIL:
+    if (action.pendingNormal) {
+      return state;
+    }
     if (hasBoostRevision(state, action.status.get('id'))) {
       return rollbackBoost(state, action.status.get('id'), true);
     }
