@@ -30,6 +30,13 @@ describe Api::V1::StreamingController do
     end
 
     describe 'GET #index' do
+      it 'never redirects an additional entrance to a dedicated streaming host' do
+        request.env[WebUiDomains::Middleware::CONTEXT_KEY] = instance_double(WebUiDomains::RequestContext, strict_mode?: true)
+        get :index, params: { access_token: 'test-token' }
+        expect(response).to have_http_status(404)
+        expect(response.headers['Location']).to be_nil
+      end
+
       it 'redirects to streaming host' do
         expect do
           get :index, params: { access_token: 'deadbeef', stream: 'public' }

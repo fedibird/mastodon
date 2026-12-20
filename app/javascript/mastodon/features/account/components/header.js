@@ -1,3 +1,4 @@
+import { browserHref } from 'mastodon/web_ui_origin';
 import React, { Fragment } from 'react';
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import PropTypes from 'prop-types';
@@ -479,7 +480,7 @@ class Header extends ImmutablePureComponent {
 
         <div className='account__header__bar'>
           <div className='account__header__tabs'>
-            <a className='avatar' href={account.get('url')} rel='noopener noreferrer' target='_blank'>
+            <a className='avatar' href={browserHref(account.get('url'))} rel='noopener noreferrer' target='_blank'>
               <Avatar account={account} size={90} full />
             </a>
 

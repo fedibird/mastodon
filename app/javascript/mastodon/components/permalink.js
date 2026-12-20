@@ -1,3 +1,4 @@
+import { browserHref } from 'mastodon/web_ui_origin';
 import React from 'react';
 import PropTypes from 'prop-types';
 
@@ -33,7 +34,7 @@ export default class Permalink extends React.PureComponent {
     const { href, children, className, onInterceptClick, to, ...other } = this.props;
 
     return (
-      <a target='_blank' href={href} onClick={this.handleClick} {...other} className={`permalink${className ? ' ' + className : ''}`}>
+      <a target='_blank' href={browserHref(href)} onClick={this.handleClick} {...other} className={`permalink${className ? ' ' + className : ''}`}>
         {children}
       </a>
     );

@@ -1,3 +1,4 @@
+import { webUIFetch } from 'mastodon/web_ui_origin';
 import React from 'react';
 import PropTypes from 'prop-types';
 import { FormattedMessage, injectIntl } from 'react-intl';
@@ -52,7 +53,7 @@ class PublicStatusHistory extends React.PureComponent {
   loadHistory () {
     this.setState({ loading: true });
 
-    fetch(this.props.historyUrl, {
+    webUIFetch(this.props.historyUrl, {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     }).then(response => {

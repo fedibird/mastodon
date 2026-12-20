@@ -8,6 +8,7 @@ RSpec.describe 'Embedded Rails filter settings' do
   let(:attributes) { { title: 'Quiet words', context: ['home'], filter_action: 'hide', keywords_attributes: { '0' => { keyword: 'spoiler', whole_word: '1' } } } }
 
   before do
+    https! if ENV['LOCAL_HTTPS'] == 'true'
     manifest = Webpacker.instance.manifest
     resolver = ->(name, **opts) { opts[:with_integrity] ? ["/packs-test/#{name}", nil] : "/packs-test/#{name}" }
     allow(manifest).to receive(:lookup!, &resolver)
@@ -26,6 +27,19 @@ RSpec.describe 'Embedded Rails filter settings' do
     expect(response.headers['Cache-Control']).to include('private', 'no-store')
     expect(response.body).to include('name="embedded-rails-settings"', 'embedded-settings', 'admin.js', 'public.js')
     expect(response.body).not_to include('sidebar-wrapper')
+  end
+
+  it 'returns an explicit destination only for strict embedded saves' do
+    headers = { 'X-WebUI-Embedded' => '1' }
+    path = filters_path(embedded: '1')
+    post path, params: { custom_filter: attributes }, headers: headers
+    expect(response).to redirect_to(path)
+
+    context = instance_double(WebUiDomains::RequestContext, strict_mode?: true)
+    post path, params: { custom_filter: attributes.merge(title: 'Other') }, headers: headers, env: { WebUiDomains::Middleware::CONTEXT_KEY => context }
+    expect(response).to have_http_status(:no_content)
+    expect(response.headers['Location']).to be_nil
+    expect(response.headers['X-WebUI-Location']).to eq filters_url(embedded: '1')
   end
 
   [false, true].each do |embedded|

@@ -8,6 +8,7 @@ module EmbeddedRailsSettings
     layout :embedded_settings_layout
     helper_method :embedded_settings_screen, :embedded_settings_home, :embedded_settings_title, :embedded_settings_options
     after_action :allow_embedded_settings
+    after_action :return_embedded_destination
   end
 
   private
@@ -26,6 +27,20 @@ module EmbeddedRailsSettings
 
   def embedded_settings_layout
     embedded_settings? ? 'embedded_settings' : 'admin'
+  end
+
+  # The parent fetch rejects redirects. Only an authorized embedded mutation
+  # can return this explicit, same-origin navigation instruction.
+  def return_embedded_destination
+    return unless response.redirect? && !request.get? && request.headers['X-WebUI-Embedded'] == '1'
+    return unless embedded_settings? && WebUiDomains::Middleware.strict_context(request)
+
+    target = URI.parse(response.location)
+    return unless target.is_a?(URI::HTTP) && target.userinfo.nil? && target.origin == request.base_url
+
+    response.headers['X-WebUI-Location'] = response.headers.delete('Location')
+    response.status = 204
+    self.response_body = ''
   end
 
   def allow_embedded_settings

@@ -10,6 +10,12 @@ module WebUiDomains
   class Middleware
     CONTEXT_KEY = 'web_ui_domains.context'
 
+    # Only the server's request context can opt a document into strict mode.
+    def self.strict_context(request)
+      context = request.get_header(CONTEXT_KEY)
+      context if context&.strict_mode?
+    end
+
     def initialize(app)
       @app = app
     end

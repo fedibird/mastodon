@@ -45,6 +45,20 @@ module WebUiDomains
       mode == :strict
     end
 
+    # Only project URLs generated for this instance. Never resolve a path
+    # beginning with // as a new authority or rewrite a remote permalink.
+    def browser_url(url)
+      project(url, canonical_origin, access_origin)
+    end
+
+    def metadata_url(url)
+      project(url, access_origin, canonical_origin)
+    end
+
+    def streaming_url
+      access_origin.sub(/\Ahttp/, 'ws') if strict_mode?
+    end
+
     def forwarding_consistent?
       @forwarding_consistent
     end
@@ -52,6 +66,18 @@ module WebUiDomains
     def configuration_rejected?
       @configuration_rejected
     end
+
+    def project(url, source, destination)
+      return url unless strict_mode? && url.is_a?(String)
+
+      uri = URI.parse(url)
+      return url unless uri.is_a?(URI::HTTP) && uri.userinfo.nil? && uri.origin.casecmp?(source)
+
+      "#{destination}#{uri.request_uri}#{uri.fragment.nil? ? '' : "##{uri.fragment}"}"
+    rescue URI::InvalidURIError
+      url
+    end
+    private :project
 
     # Builds one context without retaining the request.
     class Assembler

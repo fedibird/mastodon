@@ -1,3 +1,4 @@
+import { browserHref, projectLinks } from 'mastodon/web_ui_origin';
 import './public-path';
 import escapeTextContentForBrowser from 'escape-html';
 import loadPolyfills from '../mastodon/load_polyfills';
@@ -73,6 +74,7 @@ function main() {
   };
 
   ready(() => {
+    projectLinks(document);
     const locale = document.documentElement.lang;
 
     const dateTimeFormat = new Intl.DateTimeFormat(locale, {
@@ -206,7 +208,7 @@ function main() {
     if (button !== 0) {
       return true;
     }
-    window.location.href = target.href;
+    window.location.href = browserHref(target.closest('a').href);
     return false;
   });
 

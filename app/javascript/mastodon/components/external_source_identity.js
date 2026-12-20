@@ -1,3 +1,4 @@
+import { browserHref } from 'mastodon/web_ui_origin';
 import React from 'react';
 import PropTypes from 'prop-types';
 import classNames from 'classnames';
@@ -15,7 +16,7 @@ export const TimeLink = ({ url, external, className, children }) => {
     return <span className={className}>{children}</span>;
   }
 
-  return <a href={url} className={className} target='_blank' rel='noopener noreferrer'>{children}</a>;
+  return <a href={external ? url : browserHref(url)} className={className} target='_blank' rel='noopener noreferrer'>{children}</a>;
 };
 
 TimeLink.propTypes = {

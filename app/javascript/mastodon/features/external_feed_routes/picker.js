@@ -1,3 +1,4 @@
+import { webUIFetch } from 'mastodon/web_ui_origin';
 // Progressive enhancement for the Rails-rendered destination picker
 // (settings/external_services/feed_routes/_picker). Without this script the
 // form stays inside a <details> and saves normally. With it the same form
@@ -153,7 +154,7 @@ const enhanceCreate = (form) => {
     setStatus('', '');
 
     try {
-      const response = await fetch(create.getAttribute('data-url'), {
+      const response = await webUIFetch(create.getAttribute('data-url'), {
         method: 'POST',
         credentials: 'same-origin',
         headers: {

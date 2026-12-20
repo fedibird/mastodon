@@ -1,3 +1,4 @@
+import { browserHref } from 'mastodon/web_ui_origin';
 import React, { Fragment } from 'react';
 import { connect } from 'react-redux';
 import PropTypes from 'prop-types';
@@ -366,7 +367,7 @@ class DetailedStatus extends ImmutablePureComponent {
               {quoteExternalIdentity ? (
                 <ExternalSourceIdentity identity={quoteExternalIdentity} size={18} className='detailed-status__display-name' avatarClassName='detailed-status__display-avatar' showLabel={false} />
               ) : (
-                <a href={quote_status.getIn(['account', 'url'])} onClick={this.handleAccountClick} data-id={quote_status.getIn(['account', 'id'])} data-group={quote_status.getIn(['account', 'group'])} className='detailed-status__display-name'>
+                <a href={browserHref(quote_status.getIn(['account', 'url']))} onClick={this.handleAccountClick} data-id={quote_status.getIn(['account', 'id'])} data-group={quote_status.getIn(['account', 'group'])} className='detailed-status__display-name'>
                   <div className='detailed-status__display-avatar'><Avatar account={quote_status.get('account')} size={18} /></div>
                   <DisplayName account={quote_status.get('account')} localDomain={this.props.domain} />
                 </a>
@@ -547,7 +548,7 @@ class DetailedStatus extends ImmutablePureComponent {
           {externalIdentity ? (
             <ExternalSourceIdentity identity={externalIdentity} size={48} className='detailed-status__display-name' avatarClassName='detailed-status__display-avatar' />
           ) : (
-            <a href={status.getIn(['account', 'url'])} onClick={this.handleAccountClick} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} className='detailed-status__display-name'>
+            <a href={browserHref(status.getIn(['account', 'url']))} onClick={this.handleAccountClick} data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group'])} className='detailed-status__display-name'>
               <div className='detailed-status__display-avatar'><Avatar account={status.get('account')} size={48} /></div>
               <DisplayName account={status.get('account')} localDomain={this.props.domain} />
             </a>
