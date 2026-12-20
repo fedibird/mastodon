@@ -21,6 +21,11 @@ class TimelineEmojis
     load_rows unless @rows.empty?
   end
 
+  # Anonymous reaction groups share one exclusion list within this page only.
+  def silenced_account_ids
+    @silenced_account_ids ||= Account.excluded_silenced_account_ids.map(&:to_s).freeze
+  end
+
   def fetch(shortcodes, domain)
     keys = shortcodes.map { |code| [domain, code] }
     return yield unless keys.all? { |key| @rows.key?(key) }
