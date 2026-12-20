@@ -28,20 +28,19 @@ class TimelineEmojis
     keys.filter_map { |key| @rows[key] }
   end
 
-  # Only reuse Paperclip paths for records from this snapshot. Resolve
-  # absolute URLs and extension options in the serializer as usual.
-  def image_url(emoji, style)
+  # Only cache public URLs for this page's records and URL origin. Keep
+  # signed and otherwise parameterized URLs on the normal generation path.
+  def image_url(emoji, style, origin)
     return yield unless @rows[[emoji.domain, emoji.shortcode]].equal?(emoji)
-
     return yield if emoji.image_file_name.blank?
 
     key = [emoji.id, emoji.local?, -emoji.image_file_name, -emoji.image_content_type.to_s,
-           emoji.image_storage_schema_version, emoji.image_updated_at&.to_r, style]
+           emoji.image_storage_schema_version, emoji.image_updated_at&.to_r, style, -origin]
     cached = LOCK.synchronize { PATHS[key] }
     return cached if cached
 
     path = yield
-    return path if path.nil? || path.include?('?') || path.bytesize > 2048
+    return path if path.nil? || path.bytesize > 2048 || (path.include?('?') && !path.match?(/\A[^?]+\?original_ext=png\z/))
 
     LOCK.synchronize do
       PATHS.fetch(key) do
@@ -71,6 +70,6 @@ class TimelineEmojis
     scope = @rows.keys.group_by(&:first).map do |domain, pairs|
       CustomEmoji.where(domain: domain, shortcode: pairs.map(&:last))
     end.reduce(:or)
-    scope.where(disabled: false).each { |emoji| @rows[[emoji.domain, emoji.shortcode]] = emoji }
+    @rows.merge!(scope.where(disabled: false).index_by { |emoji| [emoji.domain, emoji.shortcode] })
   end
 end

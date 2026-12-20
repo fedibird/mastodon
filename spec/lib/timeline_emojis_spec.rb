@@ -38,6 +38,14 @@ RSpec.describe TimelineEmojis do
     expect(TimelineLinkLookups.page_emojis).to be_nil
   end
 
+  it 'does not fold differently cased shortcodes into one cache identity' do
+    lower = emoji
+    upper = Fabricate(:custom_emoji, domain: domain, shortcode: 'Blob')
+    post.text = ':Blob::blob:'
+    page = described_class.new([post])
+    expect(page.fetch(%w(Blob blob), domain).map(&:id)).to eq([upper.id, lower.id])
+  end
+
   it 'rechecks disabled and replaced rows on the next page' do
     emoji.update!(disabled: true)
     lookup = -> { described_class.new([post]).fetch(['blob'], domain) { raise 'unexpected fallback' } }
@@ -57,11 +65,12 @@ RSpec.describe TimelineEmojis do
     emoji
     page = described_class.new([post])
     row = page.fetch(['blob'], domain).first
-    expect(page.image_url(row, :original) { '/one' }).to eq('/one')
-    expect(page.image_url(row, :original) { raise 'miss' }).to eq('/one')
-    expect(page.image_url(row, :static) { '/file?expires=1' }).to eq('/file?expires=1')
-    expect(page.image_url(row, :static) { '/file?expires=2' }).to eq('/file?expires=2')
+    expect(page.image_url(row, :original, 'https://a.example/') { '/one' }).to eq('/one')
+    expect(page.image_url(row, :original, 'https://a.example/') { raise 'miss' }).to eq('/one')
+    expect(page.image_url(row, :static, 'https://a.example/') { '/file?expires=1' }).to eq('/file?expires=1')
+    expect(page.image_url(row, :static, 'https://a.example/') { '/file?expires=2' }).to eq('/file?expires=2')
+    expect(page.image_url(row, :original, 'https://b.example/') { '/other' }).to eq('/other')
     row.image_file_name = 'replacement.png'
-    expect(page.image_url(row, :original) { '/two' }).to eq('/two')
+    expect(page.image_url(row, :original, 'https://a.example/') { '/two' }).to eq('/two')
   end
 end
