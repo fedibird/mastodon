@@ -1,42 +1,41 @@
-Warden::Manager.after_set_user except: :fetch do |user, warden|
-  if user.session_active?(warden.cookies.signed['_session_id'] || warden.raw_session['auth_id'])
-    session_id = warden.cookies.signed['_session_id'] || warden.raw_session['auth_id']
-  else
-    session_id = user.activate_session(warden.request)
-  end
+# frozen_string_literal: true
 
-  warden.cookies.signed['_session_id'] = {
-    value: session_id,
-    expires: 1.year.from_now,
-    httponly: true,
-    secure: (Rails.env.production? || ENV['LOCAL_HTTPS'] == 'true'),
-    same_site: :lax,
-  }
+require 'devise/strategies/rememberable'
+
+Warden::Manager.after_set_user except: :fetch do |user, warden|
+  WebUiDomains::SessionResolver.new(warden).establish(user)
 end
 
 Warden::Manager.after_fetch do |user, warden|
-  session_id = warden.cookies.signed['_session_id'] || warden.raw_session['auth_id']
+  WebUiDomains::SessionResolver.new(warden).restore(user)
+end
 
-  if session_id && (session = user.session_activations.find_by(session_id: session_id))
-    session.update(ip: warden.request.remote_ip) if session.ip != warden.request.remote_ip
+Warden::Manager.before_logout do |user, warden|
+  WebUiDomains::SessionResolver.new(warden).logout(user)
+end
 
-    warden.cookies.signed['_session_id'] = {
-      value: session_id,
-      expires: 1.year.from_now,
-      httponly: true,
-      secure: (Rails.env.production? || ENV['LOCAL_HTTPS'] == 'true'),
-      same_site: :lax,
-    }
-  else
-    warden.logout
-    throw :warden, message: :unauthenticated
+# Both automatic Devise hooks and explicit remember_me calls use these
+# methods. Logging out of an extra entrance must not forget a legacy device.
+module WebUiDomains
+  module RememberPolicy
+    def remember_me(resource)
+      super unless request.get_header(Entrance::ORIGIN)
+    end
+
+    def forget_me(resource)
+      super unless request.get_header(Entrance::ORIGIN)
+    end
+  end
+
+  module RememberStrategy
+    def valid?
+      !env[Entrance::ORIGIN] && super
+    end
   end
 end
 
-Warden::Manager.before_logout do |_, warden|
-  SessionActivation.deactivate warden.cookies.signed['_session_id']
-  warden.cookies.delete('_session_id')
-end
+Devise::Controllers::Rememberable.prepend(WebUiDomains::RememberPolicy)
+Devise::Strategies::Rememberable.prepend(WebUiDomains::RememberStrategy)
 
 module Devise
   mattr_accessor :pam_authentication

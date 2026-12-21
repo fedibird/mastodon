@@ -431,6 +431,7 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
 
   def activate_session(request)
     session_activations.activate(session_id: SecureRandom.hex,
+                                 issued_origin: request.get_header(WebUiDomains::Entrance::ORIGIN),
                                  user_agent: request.user_agent,
                                  ip: request.remote_ip).session_id
   end

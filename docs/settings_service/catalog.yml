@@ -8663,7 +8663,7 @@ entries:
   configured_vs_effective: distinct_from_user_settings
   form_status: active
   source_refs:
-  - app/models/user.rb:649
+  - app/models/user.rb:650
   - app/controllers/settings/preferences_controller.rb:39
   audit_status: verified
   notes: InitialState meta.locale is I18n.locale at render, which preferences#update
@@ -8697,7 +8697,7 @@ entries:
   configured_vs_effective: distinct_from_user_settings
   form_status: active
   source_refs:
-  - app/models/user.rb:645
+  - app/models/user.rb:646
   - app/controllers/settings/preferences_controller.rb:39
   audit_status: verified
   notes: Not part of User.settings and not present in InitialState.
@@ -8730,7 +8730,7 @@ entries:
   configured_vs_effective: distinct_from_user_settings
   form_status: active
   source_refs:
-  - app/models/user.rb:639
+  - app/models/user.rb:640
   - app/controllers/settings/preferences_controller.rb:39
   audit_status: verified
   notes: Public-timeline language filter stored on users, not in settings. The other

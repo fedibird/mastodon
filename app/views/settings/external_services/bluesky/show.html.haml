@@ -18,7 +18,9 @@
   - if @page.blocked_reason
     %p.warning-hint#bluesky-blocked-reason{ role: 'status' }= @page.blocked_reason
 
-  - if @page.connectable?
+  - if @page.connectable? && web_ui_context
+    = link_to "#{t('external_bridge.atproto.connect')} (#{Rails.configuration.x.web_domain})", "#{web_ui_context.canonical_origin}#{settings_external_services_bluesky_path}", rel: 'noreferrer'
+  - elsif @page.connectable?
     = form_with url: settings_external_services_bluesky_authorize_path, method: :post, local: true, html: { class: 'external-service-form' } do
       .fields-group
         = label_tag 'bluesky-handle', t('external_bridge.atproto.account_label')
@@ -38,7 +40,7 @@
   - else
     .external-service-identities
       - @page.identities.each do |identity|
-        = render 'identity', identity: identity, connectable: @page.connectable?
+        = render 'identity', identity: identity, connectable: @page.connectable? && !web_ui_context
     - if @page.total_pages > 1
       %nav.external-service-pager{ aria: { label: t('external_bridge.page_nav') } }
         - if @page.page > 1
