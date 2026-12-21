@@ -51,6 +51,8 @@ const boostChannelName = userId => {
   return DECIMAL_ID.test(id) ? `timeline:external:user:${id}:boost` : null;
 };
 
+const { bindingSQL } = require('./web_ui_domains');
+
 const ACCOUNT_SQL = `
   SELECT oauth_access_tokens.revoked_at,
          oauth_access_tokens.expires_in,
@@ -67,6 +69,7 @@ const ACCOUNT_SQL = `
     INNER JOIN users ON users.id = oauth_access_tokens.resource_owner_id
     INNER JOIN accounts ON accounts.id = users.account_id
    WHERE oauth_access_tokens.id = $1
+     AND ${bindingSQL(4)}
      AND users.id::text = $2
      AND users.account_id::text = $3
    LIMIT 1
@@ -125,7 +128,7 @@ const authorizeBoostDelivery = (query, req) => {
     return Promise.resolve(false);
   }
 
-  return query(ACCOUNT_SQL, [String(req.accessTokenId), String(req.userId), String(req.accountId)]).then(result => {
+  return query(ACCOUNT_SQL, [String(req.accessTokenId), String(req.userId), String(req.accountId), req.webUiOrigin]).then(result => {
     return !!(result && Array.isArray(result.rows) && result.rows.length === 1 && accountRowAllowed(result.rows[0], req));
   }).catch(() => false);
 };

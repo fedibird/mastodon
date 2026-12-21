@@ -13,15 +13,17 @@ const uuid = require('uuid');
 const fs = require('fs');
 const WebSocket = require('ws');
 const { filteredResultsForStatus, buildCachedFilters, stripStreamingSearchableText } = require('./filtering');
-const { attachExternalFeed, detachExternalFeed, createCancellableQuery, PRIVATE_CONFIRM_MS } = require('./external_feed');
-const { attachExternalBoost, detachExternalBoost } = require('./external_boost');
-
 const env = process.env.NODE_ENV || 'development';
 const alwaysRequireAuth = process.env.LIMITED_FEDERATION_MODE === 'true' || process.env.WHITELIST_MODE === 'true' || process.env.AUTHORIZED_FETCH === 'true';
 
 dotenv.config({
   path: env === 'production' ? '.env.production' : '.env',
 });
+
+const { attachExternalFeed, detachExternalFeed, createCancellableQuery, PRIVATE_CONFIRM_MS } = require('./external_feed');
+const { attachExternalBoost, detachExternalBoost } = require('./external_boost');
+
+const { requestOrigin, bindingSQL } = require('./web_ui_domains');
 
 log.level = process.env.LOG_LEVEL || 'verbose';
 
@@ -338,7 +340,7 @@ const startWorker = (workerId) => {
         return;
       }
 
-      client.query('SELECT oauth_access_tokens.id, oauth_access_tokens.resource_owner_id, users.account_id, users.chosen_languages, oauth_access_tokens.scopes, devices.device_id, oauth_applications.name, oauth_applications.website, (select settings.value from settings where thing_type = \'User\' and thing_id=users.id and var = \'hide_bot_on_public_timeline\') as bot, (select exists (select settings.value from settings where thing_type = \'User\' and thing_id=users.id and var = \'enable_federated_timeline\' and value ilike \'%false%\')) as disable_federated_timeline FROM oauth_access_tokens LEFT JOIN oauth_applications ON oauth_access_tokens.application_id = oauth_applications.id INNER JOIN users ON oauth_access_tokens.resource_owner_id = users.id LEFT OUTER JOIN devices ON oauth_access_tokens.id = devices.access_token_id WHERE oauth_access_tokens.token = $1 AND oauth_access_tokens.revoked_at IS NULL LIMIT 1', [token], (err, result) => {
+      client.query('SELECT oauth_access_tokens.id, oauth_access_tokens.resource_owner_id, users.account_id, users.chosen_languages, oauth_access_tokens.scopes, devices.device_id, oauth_applications.name, oauth_applications.website, (select settings.value from settings where thing_type = \'User\' and thing_id=users.id and var = \'hide_bot_on_public_timeline\') as bot, (select exists (select settings.value from settings where thing_type = \'User\' and thing_id=users.id and var = \'enable_federated_timeline\' and value ilike \'%false%\')) as disable_federated_timeline FROM oauth_access_tokens LEFT JOIN oauth_applications ON oauth_access_tokens.application_id = oauth_applications.id INNER JOIN users ON oauth_access_tokens.resource_owner_id = users.id LEFT OUTER JOIN devices ON oauth_access_tokens.id = devices.access_token_id WHERE oauth_access_tokens.token = $1 AND oauth_access_tokens.revoked_at IS NULL AND ' + bindingSQL(2) + ' LIMIT 1', [token, req.webUiOrigin], (err, result) => {
         done();
 
         if (err) {
@@ -377,6 +379,7 @@ const startWorker = (workerId) => {
    * @return {Promise.<void>}
    */
   const accountFromRequest = (req, required = true) => new Promise((resolve, reject) => {
+    req.webUiOrigin = requestOrigin(req);
     const authorization = req.headers.authorization;
     const location      = url.parse(req.url, true);
     const accessToken   = location.query.access_token || req.headers['sec-websocket-protocol'];
@@ -506,7 +509,7 @@ const startWorker = (workerId) => {
         return;
       }
 
-      client.query('SELECT oauth_access_tokens.revoked_at, oauth_access_tokens.expires_in, oauth_access_tokens.created_at, users.confirmed_at, users.approved, users.disabled, users.account_id AS user_account_id, accounts.suspended_at, accounts.memorial, accounts.moved_to_account_id FROM oauth_access_tokens INNER JOIN users ON users.id = oauth_access_tokens.resource_owner_id INNER JOIN accounts ON accounts.id = users.account_id WHERE oauth_access_tokens.id = $1 AND users.account_id::text = $2 LIMIT 1', [req.accessTokenId, String(req.accountId)], (queryError, result) => {
+      client.query('SELECT oauth_access_tokens.revoked_at, oauth_access_tokens.expires_in, oauth_access_tokens.created_at, users.confirmed_at, users.approved, users.disabled, users.account_id AS user_account_id, accounts.suspended_at, accounts.memorial, accounts.moved_to_account_id FROM oauth_access_tokens INNER JOIN users ON users.id = oauth_access_tokens.resource_owner_id INNER JOIN accounts ON accounts.id = users.account_id WHERE oauth_access_tokens.id = $1 AND users.account_id::text = $2 AND ' + bindingSQL(3) + ' LIMIT 1', [req.accessTokenId, String(req.accountId), req.webUiOrigin], (queryError, result) => {
         done();
 
         if (queryError) {

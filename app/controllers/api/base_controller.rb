@@ -8,6 +8,8 @@ class Api::BaseController < ApplicationController
   include AccessTokenTrackingConcern
   include ApiCachingConcern
 
+  prepend_before_action :verify_web_ui_token!
+
   vary_by 'Authorization'
 
   skip_before_action :store_current_location
@@ -124,11 +126,31 @@ class Api::BaseController < ApplicationController
     params.slice(*keys).permit(*keys)
   end
 
+  def verify_web_ui_token!
+    context = WebUiDomains::Middleware.strict_context(request)
+    token = doorkeeper_token
+    if token
+      return if WebUiDomains::TokenBinding.allowed?(token, context) && (!context || web_ui_owner_matches?(token))
+    else
+      return unless context && (request.authorization.present? || params.key?(:access_token) || params.key?(:bearer_token))
+    end
+
+    response.cache_control.replace(no_store: true)
+    render json: { error: 'Invalid access token' }, status: 401
+  end
+
+  def web_ui_owner_matches?(token)
+    cookie_user = warden.user(:user)
+    cookie_user.nil? || cookie_user.id == token.resource_owner_id
+  end
+
   def current_resource_owner
-    @current_user ||= User.find(doorkeeper_token.resource_owner_id) if doorkeeper_token
+    @current_resource_owner ||= User.find(doorkeeper_token.resource_owner_id) if doorkeeper_token
   end
 
   def current_user
+    return current_resource_owner if WebUiDomains::Middleware.strict_context(request) && !is_a?(Api::Web::BaseController)
+
     current_resource_owner || super
   rescue ActiveRecord::RecordNotFound
     nil

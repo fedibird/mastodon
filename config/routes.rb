@@ -32,6 +32,7 @@ Rails.application.routes.draw do
   use_doorkeeper do
     controllers authorizations: 'oauth/authorizations',
                 authorized_applications: 'oauth/authorized_applications',
+                token_info: 'oauth/token_info',
                 tokens: 'oauth/tokens'
   end
 
