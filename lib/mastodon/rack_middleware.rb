@@ -19,8 +19,15 @@ class Mastodon::RackMiddleware
   end
 
   def clean_up_redis_socket!
-    Thread.current[:redis]&.close
-    Thread.current[:redis] = nil
+    return unless Thread.current[:redis]
+
+    # Closing the socket does not release Redisable's pool checkout.
+    begin
+      Thread.current[:redis].close
+    ensure
+      Thread.current[:redis] = nil
+      RedisConfiguration.pool.checkin
+    end
   end
 
   def clean_up_statsd_socket!
