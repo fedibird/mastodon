@@ -17,7 +17,10 @@ class Web::PushNotificationWorker
     return unless @notification.activity.present? && @subscription.pushable?(@notification)
     return if EmojiMutes::ReactionVisibility.hidden_notification?(@notification, @notification.account&.user)
 
-    payload = @subscription.encrypt(push_notification_json)
+    json = push_notification_json
+    return unless json
+
+    payload = @subscription.encrypt(json)
 
     request_pool.with(@subscription.audience) do |http_client|
       request = Request.new(:post, @subscription.endpoint, body: payload.fetch(:ciphertext), http_client: http_client)
@@ -52,16 +55,27 @@ class Web::PushNotificationWorker
   private
 
   def push_notification_json
+    context = WebUiDomains::PushContext.for(@subscription, @notification)
+    return unless context
+
     json = I18n.with_locale(@subscription.locale || I18n.default_locale) do
       ActiveModelSerializers::SerializableResource.new(
         @notification,
         serializer: Web::NotificationSerializer,
         scope: @subscription,
+        push_context: context,
         scope_name: :current_push_subscription
       ).as_json
     end
 
-    Oj.dump(json)
+    payload = Oj.dump(json)
+    return payload unless context.access_origin && payload.bytesize > 3800
+
+    # Stay within the Web Push payload budget even with many entrances or
+    # long signatures. Drop optional media, never the binding or URL bytes.
+    compact = json.symbolize_keys.slice(:notification_id, :access_token, :preferred_locale)
+    payload = Oj.dump(compact.merge(web_ui: { origin: context.access_origin, entrances: [], dedicated: [] }))
+    payload if payload.bytesize <= 3800
   end
 
   def request_pool

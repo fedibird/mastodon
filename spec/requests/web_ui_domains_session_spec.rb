@@ -47,6 +47,47 @@ RSpec.describe 'WebUI isolated entrances', type: :request do
     JSON.parse(Nokogiri::HTML(response.body).at_css('#initial-state').text).fetch('meta')
   end
 
+  it 'scopes the manifest and share target to each verified entrance' do
+    [first, second].each do |host|
+      host! host
+      get '/manifest'
+      expect(response).to have_http_status(:ok)
+      manifest = JSON.parse(response.body)
+      expect(manifest).to include('start_url' => "https://#{host}/web/timelines/home", 'scope' => "https://#{host}/")
+      expect(manifest.dig('share_target', 'action')).to eq "https://#{host}/share"
+      expect(manifest.fetch('icons').first.fetch('src')).to start_with("https://#{host}/")
+      expect(manifest).not_to have_key('id')
+      expect(response.headers['Cache-Control']).to include('private', 'no-store')
+    end
+  end
+
+  def subscribe(host)
+    log_in(alice, host)
+    token = state.fetch('access_token')
+    csrf = Nokogiri::HTML(response.body).at_css('meta[name="csrf-token"]')['content']
+    headers = { 'X-CSRF-Token' => csrf, 'Origin' => "https://#{host}", 'Authorization' => "Bearer #{token}" }
+    params = { subscription: { endpoint: "https://push.example.org/#{host}", keys: { auth: 'auth', p256dh: 'key' } } }
+    post '/api/web/push_subscriptions', params: params, headers: headers, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(JSON.parse(response.body).fetch('server_key')).to eq 'shared-key'
+    [Web::PushSubscription.find(JSON.parse(response.body).fetch('id')), headers]
+  end
+
+  it 'shares a VAPID public key but isolates subscriptions, bearer credentials and updates' do
+    allow(Rails.configuration.x).to receive(:vapid_public_key).and_return('shared-key')
+    a, = subscribe(first)
+    b, headers = subscribe(second)
+    expect(a.access_token_id).not_to eq b.access_token_id
+    expect(a.session_activation.issued_origin).to eq "https://#{first}"
+    expect(b.session_activation.issued_origin).to eq "https://#{second}"
+    put "/api/web/push_subscriptions/#{a.id}", params: { data: { policy: 'none' } }, headers: headers, as: :json
+    expect(response).to have_http_status(:not_found)
+    expect(a.reload.data['policy']).to eq 'all'
+    delete '/auth/sign_out', headers: headers.except('Authorization')
+    expect(Web::PushSubscription.exists?(a.id)).to be true
+    expect(Web::PushSubscription.exists?(b.id)).to be false
+  end
+
   it 'separates two simultaneous accounts, reloading and logging out only one' do
     log_in(alice, first)
     set = Array(response.headers['Set-Cookie'])

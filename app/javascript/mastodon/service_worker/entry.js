@@ -1,5 +1,5 @@
 // import { freeStorage, storageFreeable } from '../storage/modifier';
-import './web_push_notifications';
+import { strictEntrance } from './web_push_notifications';
 
 // function openSystemCache() {
 //   return caches.open('mastodon-system');
@@ -17,6 +17,8 @@ function fetchRoot() {
 // const invalidOnlyIfCached = firefox && firefox[1] < 60;
 
 self.addEventListener('install', function(event) {
+  // Never persist authenticated entrance documents in Cache Storage.
+  if (strictEntrance) return;
   if (self.fedibirdViteAssets) {
     // Only a fresh registration needs to prepare the initial home.
     // An update must leave the active worker's document untouched.
@@ -32,7 +34,10 @@ self.addEventListener('activate', function(event) {
 self.addEventListener('fetch', function(event) {
   const url = new URL(event.request.url);
 
+  if (url.origin !== self.location.origin) return;
+
   if (url.pathname.startsWith('/web/')) {
+    if (strictEntrance) return;
     const asyncResponse = fetchRoot();
     const asyncCache = openWebCache();
 
@@ -57,6 +62,7 @@ self.addEventListener('fetch', function(event) {
         return Promise.all([
           self.fedibirdViteAssets ? self.fedibirdViteAssets.signOut(asyncCache) : asyncCache.then(cache => cache.delete('/')),
           indexedDB.deleteDatabase('mastodon'),
+          strictEntrance && self.registration.getNotifications().then(items => items.forEach(item => item.close())).catch(() => {}),
         ]).then(() => response);
       }
 
