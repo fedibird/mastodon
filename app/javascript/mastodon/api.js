@@ -1,5 +1,6 @@
 import { parseWebUIData } from 'mastodon/web_ui_assets';
 import { requestUrl, strictWebUI } from 'mastodon/web_ui_origin';
+import { checkWebUISession, sessionLocked } from './web_ui_session';
 import axios from 'axios';
 import LinkHeader from 'http-link-header';
 import ready from './ready';
@@ -60,6 +61,7 @@ export default getState => {
   // the request started, including timeline and context reads.
   client.interceptors.request.use(config => {
     if (strictWebUI) {
+      if (sessionLocked()) throw new axios.Cancel('Session expired');
       if (config.baseURL) throw new TypeError('Unexpected WebUI API base URL');
       config.url = requestUrl(config.url);
     }
@@ -75,6 +77,9 @@ export default getState => {
     }
 
     return response;
+  }, error => {
+    if (strictWebUI && error.response?.status === 401) checkWebUISession();
+    return Promise.reject(error);
   });
 
   return client;

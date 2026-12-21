@@ -1,4 +1,7 @@
 {
+  "session_lock.title": "ログインが失効しました",
+  "session_lock.description": "このタブをロックしました。利用を続けるには、もう一度ログインしてください。未保存の編集内容は引き継がれません。",
+  "session_lock.sign_in": "再ログイン",
   "emoji_mutes.session_changed": "アカウントが切り替わりました。絵文字ミュート設定を安全に切り替えるため、ページを再読み込みしてください。",
   "emoji_mutes.session_reload": "ページを再読み込み",
   "emoji_mutes.bootstrap_preparing": "画面を準備しています…",
