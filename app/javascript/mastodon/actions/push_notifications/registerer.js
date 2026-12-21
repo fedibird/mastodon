@@ -3,6 +3,8 @@ import { decode as decodeBase64 } from '../../utils/base64';
 import { pushNotificationsSetting } from '../../settings';
 import { setBrowserSupport, setSubscription, clearSubscription } from './setter';
 import { me } from '../../initial_state';
+import { strictWebUI } from '../../web_ui_origin';
+import { sessionLocked } from '../../web_ui_session';
 
 // Taken from https://www.npmjs.com/package/web-push
 const urlBase64ToUint8Array = (base64String) => {
@@ -22,16 +24,17 @@ const getPushSubscription = (registration) =>
   registration.pushManager.getSubscription()
     .then(subscription => ({ registration, subscription }));
 
-const subscribe = (registration) =>
+const subscribe = (registration) => sessionLocked() ? null :
   registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(getApplicationServerKey()),
   });
 
 const unsubscribe = ({ registration, subscription }) =>
-  subscription ? subscription.unsubscribe().then(() => registration) : registration;
+  subscription && !sessionLocked() ? subscription.unsubscribe().then(() => registration) : registration;
 
-const sendSubscriptionToBackend = (subscription) => {
+const sendSubscriptionToBackend = (subscription, getState) => {
+  if (sessionLocked()) return null;
   const params = { subscription };
 
   if (me) {
@@ -41,7 +44,7 @@ const sendSubscriptionToBackend = (subscription) => {
     }
   }
 
-  return api().post('/api/web/push_subscriptions', params).then(response => response.data);
+  return api(strictWebUI ? getState : undefined).post('/api/web/push_subscriptions', params).then(response => response.data);
 };
 
 // Last one checks for payload support: https://web-push-book.gauntface.com/chapter-06/01-non-standards-browsers/#no-payload
@@ -54,12 +57,13 @@ export function register () {
     if (supportsPushNotifications) {
       if (!getApplicationServerKey()) {
         console.error('The VAPID public key is not set. You will not be able to receive Web Push Notifications.');
-        return;
+        return null;
       }
 
-      getRegistration()
+      return getRegistration()
         .then(getPushSubscription)
         .then(({ registration, subscription }) => {
+          if (sessionLocked()) return null;
           if (subscription !== null) {
             // We have a subscription, check if it is still valid
             const currentServerKey = (new Uint8Array(subscription.options.applicationServerKey)).toString();
@@ -73,15 +77,16 @@ export function register () {
             } else {
               // Something went wrong, try to subscribe again
               return unsubscribe({ registration, subscription }).then(subscribe).then(
-                subscription => sendSubscriptionToBackend(subscription));
+                subscription => sendSubscriptionToBackend(subscription, getState));
             }
           }
 
           // No subscription, try to subscribe
           return subscribe(registration).then(
-            subscription => sendSubscriptionToBackend(subscription));
+            subscription => sendSubscriptionToBackend(subscription, getState));
         })
         .then(subscription => {
+          if (sessionLocked()) return;
           // If we got a PushSubscription (and not a subscription object from the backend)
           // it means that the backend subscription is valid (and was set during hydration)
           if (!(subscription instanceof PushSubscription)) {
@@ -92,6 +97,10 @@ export function register () {
           }
         })
         .catch(error => {
+          // A newer login in another tab can already own this origin's
+          // subscription. A failed registration cannot safely delete it.
+          if (sessionLocked() || strictWebUI) return null;
+
           if (error.code === 20 && error.name === 'AbortError') {
             console.warn('Your browser supports Web Push Notifications, but does not seem to implement the VAPID protocol.');
           } else if (error.code === 5 && error.name === 'InvalidCharacterError') {
@@ -111,6 +120,7 @@ export function register () {
         .catch(console.warn);
     } else {
       console.warn('Your browser does not support Web Push Notifications.');
+      return null;
     }
   };
 }
@@ -122,10 +132,10 @@ export function saveSettings() {
     const alerts = state.get('alerts');
     const data = { alerts };
 
-    api().put(`/api/web/push_subscriptions/${subscription.get('id')}`, {
+    api(strictWebUI ? getState : undefined).put(`/api/web/push_subscriptions/${subscription.get('id')}`, {
       data,
     }).then(() => {
-      if (me) {
+      if (me && !sessionLocked()) {
         pushNotificationsSetting.set(me, data);
       }
     }).catch(console.warn);

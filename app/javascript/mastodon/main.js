@@ -5,6 +5,10 @@ import { default as Mastodon, store } from './containers/mastodon';
 import React from 'react';
 import ReactDOM from 'react-dom';
 import ready from './ready';
+import { getLocale } from './locales';
+import { stopWebUIStream } from './stream';
+import { watchWebUISession } from './web_ui_session';
+import { showSessionLock } from './session_lock';
 
 const perf = require('./performance');
 
@@ -23,6 +27,14 @@ function main() {
     const mountNode = document.getElementById('mastodon');
     const props = parseWebUIData(mountNode.getAttribute('data-props'));
 
+    watchWebUISession(() => store.getState().getIn(['meta', 'access_token']), () => {
+      try {
+        stopWebUIStream();
+        ReactDOM.unmountComponentAtNode(mountNode);
+      } finally {
+        showSessionLock(getLocale().messages);
+      }
+    });
     ReactDOM.render(<Mastodon {...props} />, mountNode);
     store.dispatch(setupBrowserNotifications());
     if (process.env.NODE_ENV === 'production') {

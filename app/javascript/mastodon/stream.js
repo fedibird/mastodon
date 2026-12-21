@@ -1,6 +1,7 @@
 // @ts-check
 
-import { streamingBase } from 'mastodon/web_ui_origin';
+import { streamingBase, strictWebUI } from 'mastodon/web_ui_origin';
+import { checkWebUISession, sessionLocked } from './web_ui_session';
 import WebSocketClient from '@gamestdio/websocket';
 
 /**
@@ -206,6 +207,11 @@ export const subscriptionMatchesStream = (channelName, params, stream) => {
 
 const sharedCallbacks = {
   connected () {
+    // A reconnect may already have been scheduled before close().
+    if (sessionLocked()) {
+      sharedConnection?.close();
+      return;
+    }
     subscriptions.slice().forEach(subscription => attachSubscription(subscription));
   },
 
@@ -224,11 +230,18 @@ const sharedCallbacks = {
   },
 
   disconnected () {
+    if (sessionLocked()) return;
+    checkWebUISession();
     failSharedTransport();
   },
 
   reconnected () {
   },
+};
+
+export const stopWebUIStream = () => {
+  sharedConnection?.close();
+  subscriptions.slice().forEach(releaseSubscription);
 };
 
 /**
@@ -251,6 +264,7 @@ const channelNameWithInlineParams = (channelName, params) => {
  * @return {(dispatch: Function, getState: () => { getIn(path: ['meta', 'streaming_api_base_url' | 'access_token']): string }) => () => void}
  */
 export const connectStream = (channelName, params, callbacks) => (dispatch, getState) => {
+  if (sessionLocked()) return () => {};
   const streamingAPIBaseURL = streamingBase(getState().getIn(['meta', 'streaming_api_base_url']));
   const accessToken = getState().getIn(['meta', 'access_token']);
   const { onConnect, onReceive, onDisconnect, onDispose } = callbacks(dispatch, getState);
@@ -383,6 +397,7 @@ const createConnection = (streamingAPIBaseURL, accessToken, channelName, { conne
     ws.onmessage   = e => received(JSON.parse(e.data));
     ws.onclose     = disconnected;
     ws.onreconnect = reconnected;
+    if (strictWebUI) ws.onerror = checkWebUISession;
 
     return ws;
   }
