@@ -4,7 +4,9 @@ import { FILTER_SETTINGS_ROUTE, POSTING_STYLES_SETTINGS_ROUTE } from '../embedde
 import { trackSettingsOrigin } from '../embedded_rails_settings/navigation';
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import { HotKeys } from 'react-hotkeys';
-import { defineMessages, injectIntl } from 'react-intl';
+import { injectIntl } from 'react-intl';
+import { sessionLocked } from 'mastodon/web_ui_session';
+import { draftExitGuard } from './draft_exit_guard';
 import { connect } from 'react-redux';
 import { Redirect, withRouter } from 'react-router-dom';
 import PropTypes from 'prop-types';
@@ -106,10 +108,6 @@ import AccountContextLayer from '../account_context';
 // Dummy import, to make sure that <Status /> ends up in the application bundle.
 // Without this it ends up in ~8 very commonly used bundles.
 import '../../components/status';
-
-const messages = defineMessages({
-  beforeUnload: { id: 'ui.beforeunload', defaultMessage: 'Your draft will be lost if you leave Mastodon.' },
-});
 
 const mapStateToProps = state => ({
   layout: state.getIn(['meta', 'layout']),
@@ -326,17 +324,8 @@ class UI extends React.PureComponent {
   };
 
   handleBeforeUnload = e => {
-    const { intl, dispatch, isComposing, hasComposingText, hasMediaAttachments } = this.props;
-
-    dispatch(synchronouslySubmitMarkers());
-
-    if (isComposing && (hasComposingText || hasMediaAttachments)) {
-      e.preventDefault();
-      // Setting returnValue to any string causes confirmation dialog.
-      // Many browsers no longer display this text to users,
-      // but we set user-friendly message for other browsers, e.g. Edge.
-      e.returnValue = intl.formatMessage(messages.beforeUnload);
-    }
+    if (!sessionLocked()) this.props.dispatch(synchronouslySubmitMarkers());
+    draftExitGuard(this.props)?.(e);
   }
 
   handleWindowFocus = () => {
@@ -559,6 +548,12 @@ class UI extends React.PureComponent {
     window.removeEventListener('focus', this.handleWindowFocus);
     window.removeEventListener('blur', this.handleWindowBlur);
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
+    if (sessionLocked()) {
+      // The locked document outlives this UI. Keep only the warning, even
+      // after a cancelled navigation, without retaining the viewer or dispatch.
+      const guard = draftExitGuard(this.props);
+      if (guard) window.addEventListener('beforeunload', guard);
+    }
     window.removeEventListener('resize', this.handleResize);
 
     document.removeEventListener('dragenter', this.handleDragEnter);
