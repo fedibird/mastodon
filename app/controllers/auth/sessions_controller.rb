@@ -15,10 +15,15 @@ class Auth::SessionsController < Devise::SessionsController
   include TwoFactorAuthenticationConcern
   include SignInTokenAuthenticationConcern
 
+  # The 2FA callbacks can render before the inherited CSRF callback runs.
+  prepend_before_action -> { verify_authenticity_token }, only: :create, if: -> { request.get_header(WebUiDomains::Entrance::ORIGIN) }
+
   before_action :set_instance_presenter, only: [:new]
   before_action :set_body_classes
 
   def new
+    return super if request.get_header(WebUiDomains::Entrance::ORIGIN)
+
     Devise.omniauth_configs.each do |provider, config|
       return redirect_to(omniauth_authorize_path(resource_name, provider)) if config.strategy.redirect_at_sign_in
     end
@@ -47,10 +52,10 @@ class Auth::SessionsController < Devise::SessionsController
   def webauthn_options
     user = find_user
 
-    if user&.webauthn_enabled?
-      options_for_get = WebAuthn::Credential.options_for_get(allow: user.webauthn_credentials.pluck(:external_id))
+    if user&.webauthn_enabled? && (!request.get_header(WebUiDomains::Entrance::ORIGIN) || session[:attempt_user_id] == user.id)
+      options_for_get = login_ceremony.party.options_for_authentication(allow: user.webauthn_credentials.pluck(:external_id))
 
-      session[:webauthn_challenge] = options_for_get.challenge
+      return head :service_unavailable unless login_ceremony.issue(options_for_get.challenge)
 
       render json: options_for_get, status: :ok
     else
@@ -130,12 +135,20 @@ class Auth::SessionsController < Devise::SessionsController
     redirect_to new_user_session_path, alert: I18n.t('devise.failure.timeout')
   end
 
+  def login_ceremony
+    @login_ceremony ||= WebUiDomains::Ceremony.new(request.get_header(WebUiDomains::Entrance::ORIGIN), :login,
+                                                    session[:attempt_user_id], session[:web_ui_attempt], session)
+  end
+
   def set_attempt_session(user)
+    session[:web_ui_attempt] ||= SecureRandom.hex(24) if request.get_header(WebUiDomains::Entrance::ORIGIN)
     session[:attempt_user_id]         = user.id
     session[:attempt_user_updated_at] = user.updated_at.to_s
   end
 
   def clear_attempt_from_session
+    login_ceremony.consume if session[:web_ui_attempt]
+    session.delete(:web_ui_attempt)
     session.delete(:attempt_user_id)
     session.delete(:attempt_user_updated_at)
   end
@@ -160,7 +173,7 @@ class Auth::SessionsController < Devise::SessionsController
     clear_attempt_from_session
 
     user.update_sign_in!(request, new_sign_in: true)
-    remember_me(user)
+    remember_me(user) unless request.get_header(WebUiDomains::Entrance::ORIGIN)
     sign_in(user)
     flash.delete(:notice)
 

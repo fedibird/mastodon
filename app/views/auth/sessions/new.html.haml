@@ -16,7 +16,10 @@
   .actions
     = f.button :button, t('auth.login'), type: :submit
 
-- if devise_mapping.omniauthable? and resource_class.omniauth_providers.any?
+- if web_ui_context && devise_mapping.omniauthable? && resource_class.omniauth_providers.any?
+  .simple_form.alternative-login
+    = link_to t('auth.login') + " (#{Rails.configuration.x.web_domain})", "#{web_ui_context.canonical_origin}#{new_user_session_path}", rel: 'noreferrer'
+- elsif devise_mapping.omniauthable? and resource_class.omniauth_providers.any?
   .simple_form.alternative-login
     %h4= t('auth.or_log_in_with')
 

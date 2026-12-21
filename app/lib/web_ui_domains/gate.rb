@@ -7,6 +7,10 @@ module WebUiDomains
   # Gate.open_for_test into RequestContext.build. Nothing here reads ENV,
   # request headers, or a production flag.
   class Gate
+    def self.current
+      closed
+    end
+
     def self.closed
       @closed ||= new(false).freeze
     end
