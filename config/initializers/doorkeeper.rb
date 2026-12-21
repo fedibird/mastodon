@@ -182,3 +182,7 @@ Doorkeeper.configure do
   # WWW-Authenticate Realm (default "Doorkeeper").
   # realm "Doorkeeper"
 end
+
+Rails.application.config.to_prepare do
+  Doorkeeper::AccessToken.singleton_class.prepend(WebUiDomains::TokenBinding::Reuse)
+end

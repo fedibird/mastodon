@@ -421,7 +421,7 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
   # rubocop:disable Naming/MethodParameterName
   def token_for_app(a)
     return nil if a.nil? || a.owner != self
-    Doorkeeper::AccessToken.find_or_create_by(application_id: a.id, resource_owner_id: id) do |t|
+    Doorkeeper::AccessToken.find_or_create_by(application_id: a.id, resource_owner_id: id, requires_session: nil) do |t|
       t.scopes = a.scopes
       t.expires_in = Doorkeeper.configuration.access_token_expires_in
       t.use_refresh_token = Doorkeeper.configuration.refresh_token_enabled?
