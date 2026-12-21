@@ -27,7 +27,15 @@ function main() {
     store.dispatch(setupBrowserNotifications());
     if (process.env.NODE_ENV === 'production') {
       // avoid offline in dev mode because it's harder to debug
-      require('offline-plugin/runtime').install();
+      if (document.head.querySelector('meta[name="web-ui-asset-origins"]')) {
+        // Both build systems use the same origin-local worker without offline HTML.
+        if ('serviceWorker' in navigator && window.isSecureContext) {
+          navigator.serviceWorker.register('/sw.js?entrance=1', { scope: '/' })
+            .catch(error => console.error('Service worker setup failed', error));
+        }
+      } else {
+        require('offline-plugin/runtime').install();
+      }
       store.dispatch(registerPushNotifications.register());
     }
     perf.stop('main()');
