@@ -73,7 +73,12 @@ class FetchLinkCardService < BaseService
 
     with_redis_lock("fetch:#{@url}") do
       @card = PreviewCard.find_by(url: @url)
-      process_url if @card.nil? || @card.updated_at <= 2.weeks.ago || @card.missing_image?
+      provider = LinkCardProviders.for(@url)
+      if provider
+        process_provider(provider)
+      elsif @card.nil? || @card.updated_at <= 2.weeks.ago || @card.missing_image?
+        process_url
+      end
     end
 
     if @card&.persisted?
@@ -103,6 +108,20 @@ class FetchLinkCardService < BaseService
   end
 
   private
+
+  def process_provider(provider)
+    return if @card && @card.updated_at > 2.weeks.ago && !provider.refresh?(@card)
+
+    attributes = provider.attributes
+    # Leave a previous card intact, but do not attach stale content to a new
+    # status if the provider no longer returns a public post.
+    if attributes
+      @card ||= PreviewCard.new(url: @url)
+      @card.update!(attributes.merge(updated_at: Time.current))
+    else
+      @card = nil
+    end
+  end
 
   def process_url
     html
