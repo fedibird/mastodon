@@ -28,6 +28,7 @@ export function showSessionLock(messages) {
   content.append(title, description, link);
   panel.append(content);
 
+  document.getElementById('initial-state')?.remove();
   document.body.replaceChildren(panel);
   document.title = title.textContent;
   panel.focus();

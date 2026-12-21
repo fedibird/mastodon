@@ -103,9 +103,15 @@ describe('additional WebUI entrance session', () => {
   it('removes old content and portals without navigating or posting', () => {
     const url = location.href;
     const before = document.title;
+    const state = document.createElement('script');
+    state.id = 'initial-state';
+    state.type = 'application/json';
+    state.textContent = '{"viewer":"private"}';
+    document.head.append(state);
     document.body.innerHTML = '<div id="mastodon">private</div><div role="dialog">sensitive</div>';
     const { showSessionLock } = require('../session_lock');
     showSessionLock({ 'session_lock.sign_in': '再ログイン' });
+    expect(document.getElementById('initial-state')).toBeNull();
     expect(document.body.textContent).not.toMatch(/private|sensitive/);
     expect(location.href).toBe(url);
     expect(document.activeElement).toBe(document.querySelector('main'));
