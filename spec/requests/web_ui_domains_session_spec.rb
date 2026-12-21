@@ -110,6 +110,18 @@ RSpec.describe 'WebUI isolated entrances', type: :request do
     expect(state['access_token']).to eq alice.session_activations.sole.token
   end
 
+  it 'permits the long HTML embed route without serving ActivityPub representations' do
+    status = Fabricate(:status, account: alice.account, visibility: :public)
+    path = "/users/#{alice.account.username}/statuses/#{status.id}/embed"
+    get path, headers: { 'Accept' => 'text/html' }
+    expect(response).to have_http_status(:ok)
+    expect(response.media_type).to eq 'text/html'
+    get path, headers: { 'Accept' => 'application/activity+json' }
+    expect(response).to have_http_status(406)
+    get "#{path}.json"
+    expect(response).to have_http_status(406)
+  end
+
   it 'keeps federation off additional entrances without blocking HTML or REST' do
     %w(/.well-known/webfinger /.well-known/host-meta /nodeinfo/2.0 /actor /users/sample/outbox /users/sample.json /@sample.json /@sample?format=json).each do |path|
       get path

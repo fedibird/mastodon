@@ -9,6 +9,8 @@ module WebUiDomains
 
     def self.protocol_request?(controller)
       path = controller.controller_path
+      # The long-form embed route inherits the HTML action from StatusesController.
+      path = 'statuses' if path == 'activitypub/statuses' && controller.action_name == 'embed'
       return true if path.start_with?('activitypub/', 'well_known/') || %w(instance_actors emoji_reactions generators).include?(path)
       return false unless DUAL.include?(path)
       return false if path == 'statuses' && controller.action_name == 'history'
