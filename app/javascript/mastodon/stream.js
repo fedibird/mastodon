@@ -2,10 +2,11 @@
 
 import { streamingBase, strictWebUI } from 'mastodon/web_ui_origin';
 import { checkWebUISession, sessionLocked } from './web_ui_session';
+import { openWebUISocket } from './web_ui_socket';
 import WebSocketClient from '@gamestdio/websocket';
 
 /**
- * @type {WebSocketClient | undefined}
+ * @type {WebSocketClient | ReturnType<typeof openWebUISocket> | undefined}
  */
 let sharedConnection;
 
@@ -134,6 +135,11 @@ const releaseSubscription = subscription => {
   removeSubscription(subscription);
   detachSubscription(subscription);
 
+  if (strictWebUI && subscriptions.length === 0) {
+    sharedConnection?.close();
+    sharedConnection = undefined;
+  }
+
   if (typeof subscription.onDispose === 'function') {
     subscription.onDispose();
   }
@@ -207,7 +213,6 @@ export const subscriptionMatchesStream = (channelName, params, stream) => {
 
 const sharedCallbacks = {
   connected () {
-    // A reconnect may already have been scheduled before close().
     if (sessionLocked()) {
       sharedConnection?.close();
       return;
@@ -241,6 +246,7 @@ const sharedCallbacks = {
 
 export const stopWebUIStream = () => {
   sharedConnection?.close();
+  sharedConnection = undefined;
   subscriptions.slice().forEach(releaseSubscription);
 };
 
@@ -335,7 +341,10 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
   // because we have already registered it, it will be executed on connect
 
   if (!sharedConnection) {
-    sharedConnection = /** @type {WebSocketClient} */ (createConnection(streamingAPIBaseURL, accessToken, '', sharedCallbacks));
+    const isCurrent = () => !sessionLocked() && getState().getIn(['meta', 'access_token']) === accessToken;
+    sharedConnection = strictWebUI
+      ? openWebUISocket(streamingAPIBaseURL, accessToken, isCurrent, sharedCallbacks)
+      : /** @type {WebSocketClient} */ (createConnection(streamingAPIBaseURL, accessToken, '', sharedCallbacks));
   } else if (sharedConnection.readyState === WebSocketClient.OPEN) {
     attachSubscription(subscription);
   }
@@ -397,7 +406,6 @@ const createConnection = (streamingAPIBaseURL, accessToken, channelName, { conne
     ws.onmessage   = e => received(JSON.parse(e.data));
     ws.onclose     = disconnected;
     ws.onreconnect = reconnected;
-    if (strictWebUI) ws.onerror = checkWebUISession;
 
     return ws;
   }
