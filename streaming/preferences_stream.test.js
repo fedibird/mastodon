@@ -1185,6 +1185,41 @@ describe('user:preferences streaming', { concurrency: 1, timeout: 180000 }, () =
     }
   });
 
+  it('does not register a subscription authorized after socket cleanup', async () => {
+    const person = world.raceDrop;
+    const prefs = prefsChannel(person.accountId);
+    const system = tokenChannel(person.tokenId);
+    const socket = await connectSocket(person.token);
+
+    try {
+      await waitNumsub(system, 1);
+      await withHeldAuthorization(async release => {
+        socket.send({ type: 'subscribe', stream: 'user:preferences' });
+        await waitFor(async () => (await countBlockedAuthQueries()) >= 1, 8000, 'initial auth blocked');
+        socket.send({ type: 'unsubscribe', stream: 'user:preferences' });
+        socket.ws.close();
+        await waitNumsub(system, 0);
+        await release();
+        await waitFor(async () => (await countBlockedAuthQueries()) === 0, 8000, 'initial auth finished');
+      });
+
+      // Complete another authorized subscription on this worker before checking
+      // that the first connection left no Redis listener behind.
+      const other = world.readPreferences;
+      const next = await connectSocket(other.token);
+      try {
+        next.send({ type: 'subscribe', stream: 'user:preferences' });
+        await waitNumsub(prefsChannel(other.accountId), 1);
+        assert.equal(await numsub(prefs), 0);
+      } finally {
+        next.ws.close();
+        await waitNumsub(prefsChannel(other.accountId), 0);
+      }
+    } finally {
+      socket.ws.close();
+    }
+  });
+
   it('does not send a preference event whose authorization finishes after disconnect', async () => {
     const person = world.raceDrop;
     const prefs = prefsChannel(person.accountId);

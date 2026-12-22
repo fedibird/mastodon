@@ -1512,6 +1512,7 @@ const startWorker = (workerId) => {
 
   /**
    * @typedef WebSocketSession
+   * @property {boolean} ended
    * @property {any} socket
    * @property {any} request
    * @property {Object.<string, { listener: function(string): void, stopHeartbeat: function(): void }>} subscriptions
@@ -1522,9 +1523,13 @@ const startWorker = (workerId) => {
    * @param {string} channelName
    * @param {StreamParams} params
    */
-  const subscribeWebsocketToChannel = ({ socket, request, subscriptions }, channelName, params) =>
-    checkScopes(request, channelName).then(() => channelNameToIds(request, channelName, params)).then(({ channelIds, options }) => {
-      if (subscriptions[channelIds.join(';')]) {
+  const subscribeWebsocketToChannel = (session, channelName, params) => {
+    const { socket, request, subscriptions } = session;
+
+    return checkScopes(request, channelName).then(() => channelNameToIds(request, channelName, params)).then(({ channelIds, options }) => {
+      // Authorization and channel lookup may finish after the socket's cleanup.
+      // Never install a listener or heartbeat that onEnd can no longer remove.
+      if (session.ended || socket.readyState !== socket.OPEN || subscriptions[channelIds.join(';')]) {
         return;
       }
 
@@ -1545,9 +1550,12 @@ const startWorker = (workerId) => {
         stopHeartbeat,
       };
     }).catch(err => {
+      if (session.ended || socket.readyState !== socket.OPEN) return;
+
       log.verbose(request.requestId, 'Subscription error:', err.toString());
       socket.send(JSON.stringify({ error: err.toString() }));
     });
+  };
 
   /**
    * @param {WebSocketSession} session
@@ -1642,9 +1650,13 @@ const startWorker = (workerId) => {
       socket: ws,
       request: req,
       subscriptions: {},
+      ended: false,
     };
 
     const onEnd = () => {
+      if (session.ended) return;
+      session.ended = true;
+
       const keys = Object.keys(session.subscriptions);
 
       keys.forEach(channelIds => {
@@ -1658,6 +1670,7 @@ const startWorker = (workerId) => {
         });
 
         stopHeartbeat();
+        delete session.subscriptions[channelIds];
       });
     };
 
