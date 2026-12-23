@@ -55,8 +55,8 @@ RSpec.describe ActivityPub::OutboxesController, type: :controller do
 
         it_behaves_like 'cachable response'
 
-        it 'does not have a Vary header' do
-          expect(response.headers['Vary']).to be_nil
+        it 'varies on the usual API headers without varying the collection by signature' do
+          expect(response.headers['Vary'].split(',').map(&:strip)).to contain_exactly('Accept', 'Authorization', 'X-Requested-With')
         end
 
         context 'when account is permanently suspended' do
