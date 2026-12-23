@@ -110,7 +110,7 @@
   }
 
   a {
-    color: $ui-secondary-color;
+    color: $primary-text-color;
     text-decoration: underline;
     text-underline-offset: 3px;
   }
@@ -123,7 +123,7 @@
 
     &[aria-current='true'],
     &:hover {
-      background: $ui-primary-color;
+      background: $primary-text-color;
       color: $ui-base-color;
     }
   }
@@ -145,7 +145,7 @@
     width: 100%;
     margin: 0;
     height: 28px;
-    accent-color: $ui-highlight-color;
+    accent-color: mix($primary-text-color, $ui-highlight-color, 40%);
     cursor: pointer;
   }
 
@@ -161,11 +161,11 @@
     padding: 12px 16px 18px;
     background: $ui-base-color;
     border-radius: 5px;
-    color: $ui-primary-color;
+    color: mix($primary-text-color, $ui-primary-color, 40%);
 
-    &:nth-child(2) { color: $ui-highlight-color; }
-    &:nth-child(3) { color: $valid-value-color; }
-    &:nth-child(4) { color: $gold-star; }
+    &:nth-child(2) { color: mix($primary-text-color, $ui-highlight-color, 30%); }
+    &:nth-child(3) { color: mix($primary-text-color, $valid-value-color, 30%); }
+    &:nth-child(4) { color: mix($primary-text-color, $gold-star, 30%); }
   }
 
   &__heading {
@@ -222,7 +222,7 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    border-left: 1px dashed $ui-primary-color;
+    border-left: 1px dashed $darker-text-color;
     pointer-events: none;
 
     span {
