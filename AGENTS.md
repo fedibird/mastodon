@@ -30,7 +30,7 @@ These rules apply to the repository. Follow the current issue, PR, and explicitl
 
 ## Toolchain and focused verification
 
-- Ruby version: `.ruby-version`. Use Node.js 24 (`.nvmrc`) and Corepack with the Yarn version in `package.json`. Run `yarn install --immutable` with the checked-in lockfile. See `docs/webui_typescript.md` for setup.
+- Ruby version: `.ruby-version`. Use the Node.js version in `.nvmrc` and Corepack with the Yarn version in `package.json`. Run `yarn install --immutable` with the checked-in lockfile. See `docs/webui_typescript.md` for setup.
 - Cursor Cloud Agent setup is in `.cursor/environment.json` and `.cursor/install.sh`; those files describe a development environment, not permission to touch production.
 - Run relevant checks for changed files. Examples (replace the sample paths):
 
@@ -49,6 +49,12 @@ git diff --check
 
 - Only run the catalog scripts for relevant settings changes. For changes to `.coderabbit.yaml`, run `coderabbit config validate .coderabbit.yaml` when the CodeRabbit CLI is available; this checks the current CodeRabbit schema, unlike YAML parsing alone. Redirect verbose lint logs to a file when helpful. If a check cannot run, state the reason and leave it unverified; never report an unrun check as passing.
 - Consult the relevant `docs/` design for the feature being changed (for example ActivityPub Group, composer drafts, emoji mutes or Settings Service). Existing CI workflow and repository configuration take precedence over generic upstream instructions.
+
+## Keeping the README current
+
+- After changing runtime pins, Gemfile constraints, package manifests or CI jobs, run `node script/check_readme.mjs --write` after the immutable Yarn install. Review and commit the generated block with its inputs. Never edit it by hand. Run `node script/check_readme.mjs --check` and `node --test spec/script/check_readme.test.mjs`. For a new input format, update the parser and its tests together.
+- Review the full diff for effects on users, administrators and developers. An LLM can draft changes outside the markers. Check setup commands, job scope, feature availability and Fedibird differences against the implementation. In the PR, give affected pages and evidence, or a reason for no change. Flag unknowns for a maintainer, especially deployment, privacy and interoperability claims.
+- Link to upstream for shared background and to the README for current versions. Keep Fedibird-specific instructions here. Distinguish development pins, declared constraints and CI targets. Cite the exact commit and successful jobs for verified results. Never infer production support or server minimums from a matrix or a client library.
 
 ## Fedibird operations ledger
 

@@ -2,16 +2,17 @@ Fedibird
 ========
 
 [![GitHub release](https://img.shields.io/github/release/fedibird/mastodon.svg)][releases]
-[![Build Status](https://img.shields.io/circleci/project/github/fedibird/mastodon.svg)][circleci]
+[![Compiled assets](https://github.com/fedibird/mastodon/actions/workflows/check-compiled-assets.yml/badge.svg?branch=fedibird)][assets]
 [![Code Climate](https://img.shields.io/codeclimate/maintainability/fedibird/mastodon.svg)][code_climate]
 
 [releases]: https://github.com/fedibird/mastodon/releases
-[circleci]: https://circleci.com/gh/fedibird/mastodon
+[assets]: https://github.com/fedibird/mastodon/actions/workflows/check-compiled-assets.yml?query=branch%3Afedibird
 [code_climate]: https://codeclimate.com/github/fedibird/mastodon
 
 Fedibird is a **free, open-source social network server** based on ActivityPub, which is a fork of Mastodon arranged with features maintained by Takeshi Umeda (noellabo). For the official version of Mastodon, please visit the [official website](https://joinmastodon.org) and the [upstream repository](https://github.com/mastodon/mastodon).
 
-This document describes the differences from Mastodon. Please also refer to the upstream [README.md](https://github.com/mastodon/mastodon/blob/main/README.md).
+For shared concepts and administration, see the [Mastodon documentation](https://docs.joinmastodon.org/).
+Check the Fedibird revision you plan to use before following upstream installation or upgrade instructions.
 
 ## Mission
 
@@ -43,20 +44,40 @@ Allows you to create and manage groups, discover groups, a timeline dedicated to
 
 Posts can be made private when they expire. People who have favorited, bookmarked, or emoji-reacted to your posts will still be able to see them.
 
-## Deployment
+## Development environment
 
-**Tech stack:**
+For a new checkout, start with the recommended versions below. Enable Yarn with
+`corepack enable yarn`, then run `bundle install` and `yarn install --immutable`.
+See [Web UI setup](docs/webui_typescript.md) for Corepack and build details.
 
-- **Ruby on Rails** powers the REST API and other web pages
-- **React.js** and Redux are used for the dynamic parts of the interface
-- **Node.js** powers the streaming API
+Declared constraints describe what the manifests accept. Dependencies can impose
+stricter limits. The CI table lists configured jobs. Follow the results links and
+check the commit and individual jobs before treating a combination as verified.
+PostgreSQL and Redis tags identify CI services. Their minimum supported server
+versions are unspecified here.
 
-**Requirements:**
+<!-- BEGIN generated:development-environment -->
 
-- **PostgreSQL** 10+ (Note: Requires a newer version than Mastodon)
-- **Redis** 4+
-- **Ruby** 2.5+
-- **Node.js** 12+
+| Runtime | Recommended for development | Declared constraints |
+| --- | --- | --- |
+| Ruby | [4.0.10](.ruby-version) | `>= 3.2.0, < 4.1.0` in [Gemfile](Gemfile) |
+| Node.js | [24](.nvmrc) | `>=20` [root](package.json) · `>=20` [Streaming](streaming/package.json) |
+| Yarn | [4.19.0](package.json) | Pinned by `packageManager` |
+
+[Gemfile](Gemfile) constraints include Rails `~> 8.1.0`, Rack `~> 3.2.9`, Sidekiq `~> 8.1.8`.
+
+| Configured CI job | Ruby | Node.js | Services |
+| --- | --- | --- | --- |
+| [Development boot](.github/workflows/check-development.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-development.yml?query=branch%3Afedibird)) | 4.0.10, 3.2.8, 3.4.13 | 24 | — |
+| [Assets](.github/workflows/check-compiled-assets.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-compiled-assets.yml?query=branch%3Afedibird)) · test | 4.0.10, 3.4.13, 3.2.8 | 24 | PostgreSQL 18, Redis 8 |
+| [Assets](.github/workflows/check-compiled-assets.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-compiled-assets.yml?query=branch%3Afedibird)) · production | 4.0.10, 3.4.13, 3.2.8 | 24 | PostgreSQL 18, Redis 8 |
+| [JS install and tests](.github/workflows/check-js-dependencies.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-js-dependencies.yml?query=branch%3Afedibird)) | — | 24, 26 | — |
+| [Streaming](.github/workflows/check-js-dependencies.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-js-dependencies.yml?query=branch%3Afedibird)) | — | 24, 26 | Redis 8 |
+
+<!-- END generated:development-environment -->
+
+After changing a version or CI matrix, run `node script/check_readme.mjs --write`
+and review the diff. Run `node script/check_readme.mjs --check` to verify it.
 
 ## Contributing
 

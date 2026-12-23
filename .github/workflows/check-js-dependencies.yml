@@ -47,6 +47,10 @@ jobs:
           corepack yarn --version
           corepack yarn install --immutable
           git diff --exit-code HEAD -- package.json streaming/package.json yarn.lock
+      - name: Check generated README environment and regression tests
+        run: |
+          node script/check_readme.mjs --check
+          node --test spec/script/check_readme.test.mjs
       - name: Run streaming unit tests without database services
         run: corepack yarn test:streaming:unit
       - name: Type-check the WebUI
