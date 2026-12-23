@@ -26,6 +26,8 @@ RSpec.describe Admin::DashboardController, type: :controller do
     expect(chart['data-size']).to eq('60')
     expect(JSON.parse(chart['data-rows'])).to eq([[stop - 60, 123, 9, 0, 7], [stop - 1, 123, 9, 0, 7]])
     expect(chart.css('.online-activity__card').size).to eq(4)
+    expect(chart.at_css('.online-activity__time')['dir']).to eq('ltr')
+    expect(chart.at_css('input[type="range"]')['dir']).to eq('ltr')
   end
 
   it 'shows an empty state and restricts navigation to the retention period' do

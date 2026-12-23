@@ -3,6 +3,8 @@
 class Scheduler::OnlineActivityScheduler
   include Sidekiq::Worker
 
+  READ_WINDOW = (70..3600).freeze
+
   sidekiq_options queue: 'scheduler', retry: 0
 
   def perform(metadata)
@@ -15,10 +17,9 @@ class Scheduler::OnlineActivityScheduler
     return unless OnlineActivityMinute.enabled?
 
     minute = scheduled / 60 - 1
-    age = now - minute * 60
-    return unless age.between?(70, 60 * 60)
+    return unless READ_WINDOW.cover?(now - minute * 60)
 
-    counts = read_counts(minute, age)
+    counts = read_counts(minute)
     return unless counts
 
     OnlineActivityMinute.insert({ minute: minute, **OnlineActivity::METRICS.map(&:to_sym).zip(counts).to_h }, unique_by: :minute)
@@ -26,7 +27,7 @@ class Scheduler::OnlineActivityScheduler
 
   private
 
-  def read_counts(minute, age)
+  def read_counts(minute)
     path = ENV['ONLINE_ACTIVITY_SOCKET']
     raise ArgumentError, 'Online activity socket is not configured' unless path&.start_with?('/')
 
@@ -37,7 +38,9 @@ class Scheduler::OnlineActivityScheduler
     end
 
     # A restarted, empty collector would otherwise look like four zeroes.
-    counts if info[/^uptime_in_seconds:(\d+)/, 1].to_i > age
+    # Use the time after reading, since cleanup and I/O can stall.
+    age = Time.now.to_i - minute * 60
+    counts if READ_WINDOW.cover?(age) && info[/^uptime_in_seconds:(\d+)/, 1].to_i > age
   ensure
     client&.close
   end

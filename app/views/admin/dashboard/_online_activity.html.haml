@@ -13,14 +13,14 @@
     - if chart.next_stop
       = link_to t('admin.online_activity.next'), admin_dashboard_path(online_hours: chart.hours, online_before: chart.next_stop, anchor: 'online-activity')
     = link_to t('admin.online_activity.latest'), admin_dashboard_path(online_hours: chart.hours, anchor: 'online-activity')
-  .online-activity__time
+  .online-activity__time{ dir: 'ltr' }
     %time= Time.at(chart.start_minute * 60).utc.strftime('%m/%d %H:%M UTC')
     %strong{ 'data-selected-time': true }
     %time= Time.at((chart.stop_minute - 1) * 60).utc.strftime('%m/%d %H:%M UTC')
   - if chart.rows.empty?
     %p.online-activity__empty= t('admin.online_activity.empty')
   - else
-    %input{ type: 'range', min: 0, max: chart.size - 1, value: chart.size - 1, hidden: true, 'aria-label': t('admin.online_activity.inspect') }
+    %input{ type: 'range', dir: 'ltr', min: 0, max: chart.size - 1, value: chart.size - 1, hidden: true, 'aria-label': t('admin.online_activity.inspect') }
     .online-activity__grid
       - labels.each_with_index do |label, index|
         .online-activity__card

@@ -8,8 +8,6 @@ RSpec.describe Scheduler::OnlineActivityScheduler do
   let(:scheduled) { 60_075.0 }
   let(:now) { scheduled.to_i + 120 }
   let(:client) { instance_double(RedisClient) }
-  let(:uptime) { 900 }
-  let(:counts) { [8, 3, 0, 1] }
 
   before do
     allow(Time).to receive(:now).and_return(Time.at(now).utc)
@@ -18,7 +16,7 @@ RSpec.describe Scheduler::OnlineActivityScheduler do
     allow(ENV).to receive(:[]).with('ONLINE_ACTIVITY_SOCKET').and_return('/test/activity.sock')
     allow(RedisClient).to receive(:config).with(path: '/test/activity.sock', timeout: 0.2, reconnect_attempts: 0).and_return(instance_double(RedisClient::Config, new_client: client))
     allow(client).to receive(:call)
-    allow(client).to receive(:multi).and_yield(client).and_return(["uptime_in_seconds:#{uptime}\r\n", *counts])
+    allow(client).to receive(:multi).and_yield(client).and_return(["uptime_in_seconds:900\r\n", 8, 3, 0, 1])
     allow(client).to receive(:close)
   end
 
@@ -38,10 +36,13 @@ RSpec.describe Scheduler::OnlineActivityScheduler do
     expect(OnlineActivityMinute.count).to eq(0)
   end
 
-  context 'when Valkey restarted during the minute' do
-    let(:uptime) { 160 }
-
-    it 'leaves a gap' do
+  # The minute is 195s old at job start. A stall can mask a restart or exhaust the read window.
+  [[160, 0], [250, 90], [5000, 3500]].each do |uptime, delay|
+    it "leaves a gap with uptime #{uptime}s after a #{delay}s wait" do
+      allow(client).to receive(:multi) do
+        allow(Time).to receive(:now).and_return(Time.at(now + delay).utc)
+        ["uptime_in_seconds:#{uptime}\r\n", 0, 0, 0, 0]
+      end
       expect { perform }.not_to change(OnlineActivityMinute, :count)
     end
   end
