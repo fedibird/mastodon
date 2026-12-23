@@ -20,7 +20,7 @@
     "test:lint": "yarn run test:lint:js && yarn run test:lint:sass",
     "test:lint:js": "eslint --ext=js . --cache",
     "test:lint:sass": "sass-lint -v",
-    "test:streaming:unit": "node --test streaming/web_ui_domains.test.js streaming/external_boost.test.js streaming/external_feed.test.js streaming/filtering.test.js",
+    "test:streaming:unit": "node --test streaming/web_ui_domains.test.js streaming/external_boost.test.js streaming/external_feed.test.js streaming/filtering.test.js streaming/online_activity.test.js",
     "test:jest": "cross-env NODE_ENV=test jest --coverage"
   },
   "repository": {

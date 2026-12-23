@@ -13,6 +13,8 @@ const uuid = require('uuid');
 const fs = require('fs');
 const WebSocket = require('ws');
 const { filteredResultsForStatus, buildCachedFilters, stripStreamingSearchableText } = require('./filtering');
+const { createOnlineActivity } = require('./online_activity');
+
 const env = process.env.NODE_ENV || 'development';
 const alwaysRequireAuth = process.env.LIMITED_FEDERATION_MODE === 'true' || process.env.WHITELIST_MODE === 'true' || process.env.AUTHORIZED_FETCH === 'true';
 
@@ -108,6 +110,7 @@ const startMaster = () => {
 };
 
 const startWorker = (workerId) => {
+  const recordStreaming = createOnlineActivity(process.env);
   log.warn(`Starting worker ${workerId}`);
 
   const pgConfigs = {
@@ -967,7 +970,12 @@ const startWorker = (workerId) => {
 
     res.write(':)\n');
 
-    const heartbeat = setInterval(() => res.write(':thump\n'), 15000);
+    recordStreaming(req.accountId);
+    const heartbeat = setInterval(() => {
+      if (res.destroyed || res.writableEnded) return;
+      if (res.write(':thump\n')) recordStreaming(req.accountId);
+    }, 15000);
+    res.on('close', () => clearInterval(heartbeat));
 
     req.on('close', () => {
       log.verbose(req.requestId, `Ending stream for ${accountId}`);
@@ -1667,7 +1675,9 @@ const startWorker = (workerId) => {
 
     ws.isAlive = true;
 
+    recordStreaming(req.accountId);
     ws.on('pong', () => {
+      if (!ws.isAlive) recordStreaming(req.accountId);
       ws.isAlive = true;
     });
 
