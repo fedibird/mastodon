@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const { test } = require('node:test');
 const { createOnlineActivity } = require('./online_activity');
 
@@ -49,4 +50,31 @@ test('drops overflow and recovers after a failed batch', (t) => {
   record('123');
   schedule.mock.calls[1].arguments[0]();
   assert.deepEqual(sizes, [4096, 1]);
+});
+
+test('forces a stalled socket closed at the deadline even on reentrant command failure', (t) => {
+  const redis = require('redis');
+  const schedule = t.mock.method(global, 'setTimeout', () => ({ unref() {} }));
+  const client = new EventEmitter();
+  client.stream = { destroy: t.mock.fn() };
+  const tx = {
+    pfadd: () => tx,
+    expireat: () => tx,
+    exec: t.mock.fn(),
+  };
+  client.multi = () => tx;
+  client.end = t.mock.fn(() => tx.exec.mock.calls[0].arguments[0](new Error('closed')));
+  t.mock.method(redis, 'createClient', () => client);
+
+  createOnlineActivity(env)('123');
+  schedule.mock.calls[0].arguments[0]();
+  client.emit('ready');
+  assert.equal(tx.exec.mock.callCount(), 1);
+  assert.equal(client.stream.destroy.mock.callCount(), 0);
+  const [deadline, delay] = schedule.mock.calls[1].arguments;
+  assert.equal(delay, 500);
+  deadline();
+  client.emit('error', new Error('late'));
+  assert.equal(client.end.mock.callCount(), 1);
+  assert.equal(client.stream.destroy.mock.callCount(), 1);
 });

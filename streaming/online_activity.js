@@ -9,13 +9,24 @@ function writeBatch(path, minute, values) {
     enable_offline_queue: false,
     retry_strategy: () => undefined,
   });
+  let closed = false;
   const timer = setTimeout(close, 500);
   function close() {
+    // end(true) can re-enter through exec's callback. redis 3 uses
+    // destroySoon(), which can otherwise wait forever for a stalled peer.
+    if (closed) return;
+    closed = true;
     clearTimeout(timer);
-    client.end(true);
+    const socket = client.stream;
+    try {
+      client.end(true);
+    } finally {
+      socket.destroy();
+    }
   }
   client.on('error', close);
   client.once('ready', () => {
+    if (closed) return;
     try {
       const key = `online:v1:streaming:${minute}`;
       client.multi().pfadd(key, ...values).expireat(key, (minute + 65) * 60).exec(close);
