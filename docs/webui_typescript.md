@@ -2,13 +2,14 @@
 
 ## Setup
 
-Use Node.js 24 (see `.nvmrc`). CI also tests Node.js 26. Install Corepack if
+Use the Node.js version in `.nvmrc`. See the [development environment](../README.md#development-environment)
+for the Yarn pin and the Node.js versions tested by each CI job. Install Corepack if
 your Node.js distribution does not include it. Run `corepack enable yarn`
 and check that `yarn --version` in this directory matches `packageManager`
 in `package.json`. Rails and Webpacker invoke `yarn` directly, so make sure
 that the Corepack shim precedes any global Yarn Classic binary on PATH.
 
-Yarn 4 installs into `node_modules` for Webpacker and streaming. When
+Yarn installs into `node_modules` for Webpacker and streaming. When
 switching from Yarn Classic, use a fresh checkout or rebuild the generated
 `node_modules` directory. Keep `.yarnrc.yml` alongside `yarn.lock` in
 build contexts. Do not set `YARN_PRODUCTION` or use Classic install flags.
@@ -51,5 +52,4 @@ corepack yarn jest --runInBand --runTestsByPath \
   Imported JS provides inferred types, while JS diagnostics stay off.
   Keep regression tests for JS callers. The existing ESLint task targets JS.
 - Put Jest tests under `app/javascript/mastodon/**/__tests__`. CI runs
-  type checking and Jest on Node 24 and 26, and checks compiled test and
-  production assets separately.
+  type checking and Jest separately from the test and production asset builds.
