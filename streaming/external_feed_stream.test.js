@@ -837,6 +837,43 @@ describe('user and list external feed streaming', { concurrency: 1, timeout: 180
     }
   });
 
+  it('requires list ownership on both transports and ignores superseded authorization errors', async () => {
+    const path = `/api/v1/streaming/list?list=${world.listA}`;
+    const response = await readHttp(path, world.outsider.token);
+
+    assert.equal(response.status, 404);
+    const socket = await connectSocket(world.outsider.token);
+    const request = { stream: 'list', list: world.listA };
+    const blocked = async () => {
+      const result = await db.query('SELECT COUNT(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = \'Lock\' AND query LIKE \'%FROM lists WHERE id =%\'');
+
+      return result.rows[0].n;
+    };
+
+    try {
+      await lockClient.query('BEGIN');
+      try {
+        await lockClient.query('LOCK TABLE lists IN ACCESS EXCLUSIVE MODE');
+        socket.send({ ...request, type: 'subscribe' });
+        await waitFor(async () => (await blocked()) === 1, 8000, 'first list check');
+        socket.send({ ...request, type: 'unsubscribe' });
+        socket.send({ ...request, type: 'subscribe' });
+        await waitFor(async () => (await blocked()) >= 2, 8000, 'replacement list check');
+      } finally {
+        await lockClient.query('ROLLBACK');
+      }
+      await waitFor(async () => (await blocked()) === 0, 8000, 'list checks complete');
+      await waitFor(() => frames(socket).some(frame => frame.error), 8000, 'replacement denial');
+      socket.send({ type: 'subscribe', stream: 'user' });
+      await waitNumsub(accountChannel(world.outsider.accountId), 1);
+      assert.deepEqual(frames(socket).filter(frame => frame.error), [{ error: 'Not authorized to stream this list' }]);
+      assert.equal(await numsub(`${PREFIX}timeline:list:${world.listA}`), 0);
+    } finally {
+      closeSocket(socket);
+      await waitNumsub(accountChannel(world.outsider.accountId), 0);
+    }
+  });
+
   it('attaches a read:statuses list subscription and ignores a forged user id', async () => {
     const socket = await connectSocket(world.owner.token);
 

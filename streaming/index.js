@@ -720,7 +720,7 @@ const startWorker = (workerId) => {
 
     pgPool.connect((err, client, done) => {
       if (err) {
-        reject();
+        reject('Not authorized to stream this list');
         return;
       }
 
@@ -728,7 +728,7 @@ const startWorker = (workerId) => {
         done();
 
         if (err || result.rows.length === 0 || result.rows[0].account_id !== accountId) {
-          reject();
+          reject('Not authorized to stream this list');
           return;
         }
 
@@ -1039,7 +1039,9 @@ const startWorker = (workerId) => {
   app.use(errorMiddleware);
 
   app.get('/api/v1/streaming/*', (req, res) => {
-    channelNameToIds(req, channelNameFromPath(req), req.query).then(({ channelIds, options }) => {
+    const name = channelNameFromPath(req);
+
+    authorizeChannel(req, name, req.query).then(() => channelNameToIds(req, name, req.query)).then(({ channelIds, options }) => {
       if (options.preferencesOnly) {
         req.closePreferencesStream = () => {
           if (!res.writableEnded) {
@@ -1071,6 +1073,11 @@ const startWorker = (workerId) => {
    * @property {string} [id]
    * @property {string} [tagged]
    */
+
+  // Both transports must check list ownership before installing a listener.
+  // Removing a listener only needs the local key, even if the list was deleted.
+  const authorizeChannel = (req, name, params) =>
+    name === 'list' ? authorizeListAccess(params.list, req) : Promise.resolve();
 
   /**
    * @param {any} req
@@ -1119,7 +1126,7 @@ const startWorker = (workerId) => {
       break;
     case 'user:preferences':
       if (!req.accountId) {
-        reject('Missing access token');
+        reject(streamingError('Missing access token', 401));
         break;
       }
 
@@ -1476,13 +1483,9 @@ const startWorker = (workerId) => {
 
       break;
     case 'list':
-      authorizeListAccess(params.list, req).then(() => {
-        resolve({
-          channelIds: [`timeline:list:${params.list}`],
-          options: { needsFiltering: false, notificationOnly: false, externalFeed: { kind: 'list', listId: String(params.list) } },
-        });
-      }).catch(() => {
-        reject('Not authorized to stream this list');
+      resolve({
+        channelIds: [`timeline:list:${params.list}`],
+        options: { needsFiltering: false, notificationOnly: false, externalFeed: { kind: 'list', listId: String(params.list) } },
       });
 
       break;
@@ -1513,6 +1516,7 @@ const startWorker = (workerId) => {
   /**
    * @typedef WebSocketSession
    * @property {boolean} ended
+   * @property {Map<string, { count: number }>} pending
    * @property {any} socket
    * @property {any} request
    * @property {Object.<string, { listener: function(string): void, stopHeartbeat: function(): void }>} subscriptions
@@ -1523,13 +1527,28 @@ const startWorker = (workerId) => {
    * @param {string} channelName
    * @param {StreamParams} params
    */
-  const subscribeWebsocketToChannel = (session, channelName, params) => {
-    const { socket, request, subscriptions } = session;
+  const subscribeWebsocketToChannel = async (session, channelName, params) => {
+    const { socket, request, subscriptions, pending } = session;
+    let key;
+    let generation;
 
-    return checkScopes(request, channelName).then(() => channelNameToIds(request, channelName, params)).then(({ channelIds, options }) => {
-      // Authorization and channel lookup may finish after the socket's cleanup.
-      // Never install a listener or heartbeat that onEnd can no longer remove.
-      if (session.ended || socket.readyState !== socket.OPEN || subscriptions[channelIds.join(';')]) {
+    try {
+      // Resolve the same local key as unsubscribe, in frame order, before any
+      // database work. Requests share a generation until unsubscribe so that
+      // aliases (user and user:notification) still race to first success.
+      const { channelIds, options } = await channelNameToIds(request, channelName, params);
+
+      if (session.ended || socket.readyState !== socket.OPEN) return;
+
+      key = channelIds.join(';');
+      generation = pending.get(key) || { count: 0 };
+      generation.count += 1;
+      pending.set(key, generation);
+
+      await checkScopes(request, channelName);
+      await authorizeChannel(request, channelName, params);
+
+      if (session.ended || socket.readyState !== socket.OPEN || pending.get(key) !== generation || subscriptions[key]) {
         return;
       }
 
@@ -1545,16 +1564,21 @@ const startWorker = (workerId) => {
       const stopHeartbeat = subscriptionHeartbeat(channelIds);
       const listener      = streamFrom(channelIds, request, onSend, undefined, options.needsFiltering, options.notificationOnly, options.preferencesOnly, options.externalFeed);
 
-      subscriptions[channelIds.join(';')] = {
+      subscriptions[key] = {
         listener,
         stopHeartbeat,
       };
-    }).catch(err => {
-      if (session.ended || socket.readyState !== socket.OPEN) return;
+    } catch (err) {
+      if (session.ended || socket.readyState !== socket.OPEN || (key && pending.get(key) !== generation)) return;
 
       log.verbose(request.requestId, 'Subscription error:', err.toString());
       socket.send(JSON.stringify({ error: err.toString() }));
-    });
+    } finally {
+      if (generation && pending.get(key) === generation) {
+        generation.count -= 1;
+        if (generation.count === 0) pending.delete(key);
+      }
+    }
   };
 
   /**
@@ -1562,11 +1586,14 @@ const startWorker = (workerId) => {
    * @param {string} channelName
    * @param {StreamParams} params
    */
-  const unsubscribeWebsocketFromChannel = ({ socket, request, subscriptions }, channelName, params) =>
+  const unsubscribeWebsocketFromChannel = ({ socket, request, subscriptions, pending }, channelName, params) =>
     channelNameToIds(request, channelName, params).then(({ channelIds }) => {
       log.verbose(request.requestId, `Ending stream from ${channelIds.join(', ')} for ${request.accountId}`);
 
-      const subscription = subscriptions[channelIds.join(';')];
+      const key = channelIds.join(';');
+      const subscription = subscriptions[key];
+
+      pending.delete(key);
 
       if (!subscription) {
         return;
@@ -1583,8 +1610,9 @@ const startWorker = (workerId) => {
 
       stopHeartbeat();
 
-      delete subscriptions[channelIds.join(';')];
+      delete subscriptions[key];
     }).catch(err => {
+      if (socket.readyState !== socket.OPEN) return;
       log.verbose(request.requestId, 'Unsubscription error:', err);
       socket.send(JSON.stringify({ error: err.toString() }));
     });
@@ -1650,12 +1678,14 @@ const startWorker = (workerId) => {
       socket: ws,
       request: req,
       subscriptions: {},
+      pending: new Map(),
       ended: false,
     };
 
     const onEnd = () => {
       if (session.ended) return;
       session.ended = true;
+      session.pending.clear();
 
       const keys = Object.keys(session.subscriptions);
 
