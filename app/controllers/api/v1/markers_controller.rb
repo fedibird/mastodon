@@ -38,6 +38,12 @@ class Api::V1::MarkersController < Api::BaseController
     Oj.dump(serialized)
   end
 
+  def marker_advanced?
+    action_name == 'create' && @markers.values.any? do |marker|
+      marker.saved_change_to_last_read_id? && marker.last_read_id > marker.last_read_id_before_last_save.to_i
+    end
+  end
+
   def resource_params
     params.slice(*Marker::TIMELINES).permit(*Marker::TIMELINES.map { |timeline| { timeline.to_sym => [:last_read_id] } })
   end
