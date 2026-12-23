@@ -1185,6 +1185,62 @@ describe('user:preferences streaming', { concurrency: 1, timeout: 180000 }, () =
     }
   });
 
+  it('keeps the first authorized user stream when a notification request shares its Redis key', async () => {
+    for (const person of [world.read, world.statuses]) {
+      const socket = await connectSocket(person.token);
+      const channel = userChannel(person.accountId);
+
+      try {
+        // Both frames should arrive in one batch, before the promise callbacks.
+        socket.ws._socket.cork();
+        socket.send({ type: 'subscribe', stream: 'user' });
+        socket.send({ type: 'subscribe', stream: 'user:notification' });
+        socket.ws._socket.uncork();
+        await waitNumsub(channel, 1);
+        await publish(channel, 'update', 'marker-shared-key');
+        await waitFor(() => socket.messages.some(message => message.includes('marker-shared-key')), 8000, 'first user stream');
+        assert.equal(socket.messages.some(message => message.includes(SCOPE_ERROR)), person === world.statuses);
+      } finally {
+        socket.ws.close();
+        await waitNumsub(channel, 0);
+      }
+    }
+  });
+
+  it('cancels pending preferences without closing the socket or dropping another stream', async () => {
+    const person = world.raceQuiet;
+    const prefs = prefsChannel(person.accountId);
+    const user = userChannel(person.accountId);
+    const socket = await connectSocket(person.token);
+
+    try {
+      await withHeldAuthorization(async release => {
+        socket.send({ type: 'subscribe', stream: 'user:preferences' });
+        await waitFor(async () => (await countBlockedAuthQueries()) >= 1, 8000, 'initial auth blocked');
+        socket.send({ type: 'unsubscribe', stream: 'user:preferences' });
+        // The next command on this socket must progress before authorization resumes.
+        socket.send({ type: 'subscribe', stream: 'user' });
+        await waitNumsub(user, 1);
+        await release();
+        await waitFor(async () => (await countBlockedAuthQueries()) === 0, 8000, 'initial auth finished');
+      });
+
+      await publish(user, 'update', 'marker-after-cancel');
+      await waitFor(() => socket.messages.some(message => message.includes('marker-after-cancel')), 8000, 'user after cancel');
+      assert.equal(await numsub(prefs), 0);
+      assert.equal(socket.closed(), false);
+
+      socket.send({ type: 'subscribe', stream: 'user:preferences' });
+      await waitNumsub(prefs, 1);
+      socket.send({ type: 'unsubscribe', stream: 'user:preferences' });
+      await waitNumsub(prefs, 0);
+    } finally {
+      socket.ws.close();
+      await waitNumsub(user, 0);
+      await waitNumsub(prefs, 0);
+    }
+  });
+
   it('does not register a subscription authorized after socket cleanup', async () => {
     const person = world.raceDrop;
     const prefs = prefsChannel(person.accountId);
