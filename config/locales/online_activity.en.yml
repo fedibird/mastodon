@@ -3,7 +3,7 @@ en:
   admin:
     online_activity:
       api: Authenticated API
-      description: Estimated unique accounts per minute. An account can appear in more than one metric.
+      description: Estimated unique accounts per minute. Metrics overlap. If some events fail to reach the collector, counts may be too low or even zero.
       empty: No records for this period.
       hours:
         one: "%{count} hour"
