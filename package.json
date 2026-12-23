@@ -48,7 +48,7 @@
       "<rootDir>/config/",
       "<rootDir>/log/",
       "<rootDir>/public/",
-      "<rootDir>/streaming/(external_boost|external_boost_stream|external_feed|external_feed_stream|filtering|hashtag_local|preferences_stream|web_ui_domains)[.]test[.]js$",
+      "<rootDir>/streaming/(external_boost|external_boost_stream|external_feed|external_feed_stream|filtering|hashtag_local|online_activity|preferences_stream|web_ui_domains)[.]test[.]js$",
       "<rootDir>/tmp/"
     ],
     "setupFiles": [
