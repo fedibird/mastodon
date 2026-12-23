@@ -1,0 +1,22 @@
+---
+en:
+  admin:
+    online_activity:
+      api: Authenticated API
+      description: Estimated unique accounts per minute. An account can appear in more than one metric.
+      empty: No records for this period.
+      hours:
+        one: "%{count} hour"
+        other: "%{count} hours"
+      inspect: Select a minute
+      interaction: Posts and reactions
+      latest: Show latest
+      missing: No data
+      next: Next period
+      no_script: Enable JavaScript for charts. Values shown are for the last minute of this period.
+      note: "%{observed} of %{total} minutes recorded. Gaps indicate missing data. Each chart has its own scale."
+      period: Time range
+      previous: Previous period
+      reading: Read progress
+      streaming: Streaming connections
+      title: Online accounts

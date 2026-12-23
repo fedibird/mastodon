@@ -8,6 +8,11 @@ module Admin
     def index
       authorize :dashboard, :index?
 
+      if OnlineActivityMinute.enabled?
+        response.headers['Cache-Control'] = 'private, no-store'
+        @online_chart = Admin::OnlineActivityChart.new(hours: params[:online_hours], before: params[:online_before])
+      end
+
       @system_checks         = Admin::SystemCheck.perform
       @users_count           = User.count
       @pending_users_count   = User.pending.count

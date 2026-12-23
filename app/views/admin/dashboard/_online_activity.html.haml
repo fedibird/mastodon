@@ -1,0 +1,32 @@
+- labels = [t('admin.online_activity.streaming'), t('admin.online_activity.api'), t('admin.online_activity.reading'), t('admin.online_activity.interaction')]
+- latest = chart.rows.last if chart.rows.last&.first == chart.stop_minute - 1
+%section#online-activity.online-activity{ 'aria-labelledby': 'online-activity-title', data: { rows: chart.rows.to_json, start: chart.start_minute, size: chart.size, missing: t('admin.online_activity.missing') } }
+  .online-activity__header
+    %h4#online-activity-title= t('admin.online_activity.title')
+    %nav{ 'aria-label': t('admin.online_activity.period') }
+      - Admin::OnlineActivityChart::HOURS.each do |hours|
+        = link_to t('admin.online_activity.hours', count: hours), admin_dashboard_path(online_hours: hours, online_before: chart.selected_stop, anchor: 'online-activity'), 'aria-current': hours == chart.hours ? 'true' : nil
+  %p= t('admin.online_activity.description')
+  .online-activity__navigation
+    - if chart.previous_stop
+      = link_to t('admin.online_activity.previous'), admin_dashboard_path(online_hours: chart.hours, online_before: chart.previous_stop, anchor: 'online-activity')
+    - if chart.next_stop
+      = link_to t('admin.online_activity.next'), admin_dashboard_path(online_hours: chart.hours, online_before: chart.next_stop, anchor: 'online-activity')
+    = link_to t('admin.online_activity.latest'), admin_dashboard_path(online_hours: chart.hours, anchor: 'online-activity')
+  .online-activity__time
+    %time= Time.at(chart.start_minute * 60).utc.strftime('%m/%d %H:%M UTC')
+    %strong{ 'data-selected-time': true }
+    %time= Time.at((chart.stop_minute - 1) * 60).utc.strftime('%m/%d %H:%M UTC')
+  - if chart.rows.empty?
+    %p.online-activity__empty= t('admin.online_activity.empty')
+  - else
+    %input{ type: 'range', min: 0, max: chart.size - 1, value: chart.size - 1, hidden: true, 'aria-label': t('admin.online_activity.inspect') }
+    .online-activity__grid
+      - labels.each_with_index do |label, index|
+        .online-activity__card
+          .online-activity__heading
+            %span= label
+            %strong= latest ? number_with_delimiter(latest[index + 1]) : t('admin.online_activity.missing')
+          .online-activity__plot{ 'aria-hidden': 'true' }
+    %noscript= t('admin.online_activity.no_script')
+    %p= t('admin.online_activity.note', observed: chart.rows.size, total: chart.size)
