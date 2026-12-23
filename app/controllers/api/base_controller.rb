@@ -19,6 +19,7 @@ class Api::BaseController < ApplicationController
   before_action :require_authenticated_user!, if: :disallow_unauthenticated_api_access?
   before_action :require_not_suspended!
   before_action :set_cache_headers
+  after_action :record_online_activity, if: -> { OnlineActivity.enabled? }
 
   protect_from_forgery with: :null_session
 
@@ -124,6 +125,32 @@ class Api::BaseController < ApplicationController
 
   def params_slice(*keys)
     params.slice(*keys).permit(*keys)
+  end
+
+  def record_online_activity
+    # Use the already resolved token owner only. Never load an account for metrics.
+    return unless response.successful? && @current_resource_owner && doorkeeper_token&.accessible?
+
+    account_id = @current_resource_owner.account_id
+    OnlineActivity.record('api', account_id)
+    OnlineActivity.record('interaction', account_id) if interaction_request?
+    OnlineActivity.record('reading', account_id) if marker_advanced?
+  rescue StandardError
+    # Do not change an API response on a metrics failure.
+    nil
+  end
+
+  def interaction_request?
+    case controller_path
+    when 'api/v1/statuses', 'api/v1/statuses/favourites', 'api/v1/statuses/reblogs'
+      action_name == 'create'
+    when 'api/v1/statuses/emoji_reactions'
+      action_name == 'update'
+    end
+  end
+
+  def marker_advanced?
+    false
   end
 
   def verify_web_ui_token!

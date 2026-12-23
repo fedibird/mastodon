@@ -20,7 +20,7 @@
     "test:lint": "yarn run test:lint:js && yarn run test:lint:sass",
     "test:lint:js": "eslint --ext=js . --cache",
     "test:lint:sass": "sass-lint -v",
-    "test:streaming:unit": "node --test streaming/web_ui_domains.test.js streaming/external_boost.test.js streaming/external_feed.test.js streaming/filtering.test.js",
+    "test:streaming:unit": "node --test streaming/web_ui_domains.test.js streaming/external_boost.test.js streaming/external_feed.test.js streaming/filtering.test.js streaming/online_activity.test.js",
     "test:jest": "cross-env NODE_ENV=test jest --coverage"
   },
   "repository": {
@@ -48,7 +48,7 @@
       "<rootDir>/config/",
       "<rootDir>/log/",
       "<rootDir>/public/",
-      "<rootDir>/streaming/(external_boost|external_boost_stream|external_feed|external_feed_stream|filtering|hashtag_local|preferences_stream|web_ui_domains)[.]test[.]js$",
+      "<rootDir>/streaming/(external_boost|external_boost_stream|external_feed|external_feed_stream|filtering|hashtag_local|online_activity|preferences_stream|web_ui_domains)[.]test[.]js$",
       "<rootDir>/tmp/"
     ],
     "setupFiles": [
