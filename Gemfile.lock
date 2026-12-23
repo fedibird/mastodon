@@ -819,7 +819,7 @@ GEM
     unf_ext (0.0.9.1)
     unicode-display_width (2.6.0)
     uniform_notifier (1.18.0)
-    uri (1.1.1)
+    uri (1.1.4)
     useragent (0.16.11)
     validate_email (0.1.6)
       activemodel (>= 3.0)
