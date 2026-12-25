@@ -4,6 +4,7 @@ import { importFetchedStatus, importFetchedStatuses, importFetchedAccounts } fro
 import { submitMarkers } from './markers';
 import api, { getLinks } from 'mastodon/api';
 import { Map as ImmutableMap, List as ImmutableList } from 'immutable';
+import { strictWebUI } from 'mastodon/web_ui_origin';
 import compareId from 'mastodon/compare_id';
 import { usePendingItems as preferPendingItems, show_follow_button_on_timeline, show_subscribe_button_on_timeline } from 'mastodon/initial_state';
 import { externalFeedSession } from 'mastodon/external_feeds/session';
@@ -371,6 +372,24 @@ const finishExternalReconnect = (dispatch, getState, timelineId) => {
   restartExternalReconnect(dispatch, getState, timelineId);
 };
 
+// A short page need not be complete. Ask for one known id at the old
+// boundary of the gap, using the same request and the same page limit.
+const homeGapAnchor = (timelineId, timeline, params) => {
+  if (!strictWebUI || timelineId !== 'home' || params.max_id || params.only_media || timeline.get('window') || timeline.get('splitTimelineId')) {
+    return null;
+  }
+
+  const pending = timeline.get('pendingItems', ImmutableList());
+  const items = preferPendingItems || pending.size > 0 ? pending : timeline.get('items', ImmutableList());
+  const id = items.get(1);
+
+  if (items.first() !== null || id !== params.since_id || typeof window.BigInt !== 'function') {
+    return null;
+  }
+
+  return typeof id === 'string' && /^[1-9][0-9]{0,18}$/.test(id) ? id : null;
+};
+
 export function expandTimeline(timelineId, path, params = {}, done = noOp, options = {}) {
   return (dispatch, getState) => {
     const timeline = getState().getIn(['timelines', timelineId], ImmutableMap());
@@ -411,9 +430,13 @@ export function expandTimeline(timelineId, path, params = {}, done = noOp, optio
 
     dispatch(expandTimelineRequest(timelineId, isLoadingMore));
 
+    const anchor = homeGapAnchor(timelineId, timeline, params);
+    const loading = anchor && getState().getIn(['timelines', timelineId]);
+    const requestParams = anchor ? { ...params, since_id: String(window.BigInt(anchor) - window.BigInt(1)) } : params;
+
     let failure = null;
 
-    api(getState).get(path, { params }).then(response => {
+    api(getState).get(path, { params: requestParams }).then(response => {
       if (isStaleSplitTimeline(getState(), timelineId)) {
         failure = true;
         return;
@@ -430,25 +453,31 @@ export function expandTimeline(timelineId, path, params = {}, done = noOp, optio
       const held = movedSince ? heldTimelineIds(getState(), timelineId) : null;
       const next = getLinks(response).refs.find(link => link.rel === 'next');
       if (response.data) {
-        if ('statuses' in response.data && 'accounts' in response.data) {
-          const { statuses, referenced_statuses, accounts, relationships } = response.data;
-          const kept = movedSince ? protectStatusBodies(statuses, movedSince) : statuses;
-          const merged = movedSince ? timelineMergeRows(statuses, movedSince, held) : statuses;
+        const compact = 'statuses' in response.data && 'accounts' in response.data;
+        const rows = compact ? response.data.statuses : response.data;
+        // The overlap is a cursor only. Never import its old body or restore
+        // a deleted id. Let the existing range merge remove just this gap.
+        const statuses = anchor ? rows.filter(row => row.id !== anchor) : rows;
+        const kept = movedSince ? protectStatusBodies(statuses, movedSince) : statuses;
+        const merged = movedSince ? timelineMergeRows(statuses, movedSince, held) : statuses;
+
+        if (compact) {
+          const { referenced_statuses, accounts, relationships } = response.data;
           const references = movedSince ? protectStatusBodies(referenced_statuses, movedSince) : (referenced_statuses || []);
           dispatch(importFetchedAccounts(accounts));
           dispatch(importFetchedStatuses((kept || []).concat(references || [])));
           dispatch(fetchRelationshipsSuccess(relationships));
-          dispatch(expandTimelineSuccess(timelineId, merged, next ? next.uri : null, response.status === 206, isLoadingRecent, isLoadingMore, isLoadingRecent && preferPendingItems));
-          syncImmediateFeedFlights(getState);
         } else {
-          const statuses = response.data;
-          const kept = movedSince ? protectStatusBodies(statuses, movedSince) : statuses;
-          const merged = movedSince ? timelineMergeRows(statuses, movedSince, held) : statuses;
           dispatch(importFetchedStatuses(kept));
           dispatch(fetchRelationshipsFromStatuses(kept));
-          dispatch(expandTimelineSuccess(timelineId, merged, next ? next.uri : null, response.status === 206, isLoadingRecent, isLoadingMore, isLoadingRecent && preferPendingItems));
-          syncImmediateFeedFlights(getState);
         }
+
+        const reached = anchor && response.status === 200 && rows[rows.length - 1]?.id === anchor &&
+          loading === getState().getIn(['timelines', timelineId]) && merged.length === rows.length - 1 &&
+          !movedSince?.(anchor);
+        const page = reached ? [...merged, { id: anchor }] : merged;
+        dispatch(expandTimelineSuccess(timelineId, page, next ? next.uri : null, response.status === 206, isLoadingRecent, isLoadingMore, isLoadingRecent && preferPendingItems));
+        syncImmediateFeedFlights(getState);
       }
 
       if (timelineId === 'home') {
