@@ -3,7 +3,7 @@ jest.mock('../../web_ui_origin', () => ({ ...jest.requireActual('../../web_ui_or
 jest.mock('../importer', () => ({
   ...jest.requireActual('../importer'),
   importFetchedStatuses: jest.fn(() => ({ type: 'TEST_IMPORT' })),
-  importFetchedAccounts: () => ({ type: 'TEST_ACCOUNTS' }),
+  importFetchedAccounts: jest.fn(() => ({ type: 'TEST_ACCOUNTS' })),
 }));
 jest.mock('../markers', () => ({ submitMarkers: () => ({ type: 'TEST_MARKERS' }) }));
 
@@ -11,7 +11,8 @@ import { fromJS } from 'immutable';
 
 import api from '../../api';
 import timelines from '../../reducers/timelines';
-import { importFetchedStatuses } from '../importer';
+import { externalFeedSession } from '../../external_feeds/session';
+import { importFetchedAccounts, importFetchedStatuses } from '../importer';
 import { expandHomeTimeline, connectTimeline, disconnectTimeline, TIMELINE_UPDATE } from '../timelines';
 
 const anchor = '123456789012345678';
@@ -47,6 +48,7 @@ describe('verified entrance home catch-up', () => {
     }));
     api.mockReturnValue({ get });
     importFetchedStatuses.mockClear();
+    importFetchedAccounts.mockClear();
   });
 
   it.each([true, false])('closes just the leading gap on confirmed overlap (compact=%s)', async compact => {
@@ -55,6 +57,42 @@ describe('verified entrance home catch-up', () => {
     expect(get.mock.calls[0][1].params.since_id).toBe(beforeAnchor);
     expect(items()).toEqual([anchor, '70', null, '50']);
     expect(importFetchedStatuses).toHaveBeenCalledWith([]);
+  });
+
+  const compactPage = (statuses, references, during) => new Promise(resolve => {
+    dispatch(expandHomeTimeline({}, resolve));
+    if (during) during();
+    const accounts = [...statuses, ...references].map(row => ({ id: row.account }));
+    reply({ status: 200, headers: {}, data: { statuses, referenced_statuses: references, accounts, relationships: [] } });
+  });
+
+  it('does not import stale bodies and accounts from a boundary-only boost', async () => {
+    const boost = { id: anchor, reblog: '60', account: '1' };
+    const original = { id: '60', quote: '55', account: '2' };
+    const quote = { id: '55', account: '3' };
+    expect(await compactPage([boost], [original, quote])).toBeNull();
+    expect(importFetchedStatuses).toHaveBeenCalledWith([]);
+    expect(importFetchedAccounts).toHaveBeenCalledWith([]);
+    expect(items()[0]).toBe(anchor);
+  });
+
+  it('keeps shared references and the quote of a retained boost', async () => {
+    const overlap = { id: anchor, quote_id: '55', account: '1', reblog: '44' };
+    const fresh = { id: newer, reblog: '60', account: '2' };
+    const original = { id: '60', quote: '55', account: '3' };
+    const quote = { id: '55', account: '4' };
+    const unused = { id: '44', account: '5' };
+    expect(await compactPage([fresh, overlap], [quote, unused, original])).toBeNull();
+    expect(importFetchedStatuses).toHaveBeenCalledWith([fresh, quote, original]);
+    expect(importFetchedAccounts).toHaveBeenCalledWith([{ id: '2' }, { id: '4' }, { id: '3' }]);
+  });
+
+  it('preserves a live edit to a shared quote during ordinary refresh', async () => {
+    const overlap = { id: anchor, quote_id: '55', account: '1' };
+    const fresh = { id: newer, quote_id: '55', account: '2' };
+    const quote = { id: '55', account: '4' };
+    expect(await compactPage([fresh, overlap], [quote], () => externalFeedSession.noteStatus('55'))).toBeNull();
+    expect(importFetchedStatuses).toHaveBeenCalledWith([fresh]);
   });
 
   it('joins the old boundary and keeps a fresh gap while polling', async () => {

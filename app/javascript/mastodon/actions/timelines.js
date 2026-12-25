@@ -372,6 +372,33 @@ const finishExternalReconnect = (dispatch, getState, timelineId) => {
   restartExternalReconnect(dispatch, getState, timelineId);
 };
 
+// Mirror CompactStatusesSerializer's boost, quote and boosted quote links.
+// The boundary itself may also be a boost target, so index all primary rows.
+const compactHomeSources = (data, statuses) => {
+  const references = data.referenced_statuses || [];
+  const byId = new Map([...data.statuses, ...references].map(row => [row.id, row]));
+  const needed = new Set();
+  const authors = new Set();
+
+  for (const row of statuses) {
+    authors.add(row.account);
+    if (row.reblog) {
+      needed.add(row.reblog);
+      const boost = byId.get(row.reblog);
+      if (boost?.quote_id || boost?.quote) needed.add(boost.quote_id || boost.quote);
+    }
+    if (row.quote_id || row.quote) needed.add(row.quote_id || row.quote);
+  }
+
+  const related = references.filter(row => needed.has(row.id));
+  for (const row of related) authors.add(row.account);
+  return {
+    referenced_statuses: related,
+    accounts: data.accounts.filter(account => authors.has(account.id)),
+    relationships: (data.relationships || []).filter(relationship => authors.has(relationship.id)),
+  };
+};
+
 // A short page need not be complete. Ask for one known id at the old
 // boundary of the gap, using the same request and the same page limit.
 const homeGapAnchor = (timelineId, timeline, params) => {
@@ -431,6 +458,7 @@ export function expandTimeline(timelineId, path, params = {}, done = noOp, optio
     dispatch(expandTimelineRequest(timelineId, isLoadingMore));
 
     const anchor = homeGapAnchor(timelineId, timeline, params);
+    const streamClock = reconnectMarker?.streamClock ?? (anchor ? externalFeedSession.streamMarker() : null);
     const loading = anchor && getState().getIn(['timelines', timelineId]);
     const requestParams = anchor ? { ...params, since_id: String(window.BigInt(anchor) - window.BigInt(1)) } : params;
 
@@ -447,8 +475,8 @@ export function expandTimeline(timelineId, path, params = {}, done = noOp, optio
         return;
       }
 
-      const movedSince = reconnectMarker
-        ? (id) => externalFeedSession.statusMovedSince(id, reconnectMarker.streamClock)
+      const movedSince = streamClock !== null
+        ? (id) => externalFeedSession.statusMovedSince(id, streamClock)
         : null;
       const held = movedSince ? heldTimelineIds(getState(), timelineId) : null;
       const next = getLinks(response).refs.find(link => link.rel === 'next');
@@ -462,7 +490,9 @@ export function expandTimeline(timelineId, path, params = {}, done = noOp, optio
         const merged = movedSince ? timelineMergeRows(statuses, movedSince, held) : statuses;
 
         if (compact) {
-          const { referenced_statuses, accounts, relationships } = response.data;
+          const { referenced_statuses, accounts, relationships } = anchor && rows.length !== statuses.length
+            ? compactHomeSources(response.data, statuses)
+            : response.data;
           const references = movedSince ? protectStatusBodies(referenced_statuses, movedSince) : (referenced_statuses || []);
           dispatch(importFetchedAccounts(accounts));
           dispatch(importFetchedStatuses((kept || []).concat(references || [])));
