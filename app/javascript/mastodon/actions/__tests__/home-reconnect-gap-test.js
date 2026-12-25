@@ -13,7 +13,7 @@ import api from '../../api';
 import timelines from '../../reducers/timelines';
 import { externalFeedSession } from '../../external_feeds/session';
 import { importFetchedAccounts, importFetchedStatuses } from '../importer';
-import { expandHomeTimeline, connectTimeline, disconnectTimeline, TIMELINE_UPDATE } from '../timelines';
+import { expandHomeTimeline, connectTimeline, disconnectTimeline, markAsPartial, TIMELINE_UPDATE } from '../timelines';
 
 const anchor = '123456789012345678';
 const newer = '123456789012345679';
@@ -49,6 +49,32 @@ describe('verified entrance home catch-up', () => {
     api.mockReturnValue({ get });
     importFetchedStatuses.mockClear();
     importFetchedAccounts.mockClear();
+  });
+
+  it('ignores the old home cursor when leaving follow recommendations until the first page reloads', async () => {
+    dispatch(markAsPartial('home'));
+    const done = jest.fn();
+    dispatch(expandHomeTimeline({ maxId: anchor }, done));
+
+    expect(get).not.toHaveBeenCalled();
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(state.getIn(['timelines', 'home', 'isPartial'])).toBe(true);
+
+    await read([anchor], { reconnect: false });
+    expect(get.mock.calls[0][1].params.max_id).toBeUndefined();
+    expect(get.mock.calls[0][1].params.since_id).toBeUndefined();
+    expect(items()).toEqual([anchor]);
+    expect(state.getIn(['timelines', 'home', 'isPartial'])).toBe(false);
+  });
+
+  it.each(['items', 'pendingItems'])('keeps older pages available while a partial home has %s', async key => {
+    dispatch(markAsPartial('home'));
+    state = state.setIn(['timelines', 'home', key], fromJS([anchor]));
+    const done = new Promise(resolve => dispatch(expandHomeTimeline({ maxId: anchor }, resolve)));
+    expect(get.mock.calls[0][1].params.max_id).toBe(anchor);
+    reply({ status: 206, headers: {}, data: [{ id: beforeAnchor }] });
+    await done;
+    expect(state.getIn(['timelines', 'home', 'isPartial'])).toBe(true);
   });
 
   it.each([true, false])('closes just the leading gap on confirmed overlap (compact=%s)', async compact => {
