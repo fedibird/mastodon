@@ -434,7 +434,16 @@ export function expandTimeline(timelineId, path, params = {}, done = noOp, optio
       return;
     }
 
-    if (!params.max_id && !params.pinned && (timeline.get('items', ImmutableList()).size + timeline.get('pendingItems', ImmutableList()).size) > 0) {
+    const hasItems = timeline.get('items', ImmutableList()).size > 0 || timeline.get('pendingItems', ImmutableList()).size > 0;
+
+    // Leaving follow recommendations clears home before the list mounts.
+    // An old cursor could finish the reload with an empty page and stop polling.
+    if (timelineId === 'home' && isLoadingMore && timeline.get('isPartial') && !hasItems) {
+      done();
+      return;
+    }
+
+    if (!isLoadingMore && !params.pinned && hasItems) {
       const pendingId = newestLoadedId(timeline.get('pendingItems', ImmutableList()));
       const itemId = newestLoadedId(timeline.get('items', ImmutableList()));
       let sinceId = null;
