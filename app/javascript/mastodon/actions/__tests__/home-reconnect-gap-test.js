@@ -12,7 +12,7 @@ import { fromJS } from 'immutable';
 import api from '../../api';
 import timelines from '../../reducers/timelines';
 import { importFetchedStatuses } from '../importer';
-import { expandHomeTimeline, disconnectTimeline, TIMELINE_UPDATE } from '../timelines';
+import { expandHomeTimeline, connectTimeline, disconnectTimeline, TIMELINE_UPDATE } from '../timelines';
 
 const anchor = '123456789012345678';
 const newer = '123456789012345679';
@@ -41,6 +41,7 @@ describe('verified entrance home catch-up', () => {
       timelines: { home: { items: [anchor, '70', null, '50'], pendingItems: [], online: true } },
     });
     dispatch(disconnectTimeline('home'));
+    dispatch(connectTimeline('home'));
     get = jest.fn(() => new Promise(resolve => {
       reply = resolve;
     }));
@@ -56,11 +57,45 @@ describe('verified entrance home catch-up', () => {
     expect(importFetchedStatuses).toHaveBeenCalledWith([]);
   });
 
-  it('joins a fallback page with the old boundary without importing it twice', async () => {
+  it('joins the old boundary and keeps a fresh gap while polling', async () => {
+    dispatch(disconnectTimeline('home'));
     expect(await read([newer, anchor], { reconnect: false })).toBeNull();
     expect(get.mock.calls[0][1].params.since_id).toBe(beforeAnchor);
-    expect(items()).toEqual([newer, anchor, '70', null, '50']);
+    expect(items()).toEqual([null, newer, anchor, '70', null, '50']);
     expect(importFetchedStatuses).toHaveBeenCalledWith([{ id: newer }]);
+  });
+
+  it.each([0, 2])('keeps missing rows reachable after a fallback with %i new rows', async count => {
+    dispatch(disconnectTimeline('home'));
+    const early = ['123456789012345680', newer].slice(0, count);
+    const previous = [...early, anchor, '70', null, '50'];
+    expect(await read([...early, anchor], { reconnect: false })).toBeNull();
+    expect(items()).toEqual([null, ...previous]);
+    expect(state.getIn(['timelines', 'home', 'isPartial'])).toBe(false);
+
+    dispatch(connectTimeline('home'));
+    const page = Array.from({ length: 20 }, (_, i) => String(200 - i).padEnd(18, '0'));
+    expect(await read(page)).toBeNull();
+    expect(items()).toEqual([...page, null, ...previous]);
+
+    const missing = ['180000000000000000', '179000000000000000'];
+    const done = new Promise(resolve => dispatch(expandHomeTimeline({ maxId: page[19] }, resolve)));
+    const statuses = [...missing, previous[0]].map(id => ({ id }));
+    reply({ status: 200, headers: {}, data: { statuses, accounts: [], relationships: [] } });
+    expect(await done).toBeNull();
+    expect(items()).toEqual([...page, ...missing, ...previous]);
+  });
+
+  it('keeps distinct holes across consecutive full fallback pages', async () => {
+    dispatch(disconnectTimeline('home'));
+    const first = Array.from({ length: 20 }, (_, i) => String(200 - i).padEnd(18, '0'));
+    const second = Array.from({ length: 20 }, (_, i) => String(300 - i).padEnd(18, '0'));
+    expect(await read(first, { reconnect: false })).toBeNull();
+    expect(await read(second, { reconnect: false })).toBeNull();
+    expect(items()).toEqual([null, ...second, null, ...first, null, anchor, '70', null, '50']);
+    dispatch(connectTimeline('home'));
+    expect(await read([second[0]])).toBeNull();
+    expect(items()).toEqual([...second, null, ...first, null, anchor, '70', null, '50']);
   });
 
   it('keeps a real gap when 20 rows do not reach the anchor', async () => {
@@ -117,7 +152,6 @@ describe('verified entrance home catch-up', () => {
   });
 
   it('does not confirm a gap after another disconnect', async () => {
-    state = state.setIn(['timelines', 'home', 'online'], true);
     await read([anchor], { during: () => dispatch(disconnectTimeline('home')) });
     expect(items()[0]).toBeNull();
   });

@@ -472,11 +472,16 @@ export function expandTimeline(timelineId, path, params = {}, done = noOp, optio
           dispatch(fetchRelationshipsFromStatuses(kept));
         }
 
+        const current = anchor && getState().getIn(['timelines', timelineId]);
         const reached = anchor && response.status === 200 && rows[rows.length - 1]?.id === anchor &&
-          loading === getState().getIn(['timelines', timelineId]) && merged.length === rows.length - 1 &&
+          loading === current && merged.length === rows.length - 1 &&
           !movedSince?.(anchor);
         const page = reached ? [...merged, { id: anchor }] : merged;
-        dispatch(expandTimelineSuccess(timelineId, page, next ? next.uri : null, response.status === 206, isLoadingRecent, isLoadingMore, isLoadingRecent && preferPendingItems));
+        const success = expandTimelineSuccess(timelineId, page, next ? next.uri : null, response.status === 206, isLoadingRecent, isLoadingMore, isLoadingRecent && preferPendingItems);
+        // A poll can bridge the previous gap, but the next poll or reconnect
+        // may itself miss a page. Leave a new boundary until streaming resumes.
+        if (anchor && (!loading.get('online') || !current?.get('online'))) success.keepHeadGap = true;
+        dispatch(success);
         syncImmediateFeedFlights(getState);
       }
 
