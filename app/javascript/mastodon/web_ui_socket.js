@@ -25,11 +25,13 @@ export function openWebUISocket(base, token, isCurrent, callbacks) {
   let stopped = false;
   let disconnected = false;
   let wakePending = false;
+  let interrupted = false;
 
   function close() {
     stopped = true;
     window.clearTimeout(retry);
     window.clearTimeout(deadline);
+    window.removeEventListener('offline', onOffline);
     window.removeEventListener('online', wake);
     window.removeEventListener('pageshow', onPageShow);
     document.removeEventListener('visibilitychange', onVisibility);
@@ -38,8 +40,31 @@ export function openWebUISocket(base, token, isCurrent, callbacks) {
     previous?.close();
   }
 
+  function onOffline() {
+    interrupted = socket?.readyState === WebSocket.OPEN;
+  }
+
+  function notifyDisconnect() {
+    if (disconnected) return;
+    disconnected = true;
+    callbacks.disconnected();
+  }
+
   function wake() {
     if (stopped) return;
+    if (interrupted && socket?.readyState === WebSocket.OPEN && navigator.onLine) {
+      // A lost network can leave readyState OPEN long after the server
+      // discarded the subscription. Invalidate it before close: neither
+      // a missing close event nor a late frame may affect its successor.
+      if (!active()) return;
+      const previous = socket;
+      socket = undefined;
+      interrupted = false;
+      previous.close();
+      schedule(Math.random() * 500);
+      notifyDisconnect();
+      return;
+    }
     if (socket) {
       // Don't race the handshake. Expedite the next attempt if this one fails.
       if (socket.readyState !== WebSocket.OPEN) wakePending = true;
@@ -105,6 +130,7 @@ export function openWebUISocket(base, token, isCurrent, callbacks) {
     ws.onclose = event => {
       if (socket !== ws) return;
       socket = undefined;
+      interrupted = false;
       window.clearTimeout(deadline);
       if (!active()) return;
 
@@ -118,13 +144,11 @@ export function openWebUISocket(base, token, isCurrent, callbacks) {
       }
 
       // Start polling once per outage, including a failed initial handshake.
-      if (!disconnected) {
-        disconnected = true;
-        callbacks.disconnected();
-      }
+      notifyDisconnect();
     };
   }
 
+  window.addEventListener('offline', onOffline);
   window.addEventListener('online', wake);
   window.addEventListener('pageshow', onPageShow);
   document.addEventListener('visibilitychange', onVisibility);
