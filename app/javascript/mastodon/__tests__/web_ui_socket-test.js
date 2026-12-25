@@ -125,6 +125,73 @@ describe('verified entrance Streaming recovery', () => {
     expect(clients).toHaveLength(3);
   });
 
+  it.each(['online', 'visible', 'pageshow'])('replaces an apparently open socket once on %s after offline', signal => {
+    subscribe();
+    const other = { ...callbacks, onConnect: jest.fn(), onDisconnect: jest.fn(), onReceive: jest.fn() };
+    subscribe(other);
+    const previous = clients[0];
+    open(previous);
+    window.dispatchEvent(new Event('offline'));
+    jest.advanceTimersByTime(120000);
+    expect(clients).toHaveLength(1);
+
+    if (signal === 'visible') {
+      jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+    } else if (signal === 'pageshow') {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    } else {
+      window.dispatchEvent(new Event('online'));
+    }
+    expect(previous.close).toHaveBeenCalledTimes(1);
+    expect(callbacks.onDisconnect).toHaveBeenCalledTimes(1);
+    expect(other.onDisconnect).toHaveBeenCalledTimes(1);
+
+    // The previous transport may never report close, or report it late.
+    window.dispatchEvent(new Event('online'));
+    jest.advanceTimersByTime(500);
+    expect(clients).toHaveLength(2);
+    open(clients[1]);
+    expect(clients[1].send).toHaveBeenCalledTimes(1);
+    expect(callbacks.onConnect).toHaveBeenCalledTimes(2);
+    expect(other.onConnect).toHaveBeenCalledTimes(2);
+    const frame = { data: JSON.stringify({ stream: ['user'], event: 'update', payload: '{}' }) };
+    previous.onmessage(frame);
+    drop(previous);
+    window.dispatchEvent(new Event('online'));
+    clients[1].onmessage(frame);
+    expect(callbacks.onReceive).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(60000);
+    expect(callbacks.onDisconnect).toHaveBeenCalledTimes(1);
+    expect(clients).toHaveLength(2);
+  });
+
+  it('forgets the offline signal if a replacement already opened', () => {
+    subscribe();
+    open(clients[0]);
+    window.dispatchEvent(new Event('offline'));
+    drop(clients[0]);
+    jest.advanceTimersByTime(1000);
+    open(clients[1]);
+    window.dispatchEvent(new Event('online'));
+    jest.advanceTimersByTime(60000);
+    expect(clients[1].close).not.toHaveBeenCalled();
+    expect(clients).toHaveLength(2);
+  });
+
+  it.each(['dispose', 'stop', 'changed token', 'application close'])('cannot restart an interrupted socket after %s', reason => {
+    const dispose = subscribe();
+    open(clients[0]);
+    window.dispatchEvent(new Event('offline'));
+    if (reason === 'dispose') dispose();
+    if (reason === 'stop') stream.stopWebUIStream();
+    if (reason === 'changed token') token = 'replacement';
+    if (reason === 'application close') drop(clients[0], 4001);
+    window.dispatchEvent(new Event('online'));
+    jest.advanceTimersByTime(60000);
+    expect(clients).toHaveLength(1);
+  });
+
   it('consumes online during a handshake once and only on failure', () => {
     subscribe();
     window.dispatchEvent(new Event('online'));
