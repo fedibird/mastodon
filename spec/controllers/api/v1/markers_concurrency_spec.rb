@@ -12,13 +12,14 @@ RSpec.describe Api::V1::MarkersController, type: :controller do
 
   describe 'POST #create' do
     context 'when another request creates the marker after the lookup' do
-      let!(:winner) { Fabricate(:marker, user: user, timeline: 'home', last_read_id: 69_420) }
+      let(:timeline) { 'home' }
+      let!(:winner) { Fabricate(:marker, user: user, timeline: timeline, last_read_id: 69_420) }
 
       before do
         # Simulate the stale lookup, then exercise the real unique index and rollback.
         allow(controller).to receive(:current_user).and_return(user)
         allow(user.markers).to receive(:find_or_initialize_by).and_call_original
-        allow(user.markers).to receive(:find_or_initialize_by).with(timeline: 'home').and_return(user.markers.build(timeline: 'home'))
+        allow(user.markers).to receive(:find_or_initialize_by).with(timeline: timeline).and_return(user.markers.build(timeline: timeline))
       end
 
       it 'returns the persisted marker for an identical write' do
@@ -36,13 +37,20 @@ RSpec.describe Api::V1::MarkersController, type: :controller do
         expect(winner.reload.last_read_id).to eq 69_420
       end
 
-      it 'does not acknowledge a rolled-back change to another timeline' do
-        notifications = Fabricate(:marker, user: user, timeline: 'notifications', last_read_id: 10)
+      context 'when the second timeline conflicts' do
+        let(:timeline) { 'notifications' }
 
-        post :create, params: { notifications: { last_read_id: '20' }, home: { last_read_id: '69420' } }
+        it 'rolls back the earlier home update and does not acknowledge it' do
+          home = Fabricate(:marker, user: user, timeline: 'home', last_read_id: 10)
+          allow(user.markers).to receive(:find_or_initialize_by).with(timeline: 'home').and_return(home)
+          allow(home).to receive(:update!).and_call_original
 
-        expect(response).to have_http_status(409)
-        expect(notifications.reload.last_read_id).to eq 10
+          post :create, params: { home: { last_read_id: '20' }, notifications: { last_read_id: '69420' } }
+
+          expect(home).to have_received(:update!)
+          expect(response).to have_http_status(409)
+          expect(home.reload.last_read_id).to eq 10
+        end
       end
     end
 
