@@ -2,6 +2,8 @@ import { Map as ImmutableMap } from 'immutable';
 import api from '../../api';
 import { sessionLocked } from '../../web_ui_session';
 import { disconnectTimeline, TIMELINE_DELETE, TIMELINE_EXPIRE } from '../timelines';
+import { ACCOUNT_BLOCK_SUCCESS, ACCOUNT_MUTE_SUCCESS } from '../accounts';
+import { DOMAIN_BLOCK_SUCCESS } from '../domain_blocks';
 import { importFetchedStatuses } from '../importer';
 import conversations from '../../reducers/conversations';
 import {
@@ -130,6 +132,61 @@ describe('direct conversation recovery', () => {
     await reconnect();
     expect(get).toHaveBeenCalledTimes(1);
     expect(rows().map(row => row.id)).toEqual(['1']);
+  });
+
+  it('keeps live unread changes in either direction but accepts uncontested responses', async () => {
+    disconnect();
+    get.mockResolvedValue({ data: [item(2, 7, false)] });
+    const pending = reconnect();
+    dispatch(updateConversations(item(2, 7, true)));
+    await pending;
+    expect(rows()[0].unread).toBe(true);
+    disconnect();
+    await reconnect();
+    expect(rows()[0].unread).toBe(false);
+    get.mockResolvedValueOnce({ data: [item(2, 7, true)] });
+    disconnect();
+    await reconnect();
+    expect(rows()[0].unread).toBe(true);
+  });
+
+  it('preserves the initial null cursor when a live update races a second outage', async () => {
+    state = state.set('conversations', conversations(undefined, mountConversations()));
+    disconnect();
+    get.mockResolvedValueOnce({ data: [] });
+    const pending = reconnect();
+    dispatch(updateConversations(item(3)));
+    disconnect();
+    await pending;
+    get.mockResolvedValueOnce({ data: [item(3), item(2)] });
+    await reconnect();
+    expect(get.mock.calls[1][1].params.min_id).toBeUndefined();
+    expect(rows().map(row => row.id)).toEqual(['3', '2']);
+  });
+
+  it('removes a deleted nested quote before importing its parent', async () => {
+    disconnect();
+    const parent = item(3);
+    parent.last_status.quote = { id: '2' };
+    parent.last_status.quote_id = '2';
+    get.mockResolvedValueOnce({ data: [parent] });
+    const pending = reconnect();
+    dispatch({ type: TIMELINE_DELETE, id: '2' });
+    await pending;
+    expect(importFetchedStatuses).toHaveBeenCalledWith([{ id: '3', quote: null, quote_id: null }]);
+    expect(rows()[0].id).toBe('3');
+  });
+
+  it.each([ACCOUNT_BLOCK_SUCCESS, ACCOUNT_MUTE_SUCCESS, DOMAIN_BLOCK_SUCCESS])('excludes only affected rows on %s', async type => {
+    disconnect();
+    const blocked = { ...item(4), accounts: [{ id: '8', acct: 'a@blocked.test' }] };
+    get.mockResolvedValueOnce({ data: [blocked, item(2)] });
+    const pending = reconnect();
+    dispatch(updateConversations(item(3)));
+    dispatch({ type, relationship: { id: '8' }, accounts: [], domain: 'blocked.test' });
+    await pending;
+    expect(rows().map(row => row.id)).toEqual(['3', '2', '1']);
+    expect(importFetchedStatuses).toHaveBeenCalledWith([{ id: '2' }]);
   });
 
   it('preserves the gap after a failure and does not poll', async () => {

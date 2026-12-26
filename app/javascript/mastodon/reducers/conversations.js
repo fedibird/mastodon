@@ -50,9 +50,14 @@ const mergeConversations = (state, conversations) => {
   });
 };
 
-const clearRecovery = state => state.delete('gap').delete('removedStatuses');
+const clearRecovery = state => state.delete('gap').delete('removedStatuses').delete('excludedAccounts').delete('excludedDomains');
 
-const filterConversations = (state, accountIds) => {
+const filterConversations = (state, accountIds, domain) => {
+  if (state.has('gap')) {
+    state = state.update('excludedAccounts', ImmutableSet(), ids => ids.union(accountIds));
+    if (domain) state = state.update('excludedDomains', ImmutableSet(), domains => domains.add(domain));
+  }
+
   return state.update('items', list => list.filterNot(item => item.get('accounts').some(accountId => accountIds.includes(accountId))));
 };
 
@@ -73,7 +78,7 @@ export default function conversations(state = initialState, action) {
     // Preserve the original cursor across interrupted recovery; each outage
     // invalidates the previous request even when its cursor is unchanged.
     return state.delete('removedStatuses').set('gap', {
-      minId: state.get('gap')?.minId ?? state.getIn(['items', 0, 'last_status']) ?? (state.get('hasMore') ? null : '0'),
+      minId: state.has('gap') ? state.get('gap').minId : (state.getIn(['items', 0, 'last_status']) ?? (state.get('hasMore') ? null : '0')),
     });
   case CONVERSATIONS_RECOVERY_START:
     return state.set('removedStatuses', ImmutableSet());
@@ -101,9 +106,9 @@ export default function conversations(state = initialState, action) {
     }));
   case ACCOUNT_BLOCK_SUCCESS:
   case ACCOUNT_MUTE_SUCCESS:
-    return filterConversations(clearRecovery(state), [action.relationship.id]);
+    return filterConversations(state, [action.relationship.id]);
   case DOMAIN_BLOCK_SUCCESS:
-    return filterConversations(clearRecovery(state), action.accounts);
+    return filterConversations(state, action.accounts, action.domain);
   case CONVERSATIONS_DELETE_SUCCESS:
     return state.update('deleted', ids => ids.add(action.id))
       .update('items', list => list.filterNot(item => item.get('id') === action.id));
