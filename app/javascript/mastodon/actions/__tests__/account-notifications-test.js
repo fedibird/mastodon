@@ -82,7 +82,7 @@ describe('per-account notification settings', () => {
     post.mockRejectedValueOnce(error).mockResolvedValueOnce({ data: { ...before, notifying_reblogs: true } });
     await store.dispatch(toggleAccountNotification('1', 'notify_reblogs'));
     expect(store.getState().getIn(['relationships', '1']).toJS()).toEqual(before);
-    expect(actions).toContainEqual({ type: ACCOUNT_NOTIFICATIONS_FAIL, id: '1', error });
+    expect(actions).toContainEqual({ type: ACCOUNT_NOTIFICATIONS_FAIL, id: '1', field: 'notifying_reblogs', error });
     await store.dispatch(toggleAccountNotification('1', 'notify_reblogs'));
     expect(store.getState().getIn(['relationships', '1', 'requested'])).toBe(true);
     expect(store.getState().getIn(['relationships', '1', 'notifying_reblogs'])).toBe(true);

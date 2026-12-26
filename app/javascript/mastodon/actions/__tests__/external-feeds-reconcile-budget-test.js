@@ -208,6 +208,9 @@ describe('external feed reconcile budget', () => {
     expect(first.bodyIds).toBe(1);
     expect(first.historyGets).toBe(25);
     expect(first.duplicateMaxIds).toBe(0);
+    expect(get.mock.calls.filter(call => call[0] === '/api/v1/timelines/list/4').every(call => (
+      call[1].params.compact === true && call[1].params.limit === 40
+    ))).toBe(true);
     expect(settled).toBe(1);
     expect(listItems()[0]).toBe('5000');
     expect(listItems()[listItems().length - 1]).toBe('4001');
