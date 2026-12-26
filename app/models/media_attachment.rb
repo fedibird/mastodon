@@ -342,6 +342,9 @@ class MediaAttachment < ApplicationRecord
     true
   end
 
+  before_destroy :capture_cache_bust_targets, prepend: true
+  after_destroy_commit :enqueue_cache_bust
+
   after_commit :enqueue_processing, on: :create
   after_commit :reset_parent_cache, on: :update
 
@@ -514,6 +517,42 @@ class MediaAttachment < ApplicationRecord
     return stored if stored.present? && File.exist?(stored.to_s)
 
     nil
+  end
+
+  # Paperclip may lose the paths during destruction. Do not enqueue on rollback.
+  def capture_cache_bust_targets
+    @cache_bust_targets = nil
+    return unless CacheBuster.media_enabled?
+
+    if CacheBuster.media_endpoint
+      @cache_bust_targets = :attachment
+      return
+    end
+
+    @cache_bust_targets = self.class.attachment_definitions.keys.flat_map do |name|
+      attachment = public_send(name)
+      next [] if attachment.blank?
+
+      ([:original] | attachment.styles.keys).filter_map do |style|
+        path = attachment.url(style)
+        next if path.blank?
+
+        uri = Addressable::URI.parse(path)
+        path if uri.query.nil? || uri.query.match?(/\A(?:original_ext=\w+|\d+)\z/)
+      end
+    end.uniq
+  rescue StandardError => e
+    Rails.logger.warn "Media cache target collection failed (#{e.class})"
+  end
+
+  def enqueue_cache_bust
+    if @cache_bust_targets == :attachment
+      MediaCachePurgeWorker.perform_async(id.to_s)
+    elsif @cache_bust_targets.present?
+      CacheBusterWorker.push_bulk(@cache_bust_targets) { |path| [path] }
+    end
+  rescue StandardError => e
+    Rails.logger.warn "Media cache enqueue failed (#{e.class})"
   end
 
   def reset_parent_cache

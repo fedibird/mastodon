@@ -127,7 +127,12 @@ class Request
       # the HTTP client send, so a signing error is not a started request.
       request_options = @options.merge(headers: headers)
       @http_request_started_at = Time.now.utc
-      response = http_client.public_send(@verb, @url.to_s, request_options)
+      # HTTP.rb recognizes PURGE but does not expose a #purge convenience method.
+      response = if @verb == :purge
+                   http_client.request(:purge, @url.to_s, request_options)
+                 else
+                   http_client.public_send(@verb, @url.to_s, request_options)
+                 end
     rescue => e
       raise e.class, "#{e.message} on #{@url}", e.backtrace[0]
     end
