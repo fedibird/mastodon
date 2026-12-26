@@ -40,9 +40,13 @@ Allows quotes that are reachable to the original post, not dead copies.
 
 Allows you to create and manage groups, discover groups, a timeline dedicated to groups, and post to groups. You can join a group from your existing Fediverse account.
 
-### Posts expiry
+### Post expiry
 
-Posts can be made private when they expire. People who have favorited, bookmarked, or emoji-reacted to your posts will still be able to see them.
+When scheduling expiry, choose **Delete** or **Mark as expired**. Marking
+a post as expired hides it from normal timelines. On Fedibird, the author,
+people mentioned in the post and people who have favourited, bookmarked
+or reacted to it with an emoji may still be able to open it. The post's
+original visibility and other access checks still apply.
 
 ## Development environment
 

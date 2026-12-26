@@ -52,6 +52,7 @@ git diff --check
 
 ## Keeping the README current
 
+- Use the [documentation review checklist](docs/documentation_review.md) to check claims outside the generated block, including related guides and changes that touch no Markdown files.
 - After changing runtime pins, Gemfile constraints, package manifests or CI jobs, run `node script/check_readme.mjs --write` after the immutable Yarn install. Review and commit the generated block with its inputs. Never edit it by hand. Run `node script/check_readme.mjs --check` and `node --test spec/script/check_readme.test.mjs`. For a new input format, update the parser and its tests together.
 - Review the full diff for effects on users, administrators and developers. An LLM can draft changes outside the markers. Check setup commands, job scope, feature availability and Fedibird differences against the implementation. In the PR, give affected pages and evidence, or a reason for no change. Flag unknowns for a maintainer, especially deployment, privacy and interoperability claims.
 - Link to upstream for shared background and to the README for current versions. Keep Fedibird-specific instructions here. Distinguish development pins, declared constraints and CI targets. Cite the exact commit and successful jobs for verified results. Never infer production support or server minimums from a matrix or a client library.

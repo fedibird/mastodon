@@ -7,7 +7,7 @@ in Rails production or change the deployment tasks.
 
 ## Running the comparison
 
-Use a clean development checkout with [Node 24 and Corepack](webui_typescript.md#setup).
+Use a clean development checkout with [Node.js and Corepack](webui_typescript.md#setup).
 From the repository root, install the full dependency tree and run:
 
 ```sh
@@ -159,7 +159,8 @@ not a manifest allowlist. Missing or disallowed paths return a non-cacheable
 routes. If the CDN URL includes a path prefix, strip that prefix before
 forwarding the request to this origin. Preserve the cache and CORS headers.
 
-After the production Vite build, run this as a regular user with Node 24,
+After the production Vite build, run this as a regular user with
+[the recommended Node.js version](../README.md#development-environment),
 Chrome, an Nginx binary supporting `-e stderr` and its MIME table:
 
 ```sh

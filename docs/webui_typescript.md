@@ -22,8 +22,11 @@ Both Webpacker binstubs use the local `node_modules/.bin` path unless
 Yarn version check with checks for the pinned version and the node-modules
 linker. Remove this adapter when retiring Webpacker.
 
-To roll back, restore the previous revision in a clean checkout, confirm
-Yarn 1.22.22 via Corepack and run `yarn install --frozen-lockfile` there.
+To restore dependencies for an earlier revision, use a clean checkout of
+that revision. Check its Node.js and Yarn requirements and use its lockfile.
+For a revision that pins modern Yarn, verify `corepack yarn --version`
+against its `packageManager` and run `corepack yarn install --immutable`.
+Use `yarn install --frozen-lockfile` only for a revision using Yarn Classic.
 Keep the old compiled assets available while existing tabs may request them.
 
 ## Checks
