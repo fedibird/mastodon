@@ -78,7 +78,7 @@ class FetchOEmbedService
   def fetch!
     return if @endpoint_url.blank?
 
-    body = Request.new(:get, @endpoint_url).perform do |res|
+    body = Request.new(:get, @endpoint_url, **@options.slice(:follow)).perform do |res|
       res.code != 200 ? nil : res.body_with_limit
     end
 
@@ -90,7 +90,8 @@ class FetchOEmbedService
   def parse_for_format(body)
     case @format
     when :json
-      Oj.load(body, mode: :strict)&.with_indifferent_access
+      data = Oj.load(body, mode: :strict)
+      data.with_indifferent_access if data.is_a?(Hash)
     when :xml
       Ox.load(body, mode: :hash_no_attrs)&.with_indifferent_access&.dig(:oembed)
     end
