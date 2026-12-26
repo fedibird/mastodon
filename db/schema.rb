@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_21_060000) do
+ActiveRecord::Schema.define(version: 2026_12_24_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -2016,6 +2016,15 @@ create_table "managed_groups", force: :cascade do |t|
     t.datetime "updated_at", null: false
     t.index ["device_id"], name: "index_one_time_keys_on_device_id"
     t.index ["key_id"], name: "index_one_time_keys_on_key_id"
+  end
+
+  create_table "online_activity_minutes", id: false, force: :cascade do |t|
+    t.bigint "minute", null: false
+    t.integer "streaming", null: false
+    t.integer "api", null: false
+    t.integer "reading", null: false
+    t.integer "interaction", null: false
+    t.index ["minute"], name: "index_online_activity_minutes_on_minute", unique: true
   end
 
   create_table "personal_emoji_sets", force: :cascade do |t|
