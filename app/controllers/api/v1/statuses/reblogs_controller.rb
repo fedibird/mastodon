@@ -5,6 +5,7 @@ class Api::V1::Statuses::ReblogsController < Api::BaseController
 
   before_action -> { doorkeeper_authorize! :write, :'write:statuses' }
   before_action :require_user!
+  before_action :check_bridge, only: [:create, :destroy]
   before_action :set_reblog, only: [:create]
   before_action :set_circle, only: [:create], unless: :projection_target?
 
@@ -84,6 +85,10 @@ class Api::V1::Statuses::ReblogsController < Api::BaseController
   end
 
   private
+
+  def check_bridge
+    head :service_unavailable if Mastodon::ReboostBridge.standby?
+  end
 
   # E4-B. A projection is never handed to ReblogService. The owner's boost
   # becomes a share of the User's own link note, decided by the authenticated

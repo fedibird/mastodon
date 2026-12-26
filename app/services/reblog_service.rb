@@ -11,6 +11,11 @@ class ReblogService < BaseService
   # @option [Boolean] :with_rate_limit
   # @return [Status]
   def call(account, reblogged_status, options = {})
+    if Mastodon::ReboostBridge.enabled?
+      raise Mastodon::ReboostDisabledError, I18n.t('statuses.errors.reboost_disabled') if options[:reboost]
+      return LegacyReblogService.new.call(account, reblogged_status, options) if Mastodon::ReboostBridge.standby?
+    end
+
     reblogged_status = reblogged_status.reblog if reblogged_status.reblog?
     raise Mastodon::ValidationError, I18n.t('statuses.errors.unreleased_activity_object') if reblogged_status.ap_page?
     ExternalBridge::Guards.reject_target!(reblogged_status)
