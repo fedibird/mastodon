@@ -9,9 +9,11 @@ import 'cocoon-js-vanilla';
 import { initializeExternalServiceHelp } from '../mastodon/features/external_service_help/help';
 import { initializeFilterForms } from '../mastodon/features/filters/filter_form';
 import { initExternalServiceIconFallback } from '../mastodon/external_service_icon_fallback';
+import { guardLoginForm } from '../mastodon/login_form';
 import { createThemePreview } from '../mastodon/theme_preview';
 
 start();
+ready(guardLoginForm);
 initExternalServiceIconFallback();
 
 window.addEventListener('message', e => {
