@@ -235,8 +235,10 @@ GEM
       bigdecimal
       rexml
     crass (1.0.10)
-    css_parser (1.21.1)
+    css_parser (3.6.0)
       addressable
+      base64
+      ssrf_filter (~> 1.5)
     csv (3.3.5)
     date (3.5.1)
     debug_inspector (1.2.0)
@@ -544,10 +546,9 @@ GEM
     pkg-config (1.6.5)
     pp (0.6.4)
       prettyprint
-    premailer (1.27.0)
+    premailer (1.35.0)
       addressable
-      css_parser (>= 1.19.0)
-      htmlentities (>= 4.0.0)
+      css_parser (>= 3.1.0)
     premailer-rails (1.12.0)
       actionmailer (>= 3)
       net-smtp
@@ -772,6 +773,7 @@ GEM
       net-sftp (>= 2.1.2)
       net-ssh (>= 2.8.0)
       ostruct
+    ssrf_filter (1.6.0)
     stackprof (0.2.27)
     statsd-ruby (1.5.0)
     stoplight (3.0.2)
