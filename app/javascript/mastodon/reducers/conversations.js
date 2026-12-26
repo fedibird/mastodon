@@ -1,5 +1,7 @@
 import { Map as ImmutableMap, List as ImmutableList, Set as ImmutableSet } from 'immutable';
 import {
+  CONVERSATIONS_RECOVERY_START,
+  CONVERSATIONS_RECOVERY_END,
   CONVERSATIONS_RECOVERED,
   CONVERSATIONS_MOUNT,
   CONVERSATIONS_UNMOUNT,
@@ -12,7 +14,7 @@ import {
 } from '../actions/conversations';
 import { ACCOUNT_BLOCK_SUCCESS, ACCOUNT_MUTE_SUCCESS } from 'mastodon/actions/accounts';
 import { DOMAIN_BLOCK_SUCCESS } from 'mastodon/actions/domain_blocks';
-import { TIMELINE_DISCONNECT } from '../actions/timelines';
+import { TIMELINE_DELETE, TIMELINE_DISCONNECT, TIMELINE_EXPIRE } from '../actions/timelines';
 import compareId from '../compare_id';
 
 const initialState = ImmutableMap({
@@ -48,6 +50,8 @@ const mergeConversations = (state, conversations) => {
   });
 };
 
+const clearRecovery = state => state.delete('gap').delete('removedStatuses');
+
 const filterConversations = (state, accountIds) => {
   return state.update('items', list => list.filterNot(item => item.get('accounts').some(accountId => accountIds.includes(accountId))));
 };
@@ -68,17 +72,25 @@ export default function conversations(state = initialState, action) {
 
     // Preserve the original cursor across interrupted recovery; each outage
     // invalidates the previous request even when its cursor is unchanged.
-    return state.set('gap', {
+    return state.delete('removedStatuses').set('gap', {
       minId: state.get('gap')?.minId ?? state.getIn(['items', 0, 'last_status']) ?? (state.get('hasMore') ? null : '0'),
     });
+  case CONVERSATIONS_RECOVERY_START:
+    return state.set('removedStatuses', ImmutableSet());
+  case TIMELINE_DELETE:
+  case TIMELINE_EXPIRE:
+    if (!state.has('removedStatuses')) return state;
+    return state.update('removedStatuses', ids => ids.add(action.id).union(action.references || []));
+  case CONVERSATIONS_RECOVERY_END:
+    return state.delete('removedStatuses');
   case CONVERSATIONS_RECOVERED:
-    return mergeConversations(state, action.conversations).delete('gap');
+    return clearRecovery(mergeConversations(state, action.conversations));
   case CONVERSATIONS_UPDATE:
     return mergeConversations(state, [action.conversation]);
   case CONVERSATIONS_MOUNT:
     return state.update('mounted', count => count + 1);
   case CONVERSATIONS_UNMOUNT:
-    return state.get('mounted') === 1 ? state.delete('gap').set('mounted', 0) : state.update('mounted', count => count - 1);
+    return state.get('mounted') === 1 ? clearRecovery(state).set('mounted', 0) : state.update('mounted', count => count - 1);
   case CONVERSATIONS_READ:
     return state.update('items', list => list.map(item => {
       if (item.get('id') === action.id) {
@@ -89,9 +101,9 @@ export default function conversations(state = initialState, action) {
     }));
   case ACCOUNT_BLOCK_SUCCESS:
   case ACCOUNT_MUTE_SUCCESS:
-    return filterConversations(state.delete('gap'), [action.relationship.id]);
+    return filterConversations(clearRecovery(state), [action.relationship.id]);
   case DOMAIN_BLOCK_SUCCESS:
-    return filterConversations(state.delete('gap'), action.accounts);
+    return filterConversations(clearRecovery(state), action.accounts);
   case CONVERSATIONS_DELETE_SUCCESS:
     return state.update('deleted', ids => ids.add(action.id))
       .update('items', list => list.filterNot(item => item.get('id') === action.id));

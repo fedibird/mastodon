@@ -15,6 +15,8 @@ export const CONVERSATIONS_FETCH_SUCCESS = 'CONVERSATIONS_FETCH_SUCCESS';
 export const CONVERSATIONS_FETCH_FAIL    = 'CONVERSATIONS_FETCH_FAIL';
 export const CONVERSATIONS_UPDATE        = 'CONVERSATIONS_UPDATE';
 
+export const CONVERSATIONS_RECOVERY_START = 'CONVERSATIONS_RECOVERY_START';
+export const CONVERSATIONS_RECOVERY_END = 'CONVERSATIONS_RECOVERY_END';
 export const CONVERSATIONS_RECOVERED = 'CONVERSATIONS_RECOVERED';
 export const CONVERSATIONS_READ = 'CONVERSATIONS_READ';
 
@@ -39,7 +41,8 @@ export const markConversationRead = conversationId => (dispatch, getState) => {
   api(getState).post(`/api/v1/conversations/${conversationId}/read`);
 };
 
-const canImportConversation = (state, item, current) => {
+const canImportConversation = (state, item, current, fromRequest) => {
+  if (state.getIn(['conversations', 'removedStatuses'])?.has(item.last_status?.id)) return false;
   if (state.getIn(['conversations', 'deleted'])?.has(item.id)) return false;
 
   const previous = current?.get('last_status');
@@ -49,13 +52,14 @@ const canImportConversation = (state, item, current) => {
   // A removed latest status may legitimately expose an older one.
   if (!incoming || compareId(incoming, previous) < 0) return !!state.get('statuses') && !state.hasIn(['statuses', previous]);
 
-  return incoming !== previous || current.get('unread') || !item.unread;
+  // A live unread event can be an explicit change made on another device.
+  return !fromRequest || incoming !== previous || current.get('unread') || !item.unread;
 };
 
 const filterIncoming = (state, rows) => {
   const byId = new Map();
   state.getIn(['conversations', 'items']).forEach(row => byId.set(row.get('id'), row));
-  return rows.filter(item => canImportConversation(state, item, byId.get(item.id)));
+  return rows.filter(item => canImportConversation(state, item, byId.get(item.id), true));
 };
 
 const importConversations = (dispatch, conversations) => {
@@ -69,8 +73,9 @@ export const recoverConversations = () => async (dispatch, getState) => {
   const gap = getState().getIn(['conversations', 'gap']);
   const token = getState().getIn(['meta', 'access_token']);
   const current = () => !sessionLocked() && getState().getIn(['meta', 'access_token']) === token && getState().getIn(['conversations', 'gap']) === gap;
-  if (!gap || !token || !current()) return;
+  if (!gap || !token || !current() || getState().hasIn(['conversations', 'removedStatuses'])) return;
 
+  dispatch({ type: CONVERSATIONS_RECOVERY_START });
   const rows = new Map();
   let cursor = gap.minId;
   try {
@@ -78,8 +83,10 @@ export const recoverConversations = () => async (dispatch, getState) => {
     // an absolute Link URL or advance past an unfilled gap on failure.
     while (current()) {
       const params = { min_id: cursor || undefined, limit: PAGE_SIZE };
-      const { data } = await api(getState).get('/api/v1/conversations', { params });
-      if (!current()) return;
+      const response = await api(getState).get('/api/v1/conversations', { params }).catch(() => null);
+      // Keep the cursor for the next reconnect, without polling on failure.
+      if (!response || !current()) return;
+      const { data } = response;
 
       data.forEach(item => rows.set(item.id, item));
       if (!cursor || data.length < PAGE_SIZE) break;
@@ -87,15 +94,14 @@ export const recoverConversations = () => async (dispatch, getState) => {
       if (!next || compareId(next, cursor) <= 0) return;
       cursor = next;
     }
-  } catch {
-    // Leave the gap for the next reconnect. No polling while disconnected.
-    return;
-  }
 
-  if (!current()) return;
-  const conversations = filterIncoming(getState(), Array.from(rows.values()));
-  if (conversations.length) importConversations(dispatch, conversations);
-  dispatch({ type: CONVERSATIONS_RECOVERED, conversations });
+    if (!current()) return;
+    const conversations = filterIncoming(getState(), Array.from(rows.values()));
+    if (conversations.length) importConversations(dispatch, conversations);
+    dispatch({ type: CONVERSATIONS_RECOVERED, conversations });
+  } finally {
+    if (getState().getIn(['conversations', 'gap']) === gap) dispatch({ type: CONVERSATIONS_RECOVERY_END });
+  }
 };
 
 export const expandConversations = ({ maxId } = {}) => (dispatch, getState) => {
@@ -141,7 +147,7 @@ export const expandConversationsFail = error => ({
 export const updateConversations = conversation => (dispatch, getState) => {
   const state = getState();
   const current = state.getIn(['conversations', 'items']).find(row => row.get('id') === conversation.id);
-  if (!canImportConversation(state, conversation, current)) return;
+  if (!canImportConversation(state, conversation, current, false)) return;
 
   dispatch(importFetchedAccounts(conversation.accounts));
 

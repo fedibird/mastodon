@@ -1,7 +1,7 @@
 import { Map as ImmutableMap } from 'immutable';
 import api from '../../api';
 import { sessionLocked } from '../../web_ui_session';
-import { disconnectTimeline } from '../timelines';
+import { disconnectTimeline, TIMELINE_DELETE, TIMELINE_EXPIRE } from '../timelines';
 import { importFetchedStatuses } from '../importer';
 import conversations from '../../reducers/conversations';
 import {
@@ -90,6 +90,24 @@ describe('direct conversation recovery', () => {
     await pending;
     expect(importFetchedStatuses).not.toHaveBeenCalled();
     expect(rows()).toHaveLength(1);
+  });
+
+  it.each([TIMELINE_DELETE, TIMELINE_EXPIRE])('does not reimport a removed status on %s', async type => {
+    disconnect();
+    get.mockResolvedValue({ data: [item(3), item(2)] });
+    const pending = reconnect();
+    dispatch(updateConversations(item(2)));
+    dispatch({ type, id: '2', references: [] });
+    await pending;
+    expect(importFetchedStatuses).toHaveBeenCalledWith([{ id: '3' }]);
+    expect(rows()[0].id).toBe('3');
+  });
+
+  it('accepts a later explicit unread event for the same status', () => {
+    dispatch({ type: CONVERSATIONS_READ, id: '1' });
+    expect(rows()[0].unread).toBe(false);
+    dispatch(updateConversations(item(1)));
+    expect(rows()[0].unread).toBe(true);
   });
 
   it('fills an initially empty list and leaves the pagination state alone', async () => {
