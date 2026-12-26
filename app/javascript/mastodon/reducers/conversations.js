@@ -1,5 +1,8 @@
-import { Map as ImmutableMap, List as ImmutableList } from 'immutable';
+import { Map as ImmutableMap, List as ImmutableList, Set as ImmutableSet } from 'immutable';
 import {
+  CONVERSATIONS_RECOVERY_START,
+  CONVERSATIONS_RECOVERY_END,
+  CONVERSATIONS_RECOVERED,
   CONVERSATIONS_MOUNT,
   CONVERSATIONS_UNMOUNT,
   CONVERSATIONS_FETCH_REQUEST,
@@ -11,13 +14,15 @@ import {
 } from '../actions/conversations';
 import { ACCOUNT_BLOCK_SUCCESS, ACCOUNT_MUTE_SUCCESS } from 'mastodon/actions/accounts';
 import { DOMAIN_BLOCK_SUCCESS } from 'mastodon/actions/domain_blocks';
+import { TIMELINE_DELETE, TIMELINE_DISCONNECT, TIMELINE_EXPIRE } from '../actions/timelines';
 import compareId from '../compare_id';
 
 const initialState = ImmutableMap({
   items: ImmutableList(),
   isLoading: false,
   hasMore: true,
-  mounted: false,
+  mounted: 0,
+  deleted: ImmutableSet(),
 });
 
 const conversationToMap = item => ImmutableMap({
@@ -27,57 +32,32 @@ const conversationToMap = item => ImmutableMap({
   last_status: item.last_status ? item.last_status.id : null,
 });
 
-const updateConversation = (state, item) => state.update('items', list => {
-  const index   = list.findIndex(x => x.get('id') === item.id);
-  const newItem = conversationToMap(item);
+const mergeConversations = (state, conversations) => {
+  if (conversations.length === 0) return state;
 
-  if (index === -1) {
-    return list.unshift(newItem);
-  } else {
-    return list.set(index, newItem);
-  }
-});
+  return state.update('items', list => {
+    const byId = new Map();
+    list.forEach(row => byId.set(row.get('id'), row));
+    conversations.forEach(item => byId.set(item.id, conversationToMap(item)));
 
-const expandNormalizedConversations = (state, conversations, next, isLoadingRecent) => {
-  let items = ImmutableList(conversations.map(conversationToMap));
+    return ImmutableList(Array.from(byId.values())).sortBy(row => row.get('last_status'), (a, b) => {
+      if (a === null || b === null) {
+        return Number(a === null) - Number(b === null);
+      }
 
-  return state.withMutations(mutable => {
-    if (!items.isEmpty()) {
-      mutable.update('items', list => {
-        list = list.map(oldItem => {
-          const newItemIndex = items.findIndex(x => x.get('id') === oldItem.get('id'));
-
-          if (newItemIndex === -1) {
-            return oldItem;
-          }
-
-          const newItem = items.get(newItemIndex);
-          items = items.delete(newItemIndex);
-
-          return newItem;
-        });
-
-        list = list.concat(items);
-
-        return list.sortBy(x => x.get('last_status'), (a, b) => {
-          if(a === null || b === null) {
-            return -1;
-          }
-
-          return compareId(a, b) * -1;
-        });
-      });
-    }
-
-    if (!next && !isLoadingRecent) {
-      mutable.set('hasMore', false);
-    }
-
-    mutable.set('isLoading', false);
+      return compareId(b, a);
+    });
   });
 };
 
-const filterConversations = (state, accountIds) => {
+const clearRecovery = state => state.delete('gap').delete('removedStatuses').delete('excludedAccounts').delete('excludedDomains');
+
+const filterConversations = (state, accountIds, domain) => {
+  if (state.has('gap')) {
+    state = state.update('excludedAccounts', ImmutableSet(), ids => ids.union(accountIds));
+    if (domain) state = state.update('excludedDomains', ImmutableSet(), domains => domains.add(domain));
+  }
+
   return state.update('items', list => list.filterNot(item => item.get('accounts').some(accountId => accountIds.includes(accountId))));
 };
 
@@ -88,13 +68,34 @@ export default function conversations(state = initialState, action) {
   case CONVERSATIONS_FETCH_FAIL:
     return state.set('isLoading', false);
   case CONVERSATIONS_FETCH_SUCCESS:
-    return expandNormalizedConversations(state, action.conversations, action.next, action.isLoadingRecent);
+    return mergeConversations(state, action.conversations).withMutations(mutable => {
+      if (!action.next && !action.isLoadingRecent) mutable.set('hasMore', false);
+      mutable.set('isLoading', false);
+    });
+  case TIMELINE_DISCONNECT:
+    if (action.timeline !== 'direct' || !state.get('mounted')) return state;
+
+    // Preserve the original cursor across interrupted recovery; each outage
+    // invalidates the previous request even when its cursor is unchanged.
+    return state.delete('removedStatuses').set('gap', {
+      minId: state.has('gap') ? state.get('gap').minId : (state.getIn(['items', 0, 'last_status']) ?? (state.get('hasMore') ? null : '0')),
+    });
+  case CONVERSATIONS_RECOVERY_START:
+    return state.set('removedStatuses', ImmutableSet());
+  case TIMELINE_DELETE:
+  case TIMELINE_EXPIRE:
+    if (!state.has('removedStatuses')) return state;
+    return state.update('removedStatuses', ids => ids.add(action.id).union(action.references || []));
+  case CONVERSATIONS_RECOVERY_END:
+    return state.delete('removedStatuses');
+  case CONVERSATIONS_RECOVERED:
+    return clearRecovery(mergeConversations(state, action.conversations));
   case CONVERSATIONS_UPDATE:
-    return updateConversation(state, action.conversation);
+    return mergeConversations(state, [action.conversation]);
   case CONVERSATIONS_MOUNT:
     return state.update('mounted', count => count + 1);
   case CONVERSATIONS_UNMOUNT:
-    return state.update('mounted', count => count - 1);
+    return state.get('mounted') === 1 ? clearRecovery(state).set('mounted', 0) : state.update('mounted', count => count - 1);
   case CONVERSATIONS_READ:
     return state.update('items', list => list.map(item => {
       if (item.get('id') === action.id) {
@@ -107,9 +108,10 @@ export default function conversations(state = initialState, action) {
   case ACCOUNT_MUTE_SUCCESS:
     return filterConversations(state, [action.relationship.id]);
   case DOMAIN_BLOCK_SUCCESS:
-    return filterConversations(state, action.accounts);
+    return filterConversations(state, action.accounts, action.domain);
   case CONVERSATIONS_DELETE_SUCCESS:
-    return state.update('items', list => list.filterNot(item => item.get('id') === action.id));
+    return state.update('deleted', ids => ids.add(action.id))
+      .update('items', list => list.filterNot(item => item.get('id') === action.id));
   default:
     return state;
   }
