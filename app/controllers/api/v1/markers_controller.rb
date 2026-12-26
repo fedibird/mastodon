@@ -12,7 +12,7 @@ class Api::V1::MarkersController < Api::BaseController
   end
 
   def create
-    Marker.transaction do
+    Marker.transaction(requires_new: true) do
       @markers = {}
 
       resource_params.each_pair do |timeline, timeline_params|
@@ -22,11 +22,29 @@ class Api::V1::MarkersController < Api::BaseController
     end
 
     render json: serialize_map(@markers)
+  rescue ActiveRecord::RecordNotUnique => e
+    raise unless e.cause.is_a?(PG::UniqueViolation) && e.cause.result.error_field(PG::Result::PG_DIAG_CONSTRAINT_NAME) == 'index_markers_on_user_id_and_timeline'
+
+    render_concurrent_create
   rescue ActiveRecord::StaleObjectError
-    render json: { error: 'Conflict during update, please try again' }, status: 409
+    render_conflict
   end
 
   private
+
+  def render_concurrent_create
+    # The entire write rolled back. Only acknowledge positions already stored for every requested timeline.
+    requested = resource_params.to_h
+    @markers = current_user.markers.where(timeline: requested.keys).index_by(&:timeline)
+
+    return render_conflict unless requested.all? { |timeline, attrs| @markers[timeline] && @markers[timeline].last_read_id.to_s == attrs[:last_read_id].to_s }
+
+    render json: serialize_map(@markers)
+  end
+
+  def render_conflict
+    render json: { error: 'Conflict during update, please try again' }, status: 409
+  end
 
   def serialize_map(map)
     serialized = {}
