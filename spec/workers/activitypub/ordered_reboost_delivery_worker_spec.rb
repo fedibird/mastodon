@@ -19,6 +19,28 @@ RSpec.describe ActivityPub::OrderedReboostDeliveryWorker do
     )
   end
 
+  it 'waits for Undo on every attempt, including when the old boost is already gone' do
+    inbox = 'https://example.com/inbox'
+    events = []
+    responses = [503, 202, 503, 410, 202]
+    stub_request(:post, inbox).to_return do |request|
+      code = responses.shift
+      events << [JSON.parse(request.body).fetch('type'), code]
+      { status: code }
+    end
+
+    2.times do
+      expect { described_class.new.perform(operation.id, inbox) }.to raise_error(Mastodon::UnexpectedResponseError)
+    end
+    described_class.new.perform(operation.id, inbox)
+
+    expect(events).to eq [
+      ['Undo', 503],
+      ['Undo', 202], ['Announce', 503],
+      ['Undo', 410], ['Announce', 202]
+    ]
+  end
+
   it 'attempts Undo before Announce on the same inbox' do
     order = []
     delivery = instance_double(ActivityPub::DeliveryWorker)
