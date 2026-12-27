@@ -37,7 +37,7 @@ RSpec.describe ActivityPub::OrderedReboostDeliveryWorker do
     expect(events).to eq [
       ['Undo', 503],
       ['Undo', 202], ['Announce', 503],
-      ['Undo', 410], ['Announce', 202],
+      ['Undo', 410], ['Announce', 202]
     ]
   end
 
