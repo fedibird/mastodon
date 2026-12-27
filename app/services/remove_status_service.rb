@@ -11,7 +11,7 @@ class RemoveStatusService < BaseService
   def self.discard_remote_reblog!(wrapper)
     Status.transaction do
       wrapper.discard! unless wrapper.discarded?
-      Notification.where(activity: wrapper, type: ['reblog', nil]).each(&:destroy!)
+      Notification.where(activity: wrapper, type: ['reblog', nil]).find_each(&:destroy!)
     end
   end
 
