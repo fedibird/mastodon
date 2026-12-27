@@ -967,8 +967,53 @@ RSpec.describe ActivityPub::Activity::Announce do
       end
     end
 
+    def notice_for(wrapper)
+      Notification.find_or_create_by!(activity: wrapper, account: status.account, from_account: sender, type: 'reblog')
+    end
+
+    it 'retires the old notice before feed cleanup, even if removal has to retry' do
+      first = announce(first_uri, 1.minute.ago.iso8601)
+      notice = notice_for(first)
+      allow(StatusPin).to receive(:find_by).and_raise(Mastodon::RaceConditionError)
+
+      expect { undo(first_uri) }.to raise_error(Mastodon::RaceConditionError)
+      expect(Status.unscoped.find(first.id)).to be_discarded
+      expect(Notification.exists?(notice.id)).to be false
+
+      allow(StatusPin).to receive(:find_by).and_call_original
+      undo(first_uri)
+      expect(Status.unscoped.exists?(first.id)).to be false
+    end
+
+    it 'retires legacy notices on a preserved wrapper and keeps other activities intact' do
+      first = announce(first_uri, 1.minute.ago.iso8601)
+      notice = notice_for(first)
+      notice.update_column(:type, nil)
+      unrelated = Notification.create!(activity: first, account: sender, from_account: status.account, type: 'update')
+      Fabricate(:report, account: status.account, target_account: sender, status_ids: [first.id])
+
+      2.times { undo(first_uri) }
+
+      expect(Status.unscoped.find(first.id)).to be_discarded
+      expect(Notification.exists?(notice.id)).to be false
+      expect(Notification.exists?(unrelated.id)).to be true
+    end
+
+    it 'keeps a replacement notice through a late Undo for the retained old id' do
+      first = announce(first_uri, 10.minutes.ago.iso8601)
+      old_notice = notice_for(first)
+      Fabricate(:report, account: status.account, target_account: sender, status_ids: [first.id])
+      travel(301.seconds) { announce(next_uri, Time.current.iso8601) }
+      new_notice = notice_for(sender.statuses.find_by!(uri: next_uri))
+
+      expect(Notification.exists?(old_notice.id)).to be false
+      undo(first_uri)
+      expect(Notification.exists?(new_notice.id)).to be true
+    end
+
     it 'rolls back the discard when saving the replacement fails' do
       first = announce(first_uri, 10.minutes.ago.iso8601)
+      old_notice = notice_for(first)
       allow(Status).to receive(:create!).and_raise(ActiveRecord::RecordInvalid)
 
       travel 301.seconds do
@@ -976,6 +1021,7 @@ RSpec.describe ActivityPub::Activity::Announce do
       end
 
       expect(sender.statuses.find_by!(reblog: status)).to eq first
+      expect(Notification.exists?(old_notice.id)).to be true
       expect(ReboostAnnounceState.current_for(sender.id, status.id).uri).to eq first_uri
     end
 

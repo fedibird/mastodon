@@ -475,7 +475,7 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
 
   def commit_wrapper!(previous, hold)
     ApplicationRecord.transaction do
-      previous&.discard!
+      RemoveStatusService.discard_remote_reblog!(previous) if previous
       @status = Status.create!(@params)
       attach_mentions(@status)
       if previous
