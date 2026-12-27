@@ -2,5 +2,4 @@
 
 module Reboost
   COOLDOWN_SECONDS = 300
-  FEDERATION_GAP = 10.seconds
 end

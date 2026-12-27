@@ -14,6 +14,7 @@ class Reboost::FederationWorker
   sidekiq_options queue: 'push', retry: 8
 
   def perform(operation_id)
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     with_redis_lock("reboost:federation:#{operation_id}") do
       operation = ReboostOperation.find_by(id: operation_id)
       return if operation.nil? || operation.state == 'completed'
@@ -41,7 +42,8 @@ class Reboost::FederationWorker
         undo_enqueued_at: operation.undo_payload.present? ? queued_at : operation.undo_enqueued_at
       )
       gap = operation.removal_finished_at ? (queued_at - operation.removal_finished_at).round(3) : nil
-      Reboost::Log.emit('federated', operation_id: operation.id, gap_seconds: gap, shared_inboxes: shared.size, undo_only: (undo_inboxes - shared).size, announce_only: (announce_inboxes - undo_inboxes).size)
+      worker_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
+      Reboost::Log.emit('federated', operation_id: operation.id, gap_seconds: gap, worker_ms: worker_ms, shared_inboxes: shared.size, undo_only: (undo_inboxes - shared).size, announce_only: (announce_inboxes - undo_inboxes).size)
     end
   end
 
