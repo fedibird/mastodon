@@ -1,7 +1,7 @@
 // @ts-check
 
 import { streamingBase, strictWebUI } from 'mastodon/web_ui_origin';
-import { checkWebUISession, sessionLocked } from './web_ui_session';
+import { checkWebUISession, sessionLocked, watchingWebUISession } from './web_ui_session';
 import { openWebUISocket } from './web_ui_socket';
 import WebSocketClient from '@gamestdio/websocket';
 
@@ -9,6 +9,13 @@ import WebSocketClient from '@gamestdio/websocket';
  * @type {WebSocketClient | ReturnType<typeof openWebUISocket> | undefined}
  */
 let sharedConnection;
+
+// A pending retry in the legacy client survives close(). A watched viewer
+// needs the same cancellable timer on either entrance.
+const useManagedSocket = () => strictWebUI || watchingWebUISession();
+
+/** @type {Set<() => void>} */
+const eventSourceDisposers = new Set();
 
 /**
  * @typedef Subscription
@@ -135,7 +142,7 @@ const releaseSubscription = subscription => {
   removeSubscription(subscription);
   detachSubscription(subscription);
 
-  if (strictWebUI && subscriptions.length === 0) {
+  if (useManagedSocket() && subscriptions.length === 0) {
     sharedConnection?.close();
     sharedConnection = undefined;
   }
@@ -248,6 +255,7 @@ export const stopWebUIStream = () => {
   sharedConnection?.close();
   sharedConnection = undefined;
   subscriptions.slice().forEach(releaseSubscription);
+  eventSourceDisposers.forEach(dispose => dispose());
 };
 
 /**
@@ -285,7 +293,7 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
      * @param {Args} args
      */
     const accept = (fn, ...args) => {
-      if (!disposed && typeof fn === 'function') {
+      if (!disposed && !sessionLocked() && typeof fn === 'function') {
         fn(...args);
       }
     };
@@ -299,6 +307,8 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
       },
 
       disconnected () {
+        if (disposed || sessionLocked()) return;
+        checkWebUISession();
         accept(onDisconnect);
       },
 
@@ -307,12 +317,13 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
       },
     });
 
-    return () => {
+    const dispose = () => {
       if (disposed) {
         return;
       }
 
       disposed = true;
+      eventSourceDisposers.delete(dispose);
 
       try {
         if (typeof onDispose === 'function') {
@@ -322,6 +333,8 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
         connection.close();
       }
     };
+    eventSourceDisposers.add(dispose);
+    return dispose;
   }
 
   const subscription = {
@@ -342,7 +355,7 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
 
   if (!sharedConnection) {
     const isCurrent = () => !sessionLocked() && getState().getIn(['meta', 'access_token']) === accessToken;
-    sharedConnection = strictWebUI
+    sharedConnection = useManagedSocket()
       ? openWebUISocket(streamingAPIBaseURL, accessToken, isCurrent, sharedCallbacks)
       : /** @type {WebSocketClient} */ (createConnection(streamingAPIBaseURL, accessToken, '', sharedCallbacks));
   } else if (sharedConnection.readyState === WebSocketClient.OPEN) {
