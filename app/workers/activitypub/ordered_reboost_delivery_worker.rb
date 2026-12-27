@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # One inbox, one job. Only a 2xx Undo permits Announce. Transient failures
-# raise so Sidekiq retries that same inbox from Undo. Other inboxes have
+# raise so Sidekiq retries the unfinished step. Other inboxes have
 # their own jobs. Announce is sent only when the replacement is still the
 # live local wrapper.
 class ActivityPub::OrderedReboostDeliveryWorker
@@ -18,13 +18,36 @@ class ActivityPub::OrderedReboostDeliveryWorker
     return if operation.nil? || operation.undo_payload.blank?
 
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    key = "reboost:undo_accepted:#{operation.id}:#{Digest::SHA256.hexdigest(inbox_url)}"
+    resumed = RedisConfiguration.with { |redis| redis.get(key) == '1' }
+    return unless resumed || accept_undo(operation, inbox_url, started)
+
+    begin
+      deliver_announce(operation, inbox_url, started, resumed)
+    rescue StandardError
+      # A repeated Undo can return 404/410 after successful removal. Keep
+      # progress only for failed pairs, beyond the eight normal retries.
+      RedisConfiguration.with { |redis| redis.set(key, '1', ex: 1.day.to_i) }
+      raise
+    end
+  end
+
+  private
+
+  def accept_undo(operation, inbox_url, started)
     delivered = ActivityPub::DeliveryWorker.new.perform_for_reboost(operation.undo_payload, operation.account_id, inbox_url)
-    return Reboost::Log.emit('undo_rejected', operation_id: operation.id) if delivered == :rejected
+    if delivered == :rejected
+      Reboost::Log.emit('undo_rejected', operation_id: operation.id)
+      return false
+    end
 
     raise UndoNotDelivered, inbox_url unless delivered == :accepted
 
     Reboost::Log.emit('undo_attempt_ok', operation_id: operation.id, inbox: inbox_url, milliseconds: elapsed_ms(started))
+    true
+  end
 
+  def deliver_announce(operation, inbox_url, started, resumed)
     operation.reload
     status = Status.find_by(id: operation.new_status_id)
     return if %w(cancelled failed).include?(operation.state) || status.nil? || !status.local?
@@ -36,10 +59,8 @@ class ActivityPub::OrderedReboostDeliveryWorker
 
     raise AnnounceNotDelivered, inbox_url unless announced == :accepted
 
-    Reboost::Log.emit('announce_after_undo', operation_id: operation.id, inbox: inbox_url, milliseconds: elapsed_ms(started))
+    Reboost::Log.emit('announce_after_undo', operation_id: operation.id, inbox: inbox_url, resumed: resumed, milliseconds: elapsed_ms(started))
   end
-
-  private
 
   def elapsed_ms(started)
     ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round

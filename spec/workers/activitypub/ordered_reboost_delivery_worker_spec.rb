@@ -30,13 +30,27 @@ RSpec.describe ActivityPub::OrderedReboostDeliveryWorker do
     expect(Reboost::Log).to have_received(:emit).with('undo_rejected', operation_id: operation.id)
   end
 
-  it 'restarts from Undo after a transient failure at either step' do
+  it 'stops on a permanent Announce rejection after an accepted Undo' do
+    inbox = 'https://example.com/inbox'
+    stub_request(:post, inbox).to_return({ status: 202 }, { status: 410 })
+    allow(Reboost::Log).to receive(:emit)
+
+    described_class.new.perform(operation.id, inbox)
+
+    expect(a_request(:post, inbox)).to have_been_made.twice
+    expect(Reboost::Log).to have_received(:emit).with('announce_rejected', operation_id: operation.id)
+    expect(Reboost::Log).not_to have_received(:emit).with('announce_after_undo', any_args)
+  end
+
+  it 'retries only the unfinished step and scopes Undo acceptance to one inbox' do
     inbox = 'https://example.com/inbox'
     requests = []
-    responses = [503, 202, 503, 202, 202]
+    other = 'https://example.com/other'
+    stub_request(:post, other).to_return(status: 410)
+    responses = [503, 202, 503]
     stub_request(:post, inbox).to_return do |request|
       requests << JSON.parse(request.body).fetch('type')
-      { status: responses.shift }
+      { status: responses.shift || 202 }
     end
 
     2.times do
@@ -44,7 +58,9 @@ RSpec.describe ActivityPub::OrderedReboostDeliveryWorker do
     end
     described_class.new.perform(operation.id, inbox)
 
-    expect(requests).to eq %w(Undo Undo Announce Undo Announce)
+    described_class.new.perform(operation.id, other)
+    expect(a_request(:post, other).with(body: operation.undo_payload)).to have_been_made.once
+    expect(requests).to eq %w(Undo Undo Announce Announce)
   end
 
   it 'attempts Undo before Announce on the same inbox' do
