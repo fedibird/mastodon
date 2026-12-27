@@ -2,7 +2,7 @@ const originalSocket = window.WebSocket;
 const originalFetch = window.fetch;
 const origin = window.location.origin.replace(/^http/, 'ws');
 
-describe('verified entrance Streaming recovery', () => {
+describe.each(['canonical', 'additional'])('%s entrance Streaming recovery', entrance => {
   let marker, stream, session, clients, token, state, callbacks;
 
   function subscribe(handlers = callbacks) {
@@ -26,7 +26,7 @@ describe('verified entrance Streaming recovery', () => {
     marker = document.createElement('meta');
     marker.name = 'web-ui-canonical-origin';
     marker.content = 'https://canonical.example';
-    document.head.append(marker);
+    if (entrance === 'additional') document.head.append(marker);
     clients = [];
     window.WebSocket = class {
 
@@ -46,6 +46,10 @@ describe('verified entrance Streaming recovery', () => {
     callbacks = { onConnect: jest.fn(), onDisconnect: jest.fn(), onReceive: jest.fn() };
     stream = require('../stream');
     session = require('../web_ui_session');
+    if (entrance === 'canonical') {
+      window.fetch = jest.fn().mockResolvedValue({ status: 200 });
+      session.watchWebUISession(() => token, stream.stopWebUIStream);
+    }
   });
 
   afterEach(() => {
@@ -218,6 +222,35 @@ describe('verified entrance Streaming recovery', () => {
     window.dispatchEvent(new Event('online'));
     jest.advanceTimersByTime(60000);
     expect(clients).toHaveLength(1);
+  });
+
+  it('keeps fallback streams out of strict mode and closes them on lock', async () => {
+    const originalSource = window.EventSource;
+    const source = { close: jest.fn(), addEventListener: jest.fn() };
+    window.EventSource = jest.fn(() => source);
+    try {
+      state = { getIn: ([, key]) => key === 'access_token' ? token : window.location.origin };
+      if (entrance === 'additional') {
+        expect(() => subscribe()).toThrow(TypeError);
+        expect(window.EventSource).not.toHaveBeenCalled();
+        return;
+      }
+      const dispose = subscribe();
+      window.fetch.mockResolvedValue({ status: 401, json: async () => ({ error: 'Invalid access token' }) });
+      source.onerror();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(session.sessionLocked()).toBe(true);
+      expect(source.close).toHaveBeenCalledTimes(1);
+      source.onopen();
+      source.onerror();
+      dispose();
+      expect(callbacks.onConnect).not.toHaveBeenCalled();
+      expect(callbacks.onDisconnect).toHaveBeenCalledTimes(1);
+      expect(source.close).toHaveBeenCalledTimes(1);
+    } finally {
+      window.EventSource = originalSource;
+    }
   });
 
   it('cancels pending work when the entrance rejects this session', async () => {

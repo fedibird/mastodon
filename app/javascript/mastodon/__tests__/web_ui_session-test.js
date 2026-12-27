@@ -1,7 +1,7 @@
 const originalFetch = window.fetch;
 const rejection = () => ({ status: 401, json: async () => ({ error: 'Invalid access token' }) });
 
-describe('additional WebUI entrance session', () => {
+describe.each(['canonical', 'additional'])('%s WebUI session', entrance => {
   let marker, token, lock, check, session;
 
   beforeEach(() => {
@@ -10,7 +10,7 @@ describe('additional WebUI entrance session', () => {
     marker = document.createElement('meta');
     marker.name = 'web-ui-canonical-origin';
     marker.content = 'https://canonical.example';
-    document.head.append(marker);
+    if (entrance === 'additional') document.head.append(marker);
     window.fetch = jest.fn().mockResolvedValue(rejection());
     token = 'test-credential';
     lock = jest.fn();
@@ -31,12 +31,7 @@ describe('additional WebUI entrance session', () => {
     jest.useRealTimers();
   });
 
-  it('leaves legacy and anonymous documents alone', async () => {
-    marker.remove();
-    start();
-    await check();
-    document.head.append(marker);
-    jest.resetModules();
+  it('leaves anonymous documents alone', async () => {
     token = null;
     start();
     await check();

@@ -1,15 +1,14 @@
-import { strictWebUI } from './web_ui_origin';
-
 // One viewer per document. Never transfer a token (or a logout command) to
 // another tab: it may already belong to a different session.
 let locked = false;
 let check;
 
+export const watchingWebUISession = () => Boolean(check);
 export const sessionLocked = () => locked;
 export const checkWebUISession = () => check?.();
 
 export function watchWebUISession(readToken, lock) {
-  if (!strictWebUI || check) return;
+  if (check) return;
 
   const token = readToken();
   if (!token) return;
