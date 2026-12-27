@@ -1,5 +1,6 @@
 const originalSocket = window.WebSocket;
 const originalFetch = window.fetch;
+const settleRequests = () => new Promise(resolve => jest.requireActual('timers').setImmediate(resolve));
 const origin = window.location.origin.replace(/^http/, 'ws');
 
 describe.each(['canonical', 'additional'])('%s entrance Streaming recovery', entrance => {
@@ -63,13 +64,15 @@ describe.each(['canonical', 'additional'])('%s entrance Streaming recovery', ent
     jest.useRealTimers();
   });
 
-  it('bounds long outages, wakes once on network return and resets after open', () => {
+  it('bounds long outages, wakes once on network return and resets after open', async () => {
     subscribe();
     const other = { ...callbacks, onConnect: jest.fn(), onDisconnect: jest.fn() };
     const remove = subscribe(other);
     open(clients[0]);
     for (let i = 0; i < 50; i++) {
       drop(clients[i]);
+      // Let the credential check clear its own timeout before advancing.
+      await settleRequests();
       jest.advanceTimersToNextTimer();
       expect(clients).toHaveLength(i + 2);
     }
@@ -238,8 +241,7 @@ describe.each(['canonical', 'additional'])('%s entrance Streaming recovery', ent
       const dispose = subscribe();
       window.fetch.mockResolvedValue({ status: 401, json: async () => ({ error: 'Invalid access token' }) });
       source.onerror();
-      await Promise.resolve();
-      await Promise.resolve();
+      await settleRequests();
       expect(session.sessionLocked()).toBe(true);
       expect(source.close).toHaveBeenCalledTimes(1);
       source.onopen();

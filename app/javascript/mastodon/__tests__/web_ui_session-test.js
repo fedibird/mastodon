@@ -76,6 +76,23 @@ describe.each(['canonical', 'additional'])('%s WebUI session', entrance => {
     expect(lock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['Bearer realm="Doorkeeper", error="invalid_token", error_description="アクセストークンが無効です"', 'アクセストークンが無効です', true],
+    ['Bearer realm="Doorkeeper", error="invalid_token"', 'The access token is invalid', true],
+    ['Bearer realm="Doorkeeper", error="invalid_token"', undefined, false],
+    ['Bearer realm="Doorkeeper", error="invalid_scope"', 'other', false],
+    ['Basic realm="Proxy", error="invalid_token"', 'other', false],
+  ])('checks the challenge and JSON error for %s (%s)', async (challenge, error, expired) => {
+    start();
+    window.fetch.mockResolvedValue({
+      status: 401,
+      headers: { get: name => name === 'WWW-Authenticate' ? challenge : null },
+      json: async () => ({ error }),
+    });
+    await check();
+    expect(session.sessionLocked()).toBe(expired);
+  });
+
   it('discards a late rejection when the viewer changes', async () => {
     start();
     const pending = check();

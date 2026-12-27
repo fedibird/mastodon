@@ -48,9 +48,16 @@ export function watchWebUISession(readToken, lock) {
         cache: 'no-store',
         signal: controller.signal,
       });
-      // Only the explicit token rejection from Api::BaseController is
-      // conclusive. A proxy's HTML challenge, offline error or 5xx isn't.
-      expired = response.status === 401 && (await response.json()).error === 'Invalid access token';
+      // Api::BaseController uses a fixed error. Doorkeeper localizes the
+      // body, so require its Bearer challenge as well as a JSON error.
+      if (response.status === 401) {
+        const { error } = await response.json();
+        const challenge = response.headers?.get('WWW-Authenticate') || '';
+        expired = error === 'Invalid access token' || (
+          typeof error === 'string' && error.length > 0 &&
+          /^Bearer\s+realm="Doorkeeper",\s*error="invalid_token"(?:,|$)/.test(challenge)
+        );
+      }
     } catch {
       // Retry on the next signal. Never turn a transport error into logout.
     } finally {
