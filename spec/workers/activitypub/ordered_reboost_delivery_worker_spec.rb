@@ -19,38 +19,14 @@ RSpec.describe ActivityPub::OrderedReboostDeliveryWorker do
     )
   end
 
-  it 'stops on a permanent Undo rejection without retrying or announcing' do
+  it 'waits for Undo on every attempt, including when the old boost is already gone' do
     inbox = 'https://example.com/inbox'
-    stub_request(:post, inbox).to_return(status: 410)
-    allow(Reboost::Log).to receive(:emit)
-
-    described_class.new.perform(operation.id, inbox)
-
-    expect(a_request(:post, inbox)).to have_been_made.once
-    expect(Reboost::Log).to have_received(:emit).with('undo_rejected', operation_id: operation.id)
-  end
-
-  it 'stops on a permanent Announce rejection after an accepted Undo' do
-    inbox = 'https://example.com/inbox'
-    stub_request(:post, inbox).to_return({ status: 202 }, { status: 410 })
-    allow(Reboost::Log).to receive(:emit)
-
-    described_class.new.perform(operation.id, inbox)
-
-    expect(a_request(:post, inbox)).to have_been_made.twice
-    expect(Reboost::Log).to have_received(:emit).with('announce_rejected', operation_id: operation.id)
-    expect(Reboost::Log).not_to have_received(:emit).with('announce_after_undo', any_args)
-  end
-
-  it 'retries only the unfinished step and scopes Undo acceptance to one inbox' do
-    inbox = 'https://example.com/inbox'
-    requests = []
-    other = 'https://example.com/other'
-    stub_request(:post, other).to_return(status: 410)
-    responses = [503, 202, 503]
+    events = []
+    responses = [503, 202, 503, 410, 202]
     stub_request(:post, inbox).to_return do |request|
-      requests << JSON.parse(request.body).fetch('type')
-      { status: responses.shift || 202 }
+      code = responses.shift
+      events << [JSON.parse(request.body).fetch('type'), code]
+      { status: code }
     end
 
     2.times do
@@ -58,18 +34,20 @@ RSpec.describe ActivityPub::OrderedReboostDeliveryWorker do
     end
     described_class.new.perform(operation.id, inbox)
 
-    described_class.new.perform(operation.id, other)
-    expect(a_request(:post, other).with(body: operation.undo_payload)).to have_been_made.once
-    expect(requests).to eq %w(Undo Undo Announce Announce)
+    expect(events).to eq [
+      ['Undo', 503],
+      ['Undo', 202], ['Announce', 503],
+      ['Undo', 410], ['Announce', 202],
+    ]
   end
 
   it 'attempts Undo before Announce on the same inbox' do
     order = []
     delivery = instance_double(ActivityPub::DeliveryWorker)
     allow(ActivityPub::DeliveryWorker).to receive(:new).and_return(delivery)
-    allow(delivery).to receive(:perform_for_reboost) do |json, _account_id, inbox|
+    allow(delivery).to receive(:perform) do |json, _account_id, inbox|
       order << [json.include?('Undo') ? :undo : :announce, inbox]
-      :accepted
+      true
     end
 
     described_class.new.perform(operation.id, 'https://remote.example/inbox')
@@ -82,7 +60,7 @@ RSpec.describe ActivityPub::OrderedReboostDeliveryWorker do
     delivery = instance_double(ActivityPub::DeliveryWorker)
     allow(ActivityPub::DeliveryWorker).to receive(:new).and_return(delivery)
     calls = 0
-    allow(delivery).to receive(:perform_for_reboost) do
+    allow(delivery).to receive(:perform) do
       calls += 1
       raise Mastodon::UnexpectedResponseError if calls == 1
     end
@@ -98,9 +76,9 @@ RSpec.describe ActivityPub::OrderedReboostDeliveryWorker do
     delivery = instance_double(ActivityPub::DeliveryWorker)
     allow(ActivityPub::DeliveryWorker).to receive(:new).and_return(delivery)
     calls = 0
-    allow(delivery).to receive(:perform_for_reboost) do
+    allow(delivery).to receive(:perform) do
       calls += 1
-      calls == 1 ? :accepted : :suppressed
+      calls == 1
     end
 
     expect { described_class.new.perform(operation.id, 'https://remote.example/inbox') }.to raise_error(described_class::AnnounceNotDelivered)
@@ -111,33 +89,33 @@ RSpec.describe ActivityPub::OrderedReboostDeliveryWorker do
   it 'does not announce when Undo delivery is suppressed' do
     delivery = instance_double(ActivityPub::DeliveryWorker)
     allow(ActivityPub::DeliveryWorker).to receive(:new).and_return(delivery)
-    allow(delivery).to receive(:perform_for_reboost).and_return(:suppressed)
+    allow(delivery).to receive(:perform).and_return(false)
 
     expect { described_class.new.perform(operation.id, 'https://remote.example/inbox') }.to raise_error(described_class::UndoNotDelivered)
 
-    expect(delivery).to have_received(:perform_for_reboost).once
+    expect(delivery).to have_received(:perform).once
   end
 
   it 'does not announce after Undo when the replacement was removed' do
     boost.discard
     delivery = instance_double(ActivityPub::DeliveryWorker)
     allow(ActivityPub::DeliveryWorker).to receive(:new).and_return(delivery)
-    allow(delivery).to receive(:perform_for_reboost).and_return(:accepted)
+    allow(delivery).to receive(:perform).and_return(true)
 
     described_class.new.perform(operation.id, 'https://remote.example/inbox')
 
-    expect(delivery).to have_received(:perform_for_reboost).once.with('{"type":"Undo"}', account.id, 'https://remote.example/inbox')
+    expect(delivery).to have_received(:perform).once.with('{"type":"Undo"}', account.id, 'https://remote.example/inbox')
   end
 
   it 'does not announce a cancelled replacement' do
     operation.update!(state: 'cancelled', error_code: 'unreblogged')
     delivery = instance_double(ActivityPub::DeliveryWorker)
     allow(ActivityPub::DeliveryWorker).to receive(:new).and_return(delivery)
-    allow(delivery).to receive(:perform_for_reboost).and_return(:accepted)
+    allow(delivery).to receive(:perform).and_return(true)
 
     described_class.new.perform(operation.id, 'https://other.example/inbox')
 
-    expect(delivery).to have_received(:perform_for_reboost).once.with('{"type":"Undo"}', account.id, 'https://other.example/inbox')
+    expect(delivery).to have_received(:perform).once.with('{"type":"Undo"}', account.id, 'https://other.example/inbox')
     expect(operation.reload.state).to eq 'cancelled'
   end
 
@@ -145,10 +123,10 @@ RSpec.describe ActivityPub::OrderedReboostDeliveryWorker do
     operation.update!(new_status_id: nil)
     delivery = instance_double(ActivityPub::DeliveryWorker)
     allow(ActivityPub::DeliveryWorker).to receive(:new).and_return(delivery)
-    allow(delivery).to receive(:perform_for_reboost).and_return(:accepted)
+    allow(delivery).to receive(:perform).and_return(true)
 
     described_class.new.perform(operation.id, 'https://remote.example/inbox')
 
-    expect(delivery).to have_received(:perform_for_reboost).once.with('{"type":"Undo"}', account.id, 'https://remote.example/inbox')
+    expect(delivery).to have_received(:perform).once.with('{"type":"Undo"}', account.id, 'https://remote.example/inbox')
   end
 end

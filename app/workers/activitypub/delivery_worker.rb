@@ -95,14 +95,6 @@ class ActivityPub::DeliveryWorker
     end
   end
 
-  # A terminal HTTP rejection also finishes a regular delivery job. It
-  # cannot authorize the next activity in an ordered pair.
-  def perform_for_reboost(json, source_account_id, inbox_url, options = {})
-    return :suppressed unless perform(json, source_account_id, inbox_url, options)
-
-    response_successful?(@http_response) ? :accepted : :rejected
-  end
-
   private
 
   def replacement_owns_undo?(account_id)
