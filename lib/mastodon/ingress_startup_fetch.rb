@@ -12,6 +12,13 @@ class Mastodon::IngressStartupFetch < Sidekiq::BasicFetch
     raise 'Unexpected Sidekiq fetch configuration' unless Sidekiq::VERSION == '8.1.8' && config[:fetch_class].nil?
 
     config[:fetch_class] = self
+    # Capsule#fetcher memoizes lazily. Initialize it before launching threads
+    # so all processors share one admission window, even on parallel runtimes.
+    config.on(:startup) do
+      config.capsules.each_value do |capsule|
+        raise 'Unexpected cached Sidekiq fetcher' unless capsule.fetcher.instance_of?(self)
+      end
+    end
   end
 
   def initialize(capsule)

@@ -16,6 +16,7 @@ RSpec.describe Mastodon::IngressStartupFetch do
     described_class.install!(config)
     capsule.queues = queues
     capsule.concurrency = concurrency
+    config[:lifecycle_events][:startup].each(&:call)
     capsule.fetcher
   end
 
@@ -23,6 +24,12 @@ RSpec.describe Mastodon::IngressStartupFetch do
     config[:fetch_class] = Sidekiq::BasicFetch
     expect { described_class.install!(config) }.to raise_error(RuntimeError)
     expect(config[:fetch_class]).to eq Sidekiq::BasicFetch
+  end
+
+  it 'rejects a fetcher cached before server startup' do
+    capsule.fetcher
+    described_class.install!(config)
+    expect { config[:lifecycle_events][:startup].each(&:call) }.to raise_error(RuntimeError, /cached/)
   end
 
   it 'does not restrict dedicated, unknown or smaller capsules' do
@@ -42,7 +49,7 @@ RSpec.describe Mastodon::IngressStartupFetch do
     workers = {}
     spawn_lane = lambda do
       gate = Queue.new
-      workers[Thread.new { replies << [Thread.current, fetch.queues_cmd] while gate.pop }] = gate
+      workers[Thread.new { replies << [Thread.current, capsule.fetcher.queues_cmd] while gate.pop }] = gate
     end
     50.times { spawn_lane.call }
     sample = lambda do
