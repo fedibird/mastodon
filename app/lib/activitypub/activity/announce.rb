@@ -50,7 +50,7 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
       run.call
     else
       with_redis_lock(Reboost::AnnounceLock.activity_key(@account.id, @json['id'])) do
-        with_redis_lock(Reboost::AnnounceLock.key(@account.id, @original_status.id), &run)
+        with_redis_lock(Reboost::AnnounceLock.key(@account.id, @original_status.id), lock_acquirer: Reboost::AnnounceLock, &run)
       end
     end
 
