@@ -407,7 +407,7 @@ const startWorker = (workerId) => {
 
   /**
    * @param {any} req
-   * @return {string}
+   * @return {string|undefined}
    */
   const channelNameFromPath = req => {
     const { path, query } = req;
@@ -567,6 +567,11 @@ const startWorker = (workerId) => {
       return;
     }
 
+    if (!Array.isArray(req.scopes)) {
+      reject(streamingError('Missing access token', 401));
+      return;
+    }
+
     // The `read` scope has the highest priority, if the token has it
     // then it can access all streams
     const requiredScopes = ['read'];
@@ -679,9 +684,16 @@ const startWorker = (workerId) => {
       return;
     }
 
-    accountFromRequest(req, alwaysRequireAuth).then(() => checkScopes(req, channelNameFromPath(req))).then(() => {
+    accountFromRequest(req, alwaysRequireAuth).then(async () => {
+      const channelName = channelNameFromPath(req);
+
+      if (!channelName) {
+        httpNotFound(res);
+        return;
+      }
+
+      await checkScopes(req, channelName);
       subscribeHttpToSystemChannel(req, res);
-    }).then(() => {
       next();
     }).catch(err => {
       next(err);
