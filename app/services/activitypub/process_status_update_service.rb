@@ -42,7 +42,6 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     @account       = status.account
     @media_attachments_changed = false
     @poll_changed = false
-    @request_id = request_id
     @delivery = delivery
     @newly_explicit_mentions = []
 
@@ -344,7 +343,7 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     return if href.blank?
 
     account   = ActivityPub::TagManager.instance.uri_to_resource(href, Account)
-    account ||= ActivityPub::FetchRemoteAccountService.new.call(href, request_id: @request_id)
+    account ||= ActivityPub::FetchRemoteAccountService.new.call(href)
     return if account.nil?
 
     mention = existing.find { |item| item.account_id == account.id }
