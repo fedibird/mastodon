@@ -14,5 +14,6 @@ This does not limit jobs per second. Inspect the ingress_startup begin and
 end events, queue age and process heartbeats. Disable by removing the
 setting or setting it to false before the next start.
 
-Run `bundle exec rspec spec/lib/mastodon/ingress_startup_fetch_spec.rb`
+Run `bundle exec rspec --options /dev/null spec/lib/mastodon/ingress_startup_fetch_spec.rb`
 to exercise the actual fetcher with in-memory queues and a simulated clock.
+The options override skips the project-wide Rails seed hooks for this isolated run.

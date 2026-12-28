@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'open3'
 require 'sidekiq'
 require 'sidekiq/config'
 require 'sidekiq/capsule'
@@ -9,7 +10,8 @@ module Mastodon; end
 require_relative '../../../lib/mastodon/ingress_startup_fetch'
 
 RSpec.describe Mastodon::IngressStartupFetch do
-  let(:config) { Sidekiq::Config.new }
+  # Config copies its defaults shallowly. Never share hooks across examples.
+  let(:config) { Sidekiq::Config.new(lifecycle_events: { startup: [] }) }
   let(:capsule) { config.default_capsule }
 
   def configure(queues, concurrency)
@@ -32,12 +34,33 @@ RSpec.describe Mastodon::IngressStartupFetch do
     expect { config[:lifecycle_events][:startup].each(&:call) }.to raise_error(RuntimeError, /cached/)
   end
 
+  it 'does not register a fetcher when the setting is absent or false' do
+    middleware = File.expand_path('../../../lib/mastodon/sidekiq_middleware.rb', __dir__)
+    script = 'module Mastodon; end; module Sidekiq; def self.configure_server; abort "unexpected hook"; end; end; load ARGV.fetch(0)'
+    [nil, 'false'].each do |value|
+      output, status = Open3.capture2e({ 'SIDEKIQ_INGRESS_STARTUP_LIMIT' => value }, RbConfig.ruby, '-e', script, middleware)
+      expect(status).to be_success, output
+    end
+  end
+
   it 'does not restrict dedicated, unknown or smaller capsules' do
-    [%w(distribution), %w(reboost_delivery reboost_federation), %w(ingress), described_class::QUEUES].each do |list|
+    [[%w(distribution), 5], [%w(reboost_delivery reboost_federation), 5], [%w(ingress), 50],
+     [described_class::QUEUES + %w(extra), 50], [described_class::QUEUES, 10]].each do |list, size|
       capsule.queues = list
-      capsule.concurrency = 5
+      capsule.concurrency = size
       fetch = described_class.new(capsule)
-      expect(fetch.queues_cmd).to match_array(list.map { |q| "queue:#{q}" })
+      gate = Queue.new
+      replies = Queue.new
+      threads = 8.times.map do
+        Thread.new do
+          replies << fetch.queues_cmd
+          gate.pop
+        end
+      end
+      8.times { expect(replies.pop).to match_array(list.map { |q| "queue:#{q}" }) }
+    ensure
+      gate&.close
+      threads&.each(&:join)
     end
   end
 
