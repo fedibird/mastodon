@@ -48,6 +48,7 @@ class ActivityPub::DeliveryWorker
     @request_started_at   = nil
     @request_finished_at  = nil
     @delivery_skip_reason = nil
+    @stoplight_refused    = false
     started_at            = Time.now.utc
     error                 = nil
 
@@ -89,12 +90,12 @@ class ActivityPub::DeliveryWorker
       Mastodon::DeliveryAttempt.current&.observe(
         response: @http_response,
         started: !@delivery_request&.http_request_started_at.nil?,
-        skip: @delivery_skip_reason,
+        skip: @stoplight_refused ? 'stoplight' : @delivery_skip_reason,
         error: error,
         final: @performed
       )
 
-      if @inbox_url.present? && @delivery_skip_reason != 'stoplight'
+      if @inbox_url.present? && !@stoplight_refused
         if @performed
           failure_tracker.track_success!
         else
@@ -188,7 +189,7 @@ class ActivityPub::DeliveryWorker
          .with_cool_off_time(STOPLIGHT_COOLDOWN)
          .run
   rescue Stoplight::Error::RedLight
-    @delivery_skip_reason = 'stoplight' unless entered
+    @stoplight_refused = true unless entered
     raise
   end
 

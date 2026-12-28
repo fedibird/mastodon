@@ -85,12 +85,31 @@ RSpec.describe Mastodon::DeliveryAttempt do
         job['jid']
       end
       expect_any_instance_of(DeliveryFailureTracker).not_to receive(:track_failure!)
+      expect(FollowImport::DeliveryObserver).to receive(:record_attempt).with(hash_including(skip_reason: nil, error: a_kind_of(Stoplight::Error::RedLight))).and_call_original
+      expect(PostingContext::GroupDeliveryObserver).to receive(:record_attempt).with(hash_including(skip_reason: nil, error: a_kind_of(Stoplight::Error::RedLight))).and_call_original
       run_delivery
       expect(records.pluck('outcome')).to eq %w(skipped deferred)
       expect(records.first).to include('started' => false, 'skip' => 'stoplight')
       expect(records.last).to include('retry_count' => 16, 'next_at' => be_a(Integer))
       expect(job).not_to have_key('ap_deferrals')
       expect(described_class.current).to be_nil
+    end
+
+    it 'round trips the delayed envelope through the native Sidekiq scheduler' do
+      require 'sidekiq/testing'
+      require 'sidekiq/api'
+
+      job.merge!('retry_count' => 15, 'failed_at' => 123, 'jid' => SecureRandom.hex(12))
+      Sidekiq::Testing.disable! do
+        run_delivery
+        entry = Sidekiq::ScheduledSet.new.find_job(job['jid'])
+        begin
+          expect(entry.item).to include(job.merge('ap_deferrals' => 1))
+          expect(entry.at.to_f - Time.now.to_f).to be_between(55, 91)
+        ensure
+          entry&.delete
+        end
+      end
     end
 
     it 'keeps a legacy seconds timestamp and bounds repeated deferrals' do

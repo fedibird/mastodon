@@ -21,8 +21,8 @@ class ActivityPub::OrderedReboostDeliveryWorker
     operation = ReboostOperation.find_by(id: operation_id)
     return if operation.nil? || operation.undo_payload.blank?
 
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     unless Mastodon::DeliveryAttempt.current&.resume_announce?
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       delivered = ActivityPub::DeliveryWorker.new.perform(operation.undo_payload, operation.account_id, inbox_url)
       raise UndoNotDelivered, inbox_url unless delivered
 

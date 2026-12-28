@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'digest/sha2'
+require_relative 'sidekiq7_timestamps'
 
 # Scope metadata to the executing Sidekiq envelope, including the two
 # synchronous deliveries inside an ordered reboost. Never log job arguments.
@@ -38,7 +39,7 @@ class Mastodon::DeliveryAttempt
 
   def initialize(job)
     @job = job
-    @part = 0
+    @part = resume_announce? ? 1 : 0
     @deferrals = job.fetch('ap_deferrals', 0)
   end
 
@@ -74,8 +75,7 @@ class Mastodon::DeliveryAttempt
 
   def defer
     now = Time.now.to_f
-    created = @job.fetch('created_at').to_f
-    created /= 1000 if created > 10_000_000_000 # Sidekiq 8 uses milliseconds.
+    created = Mastodon::Sidekiq7Timestamps.seconds(@job.fetch('created_at'))
     delay = [ActivityPub::DeliveryWorker::STOPLIGHT_COOLDOWN * (2**[@deferrals, 6].min), MAX_DELAY].min
     deadline = created + MAX_AGE
     if now >= deadline || created > now + 60
