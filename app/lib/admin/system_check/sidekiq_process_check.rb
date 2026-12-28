@@ -10,7 +10,7 @@ class Admin::SystemCheck::SidekiqProcessCheck < Admin::SystemCheck::BaseCheck
     ingress
     backup
     ui
-  ).union([Reboost::FEDERATION_QUEUE, Reboost::ORDERED_DELIVERY_QUEUE]).freeze
+  ).union([Reboost::FEDERATION_QUEUE, Reboost::ORDERED_DELIVERY_QUEUE, DistributionWorker.get_sidekiq_options.fetch('queue')]).freeze
 
   def pass?
     missing_queues.empty?
