@@ -1,9 +1,17 @@
 # frozen_string_literal: true
 
+require_relative 'delivery_attempt'
+
 class Mastodon::SidekiqMiddleware
   BACKTRACE_LIMIT = 3
 
-  def call(*, &block)
+  def call(*args, &block)
+    Mastodon::DeliveryAttempt.wrap(args[1]) { process_job(&block) }
+  end
+
+  private
+
+  def process_job(&block)
     UserPreferences::RevisionMemo.scope do
       Chewy.strategy(:custom_sidekiq, &block)
     rescue Mastodon::HostValidationError
@@ -15,8 +23,6 @@ class Mastodon::SidekiqMiddleware
   ensure
     clean_up_sockets!
   end
-
-  private
 
   def limit_backtrace_and_raise(exception)
     exception.set_backtrace(exception.backtrace.first(BACKTRACE_LIMIT)) unless ENV['BACKTRACE']

@@ -41,6 +41,23 @@ RSpec.describe ActivityPub::OrderedReboostDeliveryWorker do
     ]
   end
 
+  it 'completes a resumed Announce exactly once without an extra Undo' do
+    inbox = 'https://example.com/inbox'
+    events = []
+    stub_request(:post, inbox).to_return do |request|
+      events << JSON.parse(request.body).fetch('type')
+      { status: 202 }
+    end
+    envelope = { 'class' => described_class.name, 'jid' => 'a' * 24, 'ap_resume_at' => 0, 'ap_deferrals' => 1 }
+    worker = described_class.new
+    Mastodon::SidekiqMiddleware.new.call(worker, envelope, 'reboost_delivery') { worker.perform(operation.id, inbox) }
+    expect(events).to eq %w(Announce)
+
+    operation.update!(state: 'cancelled')
+    Mastodon::SidekiqMiddleware.new.call(worker, envelope, 'reboost_delivery') { worker.perform(operation.id, inbox) }
+    expect(events).to eq %w(Announce)
+  end
+
   it 'attempts Undo before Announce on the same inbox' do
     order = []
     delivery = instance_double(ActivityPub::DeliveryWorker)
