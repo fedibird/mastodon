@@ -244,20 +244,26 @@ class NotifyService < BaseService
   end
 
   def create_notification!
-    unless @notification.type == :status && @activity.reblog_of_id.present?
+    unless @notification.type == :reblog || (@notification.type == :status && @activity.reblog_of_id.present?)
       @notification.save!
       return
     end
 
-    # Serialize competing deliveries in PostgreSQL, then run the existing status
-    # uniqueness validation under READ COMMITTED. No locks are held while sending
-    # Redis/Push events. A retry sees the committed notification and sends nothing.
-    # Hash collisions only serialize unrelated deliveries; they cannot admit a
-    # duplicate. Unlike a Redis lease, this lock cannot expire mid-transaction.
+    # Serialize by recipient and wrapper, never by original status. A new
+    # boost must be able to notify again. Fanout stays outside the lock.
     lock_key = Digest::SHA256.digest("boost-notification:#{@recipient.id}:#{@activity.id}").unpack1('q>')
     Notification.transaction(requires_new: true) do
       Notification.connection.execute("SELECT pg_advisory_xact_lock(#{lock_key})")
-      @notification.save!
+      # An interrupted Announce can resume after save! but before notified_at.
+      # Replay with the same ID (including legacy NULL-type reblogs) so an
+      # interrupted Push can still be delivered. Keep :status independent.
+      if @notification.type == :reblog
+        existing = Notification.uncached do
+          Notification.find_by(account: @recipient, activity: @activity, type: ['reblog', nil])
+        end
+        @notification = existing if existing
+      end
+      @notification.save! if @notification.new_record?
     end
   end
 
