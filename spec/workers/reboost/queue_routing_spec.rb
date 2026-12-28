@@ -6,6 +6,7 @@ RSpec.describe Reboost, 'queue routing' do
   let(:dedicated) { ENV['REBOOST_DEDICATED_QUEUES'] == 'true' }
   let(:federation) { dedicated ? 'reboost_federation' : 'push' }
   let(:delivery) { dedicated ? 'reboost_delivery' : 'push' }
+  let(:distribution) { ENV['DISTRIBUTION_DEDICATED_QUEUE'] == 'true' ? 'distribution' : 'default' }
 
   it 'routes both enqueue paths and preserves the retry policy' do
     Sidekiq::Testing.fake! do
@@ -23,14 +24,28 @@ RSpec.describe Reboost, 'queue routing' do
     end
   end
 
-  it 'keeps ordinary delivery and fan-out on their existing queues' do
+  it 'keeps ordinary delivery, priority fan-out and ingress on their existing queues' do
     expect(ActivityPub::DeliveryWorker.get_sidekiq_options['queue']).to eq('push')
-    expect(DistributionWorker.get_sidekiq_options['queue']).to eq('default')
+    expect(PriorityDistributionWorker.get_sidekiq_options['queue']).to eq('priority')
+    expect(ActivityPub::ProcessingWorker.get_sidekiq_options['queue']).to eq('ingress')
+  end
+
+  it 'routes both ordinary fan-out and updates independently of reboost delivery' do
+    Sidekiq::Testing.fake! do
+      create = DistributionWorker.perform_async(123)
+      update = DistributionWorker.perform_async(456, { 'update' => true })
+      jobs = DistributionWorker.jobs.select { |job| [create, update].include?(job['jid']) }
+
+      expect(jobs.size).to eq(2)
+      expect(jobs).to all(include('queue' => distribution))
+      expect(jobs.pluck('args')).to contain_exactly([123], [456, { 'update' => true }])
+    end
   end
 
   it 'checks for consumers of both routes and the legacy push queue' do
     queues = Admin::SystemCheck::SidekiqProcessCheck::SIDEKIQ_QUEUES
-    expect(queues).to include('push', federation, delivery)
+    expect(queues).to include('default', 'push', federation, delivery, distribution)
+    expect(queues.include?('distribution')).to eq(distribution == 'distribution')
     expect(queues.grep(/\Areboost_/)).to match_array(dedicated ? %w(reboost_federation reboost_delivery) : [])
   end
 end
