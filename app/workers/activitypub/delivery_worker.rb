@@ -14,6 +14,7 @@ class ActivityPub::DeliveryWorker
   # intermediate retry). Routes optional opaque delivery_tracking metadata to its
   # generic handler. Failure-tolerant.
   sidekiq_retries_exhausted do |msg|
+    Mastodon::DeliveryAttempt.exhausted(msg)
     options  = msg['args'][3] || {}
     tracking = options['delivery_tracking']
 
@@ -82,6 +83,14 @@ class ActivityPub::DeliveryWorker
       error = e
       raise
     ensure
+      Mastodon::DeliveryAttempt.current&.observe(
+        response: @http_response,
+        started: !@delivery_request&.http_request_started_at.nil?,
+        skip: @delivery_skip_reason,
+        error: error,
+        final: @performed
+      )
+
       if @inbox_url.present?
         if @performed
           failure_tracker.track_success!
