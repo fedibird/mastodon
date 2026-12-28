@@ -43,7 +43,10 @@ class MediaController < ApplicationController
   end
 
   def verify_permitted_status!
-    authorize @media_attachment.status, :show?
+    status = @media_attachment.status
+    return not_found unless status
+
+    authorize status, :show?
   rescue Mastodon::NotPermittedError
     not_found
   end
