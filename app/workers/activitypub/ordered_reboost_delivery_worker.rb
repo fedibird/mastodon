@@ -12,7 +12,7 @@ class ActivityPub::OrderedReboostDeliveryWorker
   include Sidekiq::Worker
   include Payloadable
 
-  sidekiq_options queue: 'push', retry: 8
+  sidekiq_options queue: Reboost::ORDERED_DELIVERY_QUEUE, retry: 8
 
   def perform(operation_id, inbox_url)
     operation = ReboostOperation.find_by(id: operation_id)
