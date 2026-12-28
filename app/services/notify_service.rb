@@ -254,15 +254,9 @@ class NotifyService < BaseService
     lock_key = Digest::SHA256.digest("boost-notification:#{@recipient.id}:#{@activity.id}").unpack1('q>')
     Notification.transaction(requires_new: true) do
       Notification.connection.execute("SELECT pg_advisory_xact_lock(#{lock_key})")
-      # An interrupted Announce can resume after save! but before notified_at.
-      # Replay with the same ID (including legacy NULL-type reblogs) so an
-      # interrupted Push can still be delivered. Keep :status independent.
-      if @notification.type == :reblog
-        existing = Notification.uncached do
-          Notification.find_by(account: @recipient, activity: @activity, type: ['reblog', nil])
-        end
-        @notification = existing if existing
-      end
+
+      # Keep the separate :status validation for follower notifications.
+      reuse_reblog_notification! if @notification.type == :reblog
       @notification.save! if @notification.new_record?
     end
   end
@@ -298,5 +292,14 @@ class NotifyService < BaseService
     return false if %i(update admin.sign_up admin.report).include?(@notification.type)
 
     @recipient.user.settings.notification_emails[@notification.type.to_s]
+  end
+
+  # A crash after save! can leave notified_at unset. Reuse the ID (including
+  # legacy reblogs) while allowing interrupted Push delivery to resume.
+  def reuse_reblog_notification!
+    existing = Notification.uncached do
+      Notification.find_by(account: @recipient, activity: @activity, type: ['reblog', nil])
+    end
+    @notification = existing if existing
   end
 end
