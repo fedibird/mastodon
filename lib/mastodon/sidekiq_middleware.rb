@@ -64,3 +64,11 @@ class Mastodon::SidekiqMiddleware
     Thread.current[:statsd_socket] = nil
   end
 end
+
+# Loaded before the CLI constructs the server capsules.
+if ENV['SIDEKIQ_INGRESS_STARTUP_LIMIT'] == 'true'
+  Sidekiq.configure_server do |config|
+    require_relative 'ingress_startup_fetch'
+    Mastodon::IngressStartupFetch.install!(config)
+  end
+end
