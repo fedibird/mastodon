@@ -11,7 +11,7 @@ class Reboost::FederationWorker
   include Redisable
   include Lockable
 
-  sidekiq_options queue: 'push', retry: 8
+  sidekiq_options queue: Reboost::FEDERATION_QUEUE, retry: 8
 
   def perform(operation_id)
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
