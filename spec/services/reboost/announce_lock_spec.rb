@@ -30,8 +30,10 @@ RSpec.describe Reboost::AnnounceLock do
   it 'bounds the fast phase, deducts elapsed time and reports a failed lock only once' do
     attempts = []
     results = []
+    elapsed = 0.0
+    allow(described_class).to receive(:sleep).with(0.025) { elapsed += 0.025 }
     allow(Process).to receive(:clock_gettime).and_call_original
-    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { 1.0 + (attempts.size * 0.02) }
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { elapsed }
     allow(RedisLock).to receive(:acquire) do |**args, &block|
       attempts << args
       block.call(double(acquired?: false))
@@ -40,9 +42,27 @@ RSpec.describe Reboost::AnnounceLock do
     described_class.acquire(**options) { |lock| results << lock.acquired? }
 
     expect(results).to eq [false]
-    expect(attempts.take(8)).to eq Array.new(8, options.merge(retry: false))
-    expect(attempts.size).to eq 9
-    expect(attempts.last).to match options.merge(retry_timeout: be_within(0.001).of(9.84))
+    expect(attempts.take(16)).to eq Array.new(16, options.merge(retry: false))
+    expect(attempts.size).to eq 17
+    expect(attempts.last).to match options.merge(retry_timeout: be_within(0.001).of(9.6))
+  end
+
+  it 'acquires a pair released after 250 ms without switching to normal retries' do
+    attempts = 0
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { attempts * 0.025 }
+    allow(client).to receive(:set) { (attempts += 1) == 11 }
+    expect(client).to receive(:eval).once.and_return(1)
+
+    expect(described_class.acquire(**options) { |lock| lock.acquired? }).to be true
+    expect(described_class).to have_received(:sleep).with(0.025).exactly(10).times
+  end
+
+  it 'uses the original retry policy when the timeout does not exceed the fast window' do
+    short = options.merge(retry_timeout: 0.4)
+    expect(RedisLock).to receive(:acquire).with(**short).once.and_return(:fallback)
+    expect(described_class.acquire(**short) { |lock| lock.acquired? }).to eq :fallback
+    expect(described_class).not_to have_received(:sleep)
   end
 
   it 'respects disabled retries' do
