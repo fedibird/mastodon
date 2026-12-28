@@ -37,17 +37,27 @@ RSpec.describe KeywordSubscribe::PatternCache do
     expect(pattern('first')).to equal(first)
   end
 
-  it 'can evict several entries for one insertion and bypass oversize patterns' do
+  it 'evicts both smaller entries when one insertion needs the whole budget' do
     small = described_class.new(max_bytes: 2)
-    allow(small).to receive(:estimated_bytes).and_return(1, 1, 2, 3, 1)
+    allow(small).to receive(:estimated_bytes).and_return(1, 1, 2, 1, 1)
     fetch = ->(word) { small.fetch(word, **options) { Regexp.new(word) } }
     first = fetch.call('first')
-    fetch.call('second')
+    second = fetch.call('second')
     third = fetch.call('third')
-    fetch.call('oversize')
 
     expect(fetch.call('third')).to equal(third)
+    expect(fetch.call('second')).not_to equal(second)
     expect(fetch.call('first')).not_to equal(first)
+  end
+
+  it 'bypasses an oversized pattern without evicting a resident pattern' do
+    small = described_class.new(max_bytes: 2)
+    allow(small).to receive(:estimated_bytes).and_return(2, 3, 3)
+    fetch = ->(word) { small.fetch(word, **options) { Regexp.new(word) } }
+    resident = fetch.call('first')
+
+    expect(fetch.call('oversize')).not_to equal(fetch.call('oversize'))
+    expect(fetch.call('first')).to equal(resident)
   end
 
   it 'publishes one immutable result even for concurrent misses' do
