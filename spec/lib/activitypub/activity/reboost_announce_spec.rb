@@ -26,6 +26,47 @@ RSpec.describe ActivityPub::Activity::Announce do
     }.with_indifferent_access
   end
 
+  it 'does not replay a hold consumed while waiting for the pair lock' do
+    Fabricate(:user, account: status.account)
+    json = announce_json('https://example.com/announce/cached', Time.current.iso8601)
+    wrapper = described_class.new(json, sender, delivery: true).perform
+    notices = Notification.where(account: status.account, activity: wrapper, type: :reblog)
+    expect(notices.count).to eq 1
+
+    hold = RemoteReboostHold.create!(account: sender, reblog_of: status, activity_uri: json[:id],
+                                     payload: json, available_at: Time.current, published_at: Time.current,
+                                     delivery_options: { 'delivery' => true })
+    worker = Reboost::RemoteApplyWorker.new
+    allow(worker).to receive(:with_redis_lock).and_wrap_original do |method, key, &block|
+      # Model another connection committing DELETE after preview, without
+      # invalidating this worker's query cache or leaving the test transaction.
+      RemoteReboostHold.connection.raw_connection.exec_params('DELETE FROM remote_reboost_holds WHERE id = $1', [hold.id])
+      method.call(key, &block)
+    end
+
+    allow(described_class).to receive(:new).and_call_original
+    RemoteReboostHold.cache { worker.perform(hold.id) }
+    expect(notices.reload.size).to eq 1
+    expect(described_class).not_to have_received(:new)
+  end
+
+  it 'reuses the author notification if delivery failed before notified_at was recorded' do
+    Fabricate(:user, account: status.account)
+    json = announce_json('https://example.com/announce/recovery', Time.current.iso8601)
+    attempt = described_class.new(json, sender, delivery: true)
+    allow(attempt).to receive(:notify_about_mentions).and_raise(Redis::BaseConnectionError)
+    expect { attempt.perform }.to raise_error(Redis::BaseConnectionError)
+
+    wrapper = sender.statuses.find_by!(reblog_of_id: status.id)
+    notices = Notification.where(account: status.account, activity: wrapper, type: :reblog)
+    original = notices.sole.id
+    hold = RemoteReboostHold.find_by!(activity_uri: json[:id])
+    expect(hold.delivery_options['notified_at']).to be_nil
+    Reboost::RemoteApplyWorker.new.perform(hold.id)
+    expect(notices.reload.pluck(:id)).to eq [original]
+    expect(RemoteReboostHold.exists?(hold.id)).to be false
+  end
+
   it 'keeps one boost and ignores a redelivery of the same Announce id' do
     first = announce('https://example.com/announce/a', 10.minutes.ago.iso8601)
     created = first.created_at
