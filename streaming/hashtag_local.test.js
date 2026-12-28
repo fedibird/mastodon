@@ -175,6 +175,18 @@ describe('hashtag:local streaming compatibility', () => {
     }
   });
 
+  it('rejects non-canonical SSE paths without creating subscriptions', async () => {
+    for (const suffix of ['list/123', 'hashtag/example', 'unknown']) {
+      const result = await readHttp(`/api/v1/streaming/${suffix}`);
+      assert.equal(result.status, 404);
+      assert.deepEqual(JSON.parse(result.body), { error: 'Not found' });
+    }
+
+    const list = await readHttp('/api/v1/streaming/list?list=123');
+    assert.equal(list.status, 401);
+    assert.doesNotMatch(serverLog, /TypeError/);
+  });
+
   it('rejects a missing tag the same way as the shared hashtag stream', async () => {
     const local = await readHttp('/api/v1/streaming/hashtag/local');
     const shared = await readHttp('/api/v1/streaming/hashtag');
