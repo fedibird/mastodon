@@ -7,7 +7,7 @@ describe MediaController do
 
   context 'when the attachment belongs only to a scheduled post' do
     let(:scheduled) { Fabricate(:scheduled_status) }
-    let(:media) { Fabricate(:media_attachment, account: scheduled.account, scheduled_status: scheduled, status: nil) }
+    let(:media) { Fabricate(:media_attachment, account: scheduled.account, scheduled_status: scheduled, status: nil, type: :video) }
 
     it 'does not expose the original file' do
       expect(MediaAttachment.local.attached).to include(media)
@@ -18,6 +18,7 @@ describe MediaController do
     end
 
     it 'does not expose the player' do
+      expect(media).to be_larger_media_format
       get :player, params: { medium_id: media.to_param }
 
       expect(response).to have_http_status(:not_found)
