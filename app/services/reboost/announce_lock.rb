@@ -4,7 +4,7 @@ module Reboost
   # Announce and Undo for one actor and one original status share this key.
   module AnnounceLock
     FAST_INTERVAL = 0.025
-    FAST_RETRIES = 8
+    FAST_RETRIES = 16
 
     module_function
 
