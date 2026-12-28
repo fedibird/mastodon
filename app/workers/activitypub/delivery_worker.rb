@@ -10,6 +10,8 @@ class ActivityPub::DeliveryWorker
 
   sidekiq_options queue: 'push', retry: 16, dead: false
 
+  sidekiq_retry_in { |_count, error| :kill if error.is_a?(Mastodon::DeliveryAttempt::Expired) }
+
   # Terminal delivery failure: only once all retries are exhausted (never on an
   # intermediate retry). Routes optional opaque delivery_tracking metadata to its
   # generic handler. Failure-tolerant.
@@ -39,6 +41,8 @@ class ActivityPub::DeliveryWorker
 
   def perform(json, source_account_id, inbox_url, options = {})
     @options              = options.with_indifferent_access
+    @inbox_url            = nil
+    @performed            = false
     @http_response        = nil
     @delivery_request     = nil
     @request_started_at   = nil
@@ -71,7 +75,6 @@ class ActivityPub::DeliveryWorker
       @source_account = Account.find(source_account_id)
       @inbox_url      = inbox_url
       @host           = Addressable::URI.parse(inbox_url).normalized_site
-      @performed      = false
 
       perform_request
 
@@ -91,7 +94,7 @@ class ActivityPub::DeliveryWorker
         final: @performed
       )
 
-      if @inbox_url.present?
+      if @inbox_url.present? && @delivery_skip_reason != 'stoplight'
         if @performed
           failure_tracker.track_success!
         else
@@ -162,7 +165,9 @@ class ActivityPub::DeliveryWorker
   end
 
   def perform_request
+    entered = false
     light = Stoplight(@inbox_url) do
+      entered = true
       request_pool.with(@host) do |http_client|
         @request_started_at = Time.now.utc
         @delivery_request = build_request(http_client)
@@ -182,6 +187,9 @@ class ActivityPub::DeliveryWorker
     light.with_threshold(STOPLIGHT_FAILURE_THRESHOLD)
          .with_cool_off_time(STOPLIGHT_COOLDOWN)
          .run
+  rescue Stoplight::Error::RedLight
+    @delivery_skip_reason = 'stoplight' unless entered
+    raise
   end
 
   def unsalvageable_authorization_failure?(response)

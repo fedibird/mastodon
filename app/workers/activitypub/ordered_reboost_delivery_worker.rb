@@ -14,15 +14,20 @@ class ActivityPub::OrderedReboostDeliveryWorker
 
   sidekiq_options queue: Reboost::ORDERED_DELIVERY_QUEUE, retry: 8
 
+  sidekiq_retry_in { |_count, error| :kill if error.is_a?(Mastodon::DeliveryAttempt::Expired) }
+  sidekiq_retries_exhausted { |msg| Mastodon::DeliveryAttempt.exhausted(msg) }
+
   def perform(operation_id, inbox_url)
     operation = ReboostOperation.find_by(id: operation_id)
     return if operation.nil? || operation.undo_payload.blank?
 
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    delivered = ActivityPub::DeliveryWorker.new.perform(operation.undo_payload, operation.account_id, inbox_url)
-    raise UndoNotDelivered, inbox_url unless delivered
+    unless Mastodon::DeliveryAttempt.current&.resume_announce?
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      delivered = ActivityPub::DeliveryWorker.new.perform(operation.undo_payload, operation.account_id, inbox_url)
+      raise UndoNotDelivered, inbox_url unless delivered
 
-    Reboost::Log.emit('undo_attempt_ok', operation_id: operation.id, inbox: inbox_url, milliseconds: elapsed_ms(started))
+      Reboost::Log.emit('undo_attempt_ok', operation_id: operation.id, inbox: inbox_url, milliseconds: elapsed_ms(started))
+    end
 
     operation.reload
     status = Status.find_by(id: operation.new_status_id)
