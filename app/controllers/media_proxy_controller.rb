@@ -17,7 +17,6 @@ class MediaProxyController < ApplicationController
   rescue_from ActiveRecord::RecordInvalid, with: :not_found
   rescue_from Mastodon::UnexpectedResponseError, with: :not_found
   rescue_from Mastodon::NotPermittedError, with: :not_found
-  rescue_from HTTP::TimeoutError, HTTP::ConnectionError, OpenSSL::SSL::SSLError, with: :internal_server_error
 
   def show
     return not_found unless valid_variant?
@@ -34,6 +33,8 @@ class MediaProxyController < ApplicationController
       end
     end
 
+    return if performed?
+
     target = full_asset_url(@media_attachment.file.url(version))
     assets = WebUiDomains::Middleware.assets(request)
     return redirect_to(target) unless assets
@@ -47,9 +48,27 @@ class MediaProxyController < ApplicationController
   private
 
   def redownload!
-    @media_attachment.download_file!
+    unless download_remote_file
+      no_store
+      return head :not_found
+    end
+
     @media_attachment.created_at = Time.now.utc
     @media_attachment.save!
+  end
+
+  # Inside the per-attachment lock, after authorization and the local file check.
+  # All variants share a download. Never cache a failed response at the edge.
+  def download_remote_file
+    key = "media_proxy:retry:#{@media_attachment.cache_key_with_version}"
+    return false if Rails.cache.read(key)
+
+    @media_attachment.download_file!
+    true
+  rescue HTTP::TimeoutError, HTTP::ConnectionError, OpenSSL::SSL::SSLError => e
+    Rails.logger.info("MediaProxy remote download failed (#{e.class})")
+    Rails.cache.write(key, true, expires_in: 30.seconds)
+    false
   end
 
   def reprocess!

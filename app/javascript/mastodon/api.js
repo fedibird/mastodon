@@ -60,8 +60,8 @@ export default getState => {
   // Status bodies are projected with the effect mode that was current when
   // the request started, including timeline and context reads.
   client.interceptors.request.use(config => {
+    if (sessionLocked()) throw new axios.Cancel('Session expired');
     if (strictWebUI) {
-      if (sessionLocked()) throw new axios.Cancel('Session expired');
       if (config.baseURL) throw new TypeError('Unexpected WebUI API base URL');
       config.url = requestUrl(config.url);
     }
@@ -78,7 +78,7 @@ export default getState => {
 
     return response;
   }, error => {
-    if (strictWebUI && error.response?.status === 401) checkWebUISession();
+    if (error.response?.status === 401) checkWebUISession();
     return Promise.reject(error);
   });
 

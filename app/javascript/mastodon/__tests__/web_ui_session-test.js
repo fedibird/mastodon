@@ -1,7 +1,7 @@
 const originalFetch = window.fetch;
 const rejection = () => ({ status: 401, json: async () => ({ error: 'Invalid access token' }) });
 
-describe('additional WebUI entrance session', () => {
+describe.each(['canonical', 'additional'])('%s WebUI session', entrance => {
   let marker, token, lock, check, session;
 
   beforeEach(() => {
@@ -10,7 +10,7 @@ describe('additional WebUI entrance session', () => {
     marker = document.createElement('meta');
     marker.name = 'web-ui-canonical-origin';
     marker.content = 'https://canonical.example';
-    document.head.append(marker);
+    if (entrance === 'additional') document.head.append(marker);
     window.fetch = jest.fn().mockResolvedValue(rejection());
     token = 'test-credential';
     lock = jest.fn();
@@ -31,12 +31,7 @@ describe('additional WebUI entrance session', () => {
     jest.useRealTimers();
   });
 
-  it('leaves legacy and anonymous documents alone', async () => {
-    marker.remove();
-    start();
-    await check();
-    document.head.append(marker);
-    jest.resetModules();
+  it('leaves anonymous documents alone', async () => {
     token = null;
     start();
     await check();
@@ -79,6 +74,23 @@ describe('additional WebUI entrance session', () => {
     expect(window.fetch).toHaveBeenCalledTimes(3);
     await check();
     expect(lock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['Bearer realm="Doorkeeper", error="invalid_token", error_description="アクセストークンが無効です"', 'アクセストークンが無効です', true],
+    ['Bearer realm="Doorkeeper", error="invalid_token"', 'The access token is invalid', true],
+    ['Bearer realm="Doorkeeper", error="invalid_token"', undefined, false],
+    ['Bearer realm="Doorkeeper", error="invalid_scope"', 'other', false],
+    ['Basic realm="Proxy", error="invalid_token"', 'other', false],
+  ])('checks the challenge and JSON error for %s (%s)', async (challenge, error, expired) => {
+    start();
+    window.fetch.mockResolvedValue({
+      status: 401,
+      headers: { get: name => name === 'WWW-Authenticate' ? challenge : null },
+      json: async () => ({ error }),
+    });
+    await check();
+    expect(session.sessionLocked()).toBe(expired);
   });
 
   it('discards a late rejection when the viewer changes', async () => {

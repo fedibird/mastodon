@@ -110,6 +110,17 @@ RSpec.describe NotifyService, type: :service do
     let(:activity) { Fabricate(:status, account: sender, reblog: status) }
     let(:type)     { :reblog }
 
+    it 'reuses a legacy reblog and keeps the separate status notification' do
+      notice = Notification.create!(account: recipient, activity: activity, type: :reblog)
+      notice.update_column(:type, nil)
+      Notification.create!(account: recipient, activity: activity, type: :status)
+      service = described_class.new
+      expect(service).to receive(:push_notification!) do
+        expect(service.instance_variable_get(:@notification).id).to eq notice.id
+      end
+      expect { service.call(recipient, type, activity) }.not_to change(Notification, :count)
+    end
+
     it 'shows reblogs by default' do
       recipient.follow!(sender)
       is_expected.to change(Notification, :count)
