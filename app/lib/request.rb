@@ -129,7 +129,7 @@ class Request
       @http_request_started_at = Time.now.utc
       # HTTP.rb recognizes PURGE but does not expose a #purge convenience method.
       response = if @verb == :purge
-                   http_client.request(:purge, @url.to_s, request_options)
+                   http_client.request(:purge, @url.to_s, **request_options)
                  else
                    http_client.public_send(@verb, @url.to_s, **request_options)
                  end
