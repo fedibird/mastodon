@@ -101,13 +101,47 @@ describe MediaProxyController do # rubocop:disable Metrics/BlockLength
       expect(a_request(:get, 'http://example.com/attachment.png')).not_to have_been_made
     end
 
-    it 'keeps HTTP timeouts on a valid original path as 500' do
-      allow_any_instance_of(MediaAttachment).to receive(:needs_redownload?).and_return(true)
-      allow_any_instance_of(MediaAttachment).to receive(:download_file!).and_raise(HTTP::TimeoutError)
+    context 'when the remote media is unavailable' do
+      let(:cache) { ActiveSupport::Cache::MemoryStore.new }
 
-      show_variant('original')
+      before do
+        media_attachment
+        allow(Rails).to receive(:cache).and_return(cache)
+        allow_any_instance_of(MediaAttachment).to receive(:needs_redownload?).and_return(true)
+      end
 
-      expect(response).to have_http_status(500)
+      it 'redirects once a local copy becomes available during backoff' do
+        allow_any_instance_of(MediaAttachment).to receive(:download_file!).and_raise(HTTP::TimeoutError)
+        show_variant
+        expect(response).to have_http_status(:not_found)
+
+        stub_cached_media
+        show_variant
+        expect(response).to have_http_status(:found)
+      end
+
+      [HTTP::TimeoutError, HTTP::ConnectionError, OpenSSL::SSL::SSLError].each do |error|
+        it "backs off after #{error} and retries after expiry" do
+          attempts = 0
+          allow_any_instance_of(MediaAttachment).to receive(:download_file!) do
+            attempts += 1
+            raise error if attempts == 1
+          end
+
+          show_variant('original')
+          expect(response).to have_http_status(:not_found)
+          expect(response.headers['Cache-Control']).to include('no-store')
+          show_variant('small')
+          expect(response).to have_http_status(:not_found)
+          expect(attempts).to eq 1
+
+          travel 31.seconds do
+            show_variant('original')
+            expect(attempts).to eq 2
+            expect(response).to have_http_status(:found)
+          end
+        end
+      end
     end
 
     it 'responds with missing when there is not an attached status' do

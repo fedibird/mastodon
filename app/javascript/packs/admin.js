@@ -1,6 +1,7 @@
 import './public-path';
 import { delegate } from '@rails/ujs';
 import ready from '../mastodon/ready';
+import { initializeOnlineActivity } from '../mastodon/admin/online_activity';
 import { initializeFeedRoutePickers } from '../mastodon/features/external_feed_routes/picker';
 import { initializeDeletionProgress } from '../mastodon/features/external_deletion_progress/progress';
 import { initializeEmojiSettingsRanges } from '../mastodon/features/emoji/emoji_settings_range';
@@ -148,6 +149,8 @@ const onChangeRegistrationMode = (target) => {
 delegate(document, '#form_admin_settings_registrations_mode', 'change', ({ target }) => onChangeRegistrationMode(target));
 
 ready(() => {
+  initializeOnlineActivity(document.getElementById('online-activity'));
+
   const domainBlockSeverityInput = document.getElementById('domain_block_severity');
   if (domainBlockSeverityInput) onDomainBlockSeverityChange(domainBlockSeverityInput);
 

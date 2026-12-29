@@ -4,7 +4,7 @@ class Reboost::DeliveryResume
   include Redisable
   include Lockable
 
-  # One lease covers the scheduled delay and typical queue lag. A duplicate
+  # One lease covers typical queue lag and fan-out. A duplicate
   # run takes the same operation lock and checks the terminal state again.
   ENQUEUE_LEASE = 5.minutes
   class EnqueueRejected < StandardError; end
@@ -122,9 +122,12 @@ class Reboost::DeliveryResume
       return unless self.class.deliverable_replacement?(operation)
       return if operation.federation_enqueued_at && operation.federation_enqueued_at >= ENQUEUE_LEASE.ago
 
-      raise EnqueueRejected unless Reboost::FederationWorker.perform_in(Reboost::FEDERATION_GAP, operation.id)
+      # The replacement is committed. Ordering is enforced per shared inbox
+      # by OrderedReboostDeliveryWorker, not by delaying both activities.
+      raise EnqueueRejected unless Reboost::FederationWorker.perform_async(operation.id)
 
       operation.update!(federation_enqueued_at: Time.current)
     end
+    Reboost::Log.emit('federation_scheduled', operation_id: operation.id, gap_seconds: 0)
   end
 end

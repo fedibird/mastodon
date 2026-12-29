@@ -50,7 +50,7 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
       run.call
     else
       with_redis_lock(Reboost::AnnounceLock.activity_key(@account.id, @json['id'])) do
-        with_redis_lock(Reboost::AnnounceLock.key(@account.id, @original_status.id), &run)
+        with_redis_lock(Reboost::AnnounceLock.key(@account.id, @original_status.id), lock_acquirer: Reboost::AnnounceLock, &run)
       end
     end
 
@@ -475,7 +475,7 @@ class ActivityPub::Activity::Announce < ActivityPub::Activity
 
   def commit_wrapper!(previous, hold)
     ApplicationRecord.transaction do
-      previous&.discard!
+      RemoveStatusService.discard_remote_reblog!(previous) if previous
       @status = Status.create!(@params)
       attach_mentions(@status)
       if previous
