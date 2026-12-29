@@ -14,7 +14,6 @@ RSpec.describe Reboost::Withdrawal do
     allow(ActivityPub::DistributionWorker).to receive(:perform_async).and_return('announce')
     allow(RemovalWorker).to receive(:perform_async).and_return('remove')
     allow(Reboost::FederationWorker).to receive(:perform_async).and_return('undo')
-    allow(Reboost::FederationWorker).to receive(:perform_in).and_return('ordered')
     wrapper
   end
 
@@ -48,7 +47,7 @@ RSpec.describe Reboost::Withdrawal do
       replacement = ReblogService.new.call(account, original)
       operation = ReboostOperation.find_by!(new_status_id: replacement.id)
       expect(operation).to have_attributes(old_status_id: wrapper.id, undo_inboxes: [inbox], undo_payload: receipt.undo_payload, state: 'federating')
-      expect(Reboost::FederationWorker).to have_received(:perform_in).with(10.seconds, operation.id)
+      expect(Reboost::FederationWorker).to have_received(:perform_async).with(operation.id)
       expect(ActivityPub::DistributionWorker).not_to have_received(:perform_async).with(replacement.id)
 
       worker = Reboost::FederationWorker.new
