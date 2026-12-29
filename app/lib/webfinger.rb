@@ -5,6 +5,15 @@ class Webfinger
   class GoneError < Error; end
   class RedirectError < Error; end
 
+  class ResponseError < Error
+    attr_reader :code
+
+    def initialize(uri, code)
+      @code = code
+      super("Request for #{uri} returned HTTP #{code}")
+    end
+  end
+
   class Response
     attr_reader :uri
 
@@ -63,7 +72,7 @@ class Webfinger
       elsif res.code == 410
         raise Webfinger::GoneError, "#{@uri} is gone from the server"
       else
-        raise Webfinger::Error, "Request for #{@uri} returned HTTP #{res.code}"
+        raise Webfinger::ResponseError.new(@uri, res.code)
       end
     end
   end
@@ -73,7 +82,7 @@ class Webfinger
       if res.code == 200
         body_from_webfinger(url_from_template(res.body_with_limit), false)
       else
-        raise Webfinger::Error, "Request for #{@uri} returned HTTP #{res.code}"
+        raise Webfinger::ResponseError.new(@uri, res.code)
       end
     end
   end

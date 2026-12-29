@@ -60,4 +60,32 @@ RSpec.describe ThreadResolveWorker do
     resolve
     expect(child.reload.in_reply_to_id).to eq(other.id)
   end
+
+  context 'when the parent author is unknown' do
+    let(:actor) { 'https://remote.example/users/author' }
+
+    before do
+      document = { '@context' => 'https://www.w3.org/ns/activitystreams', id: url, type: 'Note', attributedTo: actor, content: 'parent' }
+      stub_request(:get, url).to_return(body: document.to_json, headers: { 'Content-Type' => 'application/activity+json' })
+    end
+
+    it 'retries a temporary actor error only for parent resolution' do
+      stub_request(:get, actor).to_return(status: 503)
+      expect(FetchRemoteStatusService.new.call(url)).to be_nil
+      expect { resolve }.to raise_error(FetchResourceService::TemporaryError, 'HTTP 503')
+    end
+
+    it 'does not retry a missing actor' do
+      stub_request(:get, actor).to_return(status: 404)
+      expect { resolve }.not_to change { child.reload.in_reply_to_id }
+    end
+
+    it 'retries a temporary WebFinger error without changing default account fetches' do
+      document = { '@context' => 'https://www.w3.org/ns/activitystreams', id: actor, type: 'Person', preferredUsername: 'author' }
+      stub_request(:get, actor).to_return(body: document.to_json, headers: { 'Content-Type' => 'application/activity+json' })
+      stub_request(:get, %r{https://remote.example/.well-known/webfinger}).to_return(status: 429)
+      expect(ActivityPub::FetchRemoteAccountService.new.call(actor)).to be_nil
+      expect { resolve }.to raise_error(FetchResourceService::TemporaryError, 'HTTP 429')
+    end
+  end
 end

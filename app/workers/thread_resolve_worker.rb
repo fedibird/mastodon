@@ -21,6 +21,8 @@ class ThreadResolveWorker
       child_status.thread = parent_status
       child_status.save!
     end
+  rescue HTTP::TimeoutError, HTTP::ConnectionError => e
+    raise FetchResourceService::TemporaryError, e.class.name, cause: nil
   rescue ActiveRecord::RecordNotFound
     true
   end

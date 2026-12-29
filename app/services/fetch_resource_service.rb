@@ -7,6 +7,10 @@ class FetchResourceService < BaseService
 
   class TemporaryError < StandardError; end
 
+  def self.check_temporary_failure!(code)
+    raise TemporaryError, "HTTP #{code}" if [408, 429].include?(code) || ((500..599).cover?(code) && code != 501)
+  end
+
   attr_reader :response_code
 
   def call(url, raise_on_temporary_error: false)
@@ -48,9 +52,7 @@ class FetchResourceService < BaseService
 
   def process_response(response, terminal = false)
     @response_code = response.code
-    if @raise_on_temporary_error && ([408, 429].include?(response.code) || ((500..599).cover?(response.code) && response.code != 501))
-      raise TemporaryError, "HTTP #{response.code}"
-    end
+    self.class.check_temporary_failure!(response.code) if @raise_on_temporary_error
 
     return nil if response.code != 200
 
