@@ -1239,10 +1239,20 @@ const importInsertedHistory = (dispatch, getState, page, gated, placed, movedSin
   });
 
   if (relationships.length) {
+    const current = getState().get('relationships');
+    const confirmedBlocks = relationships.filter(item => {
+      const touch = relationshipTouch(current, item.id);
+
+      return item.blocking === true && (historyFields[String(item.id)] || []).includes('blocking') &&
+        touch && touch.get('blockingIntent') === 'block' && touch.getIn(['pending', 'blocking'], 0) > 0;
+    });
+
     dispatch({
       ...fetchRelationshipsSuccess(relationships),
       historyRequest,
       historyFields,
+      confirmedBlocks,
+      blockStatuses: confirmedBlocks.length ? getState().get('statuses') : undefined,
     });
   }
 };

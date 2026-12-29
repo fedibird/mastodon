@@ -26,6 +26,10 @@ export const ACCOUNT_UNSUBSCRIBE_REQUEST = 'ACCOUNT_UNSUBSCRIBE_REQUEST';
 export const ACCOUNT_UNSUBSCRIBE_SUCCESS = 'ACCOUNT_UNSUBSCRIBE_SUCCESS';
 export const ACCOUNT_UNSUBSCRIBE_FAIL    = 'ACCOUNT_UNSUBSCRIBE_FAIL';
 
+export const HISTORY_RELATIONSHIP_TOUCH = '__historyTouch';
+
+const blockInFlight = (state, id) => state.getIn(['relationships', HISTORY_RELATIONSHIP_TOUCH, String(id), 'pending', 'blocking'], 0) > 0;
+
 export const ACCOUNT_BLOCK_REQUEST = 'ACCOUNT_BLOCK_REQUEST';
 export const ACCOUNT_BLOCK_SUCCESS = 'ACCOUNT_BLOCK_SUCCESS';
 export const ACCOUNT_BLOCK_FAIL    = 'ACCOUNT_BLOCK_FAIL';
@@ -342,6 +346,8 @@ export function unsubscribeAccountFail(id, error) {
 
 export function blockAccount(id) {
   return (dispatch, getState) => {
+    if (blockInFlight(getState(), id)) return;
+
     dispatch(blockAccountRequest(id));
 
     api(getState).post(`/api/v1/accounts/${id}/block`).then(response => {
@@ -355,6 +361,8 @@ export function blockAccount(id) {
 
 export function unblockAccount(id) {
   return (dispatch, getState) => {
+    if (blockInFlight(getState(), id)) return;
+
     dispatch(unblockAccountRequest(id));
 
     api(getState).post(`/api/v1/accounts/${id}/unblock`).then(response => {

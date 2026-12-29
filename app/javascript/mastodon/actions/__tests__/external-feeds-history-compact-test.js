@@ -45,7 +45,7 @@ import zlib from 'zlib';
 import { List as ImmutableList, Map as ImmutableMap, fromJS } from 'immutable';
 
 import api from '../../api';
-import { ACCOUNT_BLOCK_FAIL, ACCOUNT_BLOCK_REQUEST, ACCOUNT_BLOCK_SUCCESS, ACCOUNT_FOLLOW_REQUEST, ACCOUNT_FOLLOW_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_PIN_SUCCESS, ACCOUNT_SUBSCRIBE_FAIL, ACCOUNT_SUBSCRIBE_REQUEST, ACCOUNT_SUBSCRIBE_SUCCESS, ACCOUNT_UNBLOCK_REQUEST, ACCOUNT_UNBLOCK_SUCCESS, ACCOUNT_UNFOLLOW_FAIL, ACCOUNT_UNFOLLOW_REQUEST, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNMUTE_SUCCESS, ACCOUNT_UNPIN_SUCCESS, ACCOUNT_UNSUBSCRIBE_REQUEST, ACCOUNT_UNSUBSCRIBE_SUCCESS, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
+import { blockAccount, unblockAccount, ACCOUNT_BLOCK_FAIL, ACCOUNT_BLOCK_REQUEST, ACCOUNT_BLOCK_SUCCESS, ACCOUNT_FOLLOW_REQUEST, ACCOUNT_FOLLOW_SUCCESS, ACCOUNT_MUTE_SUCCESS, ACCOUNT_PIN_SUCCESS, ACCOUNT_SUBSCRIBE_FAIL, ACCOUNT_SUBSCRIBE_REQUEST, ACCOUNT_SUBSCRIBE_SUCCESS, ACCOUNT_UNBLOCK_REQUEST, ACCOUNT_UNBLOCK_SUCCESS, ACCOUNT_UNFOLLOW_FAIL, ACCOUNT_UNFOLLOW_REQUEST, ACCOUNT_UNFOLLOW_SUCCESS, ACCOUNT_UNMUTE_SUCCESS, ACCOUNT_UNPIN_SUCCESS, ACCOUNT_UNSUBSCRIBE_REQUEST, ACCOUNT_UNSUBSCRIBE_SUCCESS, RELATIONSHIPS_FETCH_SUCCESS } from '../accounts';
 import { ACCOUNT_NOTIFICATIONS_FAIL, ACCOUNT_NOTIFICATIONS_REQUEST, ACCOUNT_NOTIFICATIONS_SUCCESS, toggleAccountNotification } from '../account_notifications';
 import accountNotifications from '../../reducers/account_notifications';
 import { ACCOUNT_NOTE_SUBMIT_SUCCESS } from '../account_notes';
@@ -4457,6 +4457,30 @@ describe('normal home and list history compact pages', () => {
     expect(plain.get('__historyTouch')).toBeUndefined();
   });
 
+  it('does not stamp a provisional false while blocking or start a competing POST', () => {
+    const pending = harness({
+      key: 'home', items: [],
+      relationships: relationshipsReducer(undefined, {
+        type: RELATIONSHIPS_FETCH_SUCCESS,
+        relationships: [wireRelationship('9', { blocking: false })],
+      }),
+    });
+    const post = jest.fn();
+
+    api.mockImplementation(() => ({ post }));
+    pending.dispatch({ type: ACCOUNT_BLOCK_REQUEST, id: '9' });
+    pending.dispatch({
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [wireRelationship('9', { blocking: false })],
+      historyRequest: 4,
+      historyFields: { '9': ['blocking'] },
+    });
+    expect(pending.read().getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking'])).toBeUndefined();
+    pending.dispatch(blockAccount('9'));
+    pending.dispatch(unblockAccount('9'));
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('T2: does not let an earlier history true replace a later history false during a pending block', async () => {
     let releaseHome;
     let releaseList;
@@ -4650,6 +4674,12 @@ describe('normal home and list history compact pages', () => {
       key: 'list:4',
       items: ['200', '100'],
       permitted: false,
+      timelines: { home: timelineRecord(['320', '310', '300']) },
+      statuses: {
+        '320': fromJS({ id: '320', account: '9' }),
+        '310': fromJS({ id: '310', account: '7', reblog: '320' }),
+        '300': fromJS({ id: '300', account: '4' }),
+      },
       relationships: relationshipsReducer(undefined, {
         type: RELATIONSHIPS_FETCH_SUCCESS,
         relationships: [wireRelationship('9', { blocking: false, note: '' })],
@@ -4691,6 +4721,7 @@ describe('normal home and list history compact pages', () => {
     await settle();
     const confirmed = pending.read();
     const blockStamp = confirmed.getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking']);
+    expect(confirmed.getIn(['timelines', 'home', 'items']).toArray()).toEqual(['300']);
     const confirmedQuote = shownStatus(confirmed, '150');
 
     expect(confirmed.getIn(['relationships', '9', 'blocking'])).toBe(true);
@@ -4712,10 +4743,14 @@ describe('normal home and list history compact pages', () => {
     expect(noted.getIn(['relationships', '__historyTouch', '9', 'fields', 'blocking'])).toBeUndefined();
     expect(noted.getIn(['relationships', '__historyTouch', '9', 'pending', 'blocking'])).toBe(1);
     pending.dispatch({ type: ACCOUNT_BLOCK_FAIL, id: '9', error: new Error('offline') });
+    pending.dispatch({
+      type: ACCOUNT_NOTE_SUBMIT_SUCCESS,
+      relationship: wireRelationship('9', { blocking: false, note: 'later note' }),
+    });
     const failed = pending.read();
 
     expect(failed.getIn(['relationships', '9', 'blocking'])).toBe(true);
-    expect(failed.getIn(['relationships', '9', 'note'])).toBe('kept');
+    expect(failed.getIn(['relationships', '9', 'note'])).toBe('later note');
     expect(failed.getIn(['relationships', '__historyTouch', '9', 'fetched', 'blocking'])).toBe(blockStamp);
     expect(failed.getIn(['relationships', '__historyTouch', '9', 'pending', 'blocking'])).toBe(0);
     expect(failed.getIn(['timelines', 'list:4', 'items']).toArray()).toEqual(['200', '150', '140', '100']);

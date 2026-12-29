@@ -1,5 +1,6 @@
 import { ACCOUNT_NOTIFICATIONS_FAIL, ACCOUNT_NOTIFICATIONS_REQUEST, ACCOUNT_NOTIFICATIONS_SUCCESS } from '../actions/account_notifications';
 import {
+  HISTORY_RELATIONSHIP_TOUCH,
   ACCOUNT_FOLLOW_SUCCESS,
   ACCOUNT_FOLLOW_REQUEST,
   ACCOUNT_FOLLOW_FAIL,
@@ -61,7 +62,7 @@ const nextRelationshipGeneration = (count) => (typeof count === 'number' && !Num
 // on every start, success, and failure, so a value that returns to where it
 // started is still a newer local change. This is not updateCount: block and
 // domain changes still own that generation.
-export const HISTORY_RELATIONSHIP_TOUCH = '__historyTouch';
+export { HISTORY_RELATIONSHIP_TOUCH };
 const HISTORY_TOUCH = HISTORY_RELATIONSHIP_TOUCH;
 
 // own: false records a request that has not changed the stored value. Blocking
@@ -121,7 +122,7 @@ const bumpHistoryTouchList = (state, ids, pendingDelta, fields) => {
 
 // A pending notification keeps its current value in the reducer. Do not record
 // that field as adopted by the page. A pending block still accepts page true.
-const withoutPendingOverwrites = (state, historyFields) => {
+const withoutPendingOverwrites = (state, historyFields, next) => {
   const filtered = {};
 
   Object.keys(historyFields || {}).forEach(id => {
@@ -131,7 +132,7 @@ const withoutPendingOverwrites = (state, historyFields) => {
     filtered[id] = (historyFields[id] || []).filter(field => {
       const count = pending && pending.get ? (pending.get(field) || 0) : 0;
 
-      return !(count > 0 && !(field === 'blocking' && intent === 'block'));
+      return !(count > 0 && !(field === 'blocking' && intent === 'block' && next.getIn([String(id), field]) === true));
     });
   });
 
@@ -289,7 +290,12 @@ const keepConfirmedPendingBlock = (previous, next, relationship) => {
   const intent = previous.getIn([HISTORY_TOUCH, key, 'blockingIntent']);
   const before = previous.get(key);
 
-  if (pending > 0 && intent === 'block' && before && before.get && before.get('blocking') === true) {
+  // A transport failure may arrive after history confirmed the server block.
+  // Unrelated responses do not own it. A relationship fetch or unblock can
+  // still clear the value and its history stamp.
+  const confirmed = previous.getIn([HISTORY_TOUCH, key, 'fetched', 'blocking']);
+
+  if ((confirmed || (pending > 0 && intent === 'block')) && before && before.get && before.get('blocking') === true) {
     return next.setIn([key, 'blocking'], true);
   }
 
@@ -361,7 +367,7 @@ export default function relationships(state = initialState, action) {
       return clearReplacedHistoryStamps(state, next, action.relationships);
     }
 
-    return noteHistoryFields(next, action.historyRequest, withoutPendingOverwrites(state, action.historyFields));
+    return noteHistoryFields(next, action.historyRequest, withoutPendingOverwrites(state, action.historyFields, next));
   }
   case DOMAIN_BLOCK_SUCCESS:
     return bumpHistoryTouchList(setDomainBlocking(state, action.accounts, true).update('updateCount', nextRelationshipGeneration), action.accounts, 0, ['domain_blocking']);
