@@ -343,7 +343,10 @@
   }
 }
 
-body > [data-popper-placement] {
+// Signed-in dropdowns share the detachable privacy portal with the WebUI.
+// Raise the Popper itself above the sliding search panel (z-index: 1).
+body > [data-popper-placement],
+.emoji-mutes-privacy-portal > [data-popper-placement] {
   z-index: 3;
 }
 
@@ -4315,7 +4318,17 @@ a.account__display-name {
   }
 
   &__container {
+    // A history menu has a header above the list. Budget for both inside
+    // the Popper viewport padding and the menu's own border and padding.
+    &--scrollable {
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100vh - 26px);
+      max-height: calc(100dvh - 26px);
+    }
+
     &__header {
+      flex-shrink: 0;
       border-bottom: 1px solid var(--dropdown-border-color);
       padding: 10px 14px;
       padding-bottom: 14px;
@@ -4330,6 +4343,8 @@ a.account__display-name {
 
       &--scrollable {
         max-height: 300px;
+        max-height: min(300px, calc(100vh - 26px));
+        max-height: min(300px, calc(100dvh - 26px));
         overflow-y: scroll;
       }
     }

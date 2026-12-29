@@ -22,6 +22,7 @@ export class DropdownMenu extends React.PureComponent {
     menuRole: PropTypes.string,
     loading: PropTypes.bool,
     scrollable: PropTypes.bool,
+    listMaxHeight: PropTypes.number,
     onClose: PropTypes.func.isRequired,
     style: PropTypes.object,
     openedViaKeyboard: PropTypes.bool,
@@ -163,13 +164,13 @@ export class DropdownMenu extends React.PureComponent {
   }
 
   render () {
-    const { items, scrollable, renderHeader, loading, menuId, menuRole } = this.props;
+    const { items, scrollable, renderHeader, loading, menuId, menuRole, listMaxHeight } = this.props;
 
     let renderItem = this.props.renderItem || this.renderItem;
     const focusIndex = items.findIndex(option => option && !option.disabled);
 
     return (
-      <div className={classNames('dropdown-menu__container', { 'dropdown-menu__container--loading': loading })} ref={this.setRef}>
+      <div className={classNames('dropdown-menu__container', { 'dropdown-menu__container--loading': loading, 'dropdown-menu__container--scrollable': scrollable && !loading })} ref={this.setRef}>
         {loading && (
           <CircularProgress size={30} strokeWidth={3.5} />
         )}
@@ -181,7 +182,7 @@ export class DropdownMenu extends React.PureComponent {
         )}
 
         {!loading && (
-          <ul id={menuId} role={menuRole} className={classNames('dropdown-menu__container__list', { 'dropdown-menu__container__list--scrollable': scrollable })}>
+          <ul id={menuId} role={menuRole} style={listMaxHeight ? { maxHeight: listMaxHeight } : undefined} className={classNames('dropdown-menu__container__list', { 'dropdown-menu__container__list--scrollable': scrollable })}>
             {items.map((option, i) => renderItem(option, i, {
               menuRole,
               onClick: this.handleClick,
