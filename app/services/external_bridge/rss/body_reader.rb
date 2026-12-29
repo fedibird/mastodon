@@ -160,6 +160,10 @@ module ExternalBridge
         return nil if chunk.nil?
 
         chunk.b
+      rescue EOFError
+        # HTTP.rb 6 uses EOFError for normal completion. Premature framed
+        # responses raise HTTP::ConnectionError and are not accepted here.
+        nil
       end
 
       def inflate_slice(inflater, slice, buffer)
