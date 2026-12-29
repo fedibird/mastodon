@@ -26,6 +26,11 @@ export const ACCOUNT_UNSUBSCRIBE_REQUEST = 'ACCOUNT_UNSUBSCRIBE_REQUEST';
 export const ACCOUNT_UNSUBSCRIBE_SUCCESS = 'ACCOUNT_UNSUBSCRIBE_SUCCESS';
 export const ACCOUNT_UNSUBSCRIBE_FAIL    = 'ACCOUNT_UNSUBSCRIBE_FAIL';
 
+export const ACCOUNT_BLOCK_QUEUE = 'ACCOUNT_BLOCK_QUEUE';
+export const HISTORY_RELATIONSHIP_TOUCH = '__historyTouch';
+
+const blockInFlight = (state, id) => state.getIn(['relationships', HISTORY_RELATIONSHIP_TOUCH, String(id), 'pending', 'blocking'], 0) > 0;
+
 export const ACCOUNT_BLOCK_REQUEST = 'ACCOUNT_BLOCK_REQUEST';
 export const ACCOUNT_BLOCK_SUCCESS = 'ACCOUNT_BLOCK_SUCCESS';
 export const ACCOUNT_BLOCK_FAIL    = 'ACCOUNT_BLOCK_FAIL';
@@ -340,29 +345,38 @@ export function unsubscribeAccountFail(id, error) {
   };
 };
 
-export function blockAccount(id) {
-  return (dispatch, getState) => {
-    dispatch(blockAccountRequest(id));
+// Serialize opposite requests for the same account. A history page may
+// expose Unblock before the original block POST has settled.
+const changeBlock = (id, intent) => (dispatch, getState) => {
+  if (blockInFlight(getState(), id)) {
+    dispatch({ type: ACCOUNT_BLOCK_QUEUE, id, intent });
+    return undefined;
+  }
 
-    api(getState).post(`/api/v1/accounts/${id}/block`).then(response => {
-      // Pass in entire statuses map so we can use it to filter stuff in different parts of the reducers
-      dispatch(blockAccountSuccess(response.data, getState().get('statuses')));
-    }).catch(error => {
-      dispatch(blockAccountFail(id, error));
-    });
+  const blocking = intent === 'block';
+  dispatch(blocking ? blockAccountRequest(id) : unblockAccountRequest(id));
+
+  const settle = action => {
+    const queued = getState().getIn(['relationships', HISTORY_RELATIONSHIP_TOUCH, String(id), 'queuedBlockIntent']);
+    dispatch(action);
+
+    if (queued && queued !== intent && !blockInFlight(getState(), id)) {
+      dispatch(changeBlock(id, queued));
+    }
   };
+
+  return api(getState).post(`/api/v1/accounts/${id}/${intent}`).then(
+    response => settle(blocking ? blockAccountSuccess(response.data, getState().get('statuses')) : unblockAccountSuccess(response.data)),
+    error => settle(blocking ? blockAccountFail(id, error) : unblockAccountFail(id, error)),
+  );
+};
+
+export function blockAccount(id) {
+  return changeBlock(id, 'block');
 };
 
 export function unblockAccount(id) {
-  return (dispatch, getState) => {
-    dispatch(unblockAccountRequest(id));
-
-    api(getState).post(`/api/v1/accounts/${id}/unblock`).then(response => {
-      dispatch(unblockAccountSuccess(response.data));
-    }).catch(error => {
-      dispatch(unblockAccountFail(id, error));
-    });
-  };
+  return changeBlock(id, 'unblock');
 };
 
 export function blockAccountRequest(id) {

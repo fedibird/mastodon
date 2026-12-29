@@ -20,6 +20,7 @@ import {
   TIMELINE_SPLIT_CLEAR_RETURN_ANCHOR,
 } from '../actions/timelines';
 import {
+  RELATIONSHIPS_FETCH_SUCCESS,
   ACCOUNT_BLOCK_SUCCESS,
   ACCOUNT_MUTE_SUCCESS,
   ACCOUNT_UNFOLLOW_SUCCESS,
@@ -695,6 +696,10 @@ export default function timelines(state = initialState, action) {
     return expireStatus(state, action.id, action.references, action.accountId);
   case TIMELINE_CLEAR:
     return clearTimeline(state, action.timeline);
+  case RELATIONSHIPS_FETCH_SUCCESS:
+    if (!action.historyRequest || !action.blockStatuses) return state;
+
+    return action.confirmedBlocks.reduce((result, relationship) => filterTimelines(result, relationship, action.blockStatuses), state);
   case ACCOUNT_BLOCK_SUCCESS:
   case ACCOUNT_MUTE_SUCCESS:
     return filterTimelines(state, action.relationship, action.statuses);
