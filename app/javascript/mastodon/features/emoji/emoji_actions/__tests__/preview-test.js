@@ -62,6 +62,21 @@ describe('emoji actions preview', () => {
     });
   });
 
+  it('keeps a compact preview clear of the pressed emoji when space permits', () => {
+    const menu = { left: 10, right: 280, top: 150, bottom: 530, width: 270, height: 380 };
+    const anchor = { left: 120, right: 144, top: 120, bottom: 144, width: 24, height: 24 };
+    const preview = { width: 300, height: 220 };
+    const viewport = { width: 320, height: 560 };
+    expect(positionEmojiActionsPreview(menu, preview, viewport, anchor)).toEqual({
+      left: -2, top: -142, width: 300, height: 104,
+    });
+
+    // No clear position exists. Do not regress to hiding the preview.
+    expect(positionEmojiActionsPreview(menu, preview, viewport, { ...anchor, top: 60, height: 84 })).toEqual({
+      left: -2, top: -142, width: 300, height: 134,
+    });
+  });
+
   it('uses the wider side in landscape and requests a shorter list only as a last resort', () => {
     const menu = { left: 130, right: 350, top: 15, bottom: 305, width: 220, height: 290 };
     const preview = { width: 304, height: 220 };

@@ -612,7 +612,7 @@ class EmojiActionsMenuController extends React.PureComponent {
 
         const position = positionEmojiActionsPreview(menuRect, previewRect, {
           width: window.innerWidth, height: window.innerHeight,
-        });
+        }, element?.getBoundingClientRect?.());
         if (!position && !this.state.reservePreviewSpace) {
           // Only constrain the action list if even a compact glyph cannot fit.
           // Re-measure once after the scrollable list and Popper have settled.

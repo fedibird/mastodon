@@ -4332,6 +4332,7 @@ a.account__display-name {
       list-style: none;
 
       &--scrollable {
+        max-height: 300px;
         max-height: min(300px, calc(100vh - 26px));
         max-height: min(300px, calc(100dvh - 26px));
         overflow-y: scroll;
