@@ -6,6 +6,8 @@ class ActivityPub::DistributionWorker
 
   sidekiq_options queue: 'push'
 
+  class PendingConversationInbox < StandardError; end
+
   def perform(status_id)
     return true if suppressed_reboost_announce?(status_id)
 
@@ -48,6 +50,9 @@ class ActivityPub::DistributionWorker
   end
 
   def deliver_to_parent!
+    # Let Sidekiq retry the original limited reply before any delivery.
+    # NULL means that no inbox is available, while '' is still pending.
+    raise PendingConversationInbox if @status.conversation.inbox_url == ''
     return if @status.conversation.inbox_url.blank?
 
     ActivityPub::DeliveryWorker.perform_async(payload(node_software_name(@status.conversation.inbox_url)), @account.id, @status.conversation.inbox_url)
