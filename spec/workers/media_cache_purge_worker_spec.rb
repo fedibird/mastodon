@@ -34,6 +34,18 @@ RSpec.describe MediaCachePurgeWorker do
     expect { described_class.new.perform('../x') }.to raise_error(ArgumentError)
   end
 
+  [200, 302, 307, 308].each do |status|
+    it "rejects HTTP #{status} without following a Location header" do
+      target = 'https://other.example.org/ignored'
+      allow(MediaAttachment).to receive_message_chain(:unscoped, :exists?).and_return(false)
+      hit = stub_request(:post, endpoint).to_return(status: status, headers: { 'Location' => target })
+
+      expect { described_class.new.perform('42') }.to raise_error(Mastodon::UnexpectedResponseError)
+      expect(hit).to have_been_requested.once
+      expect(a_request(:any, target)).not_to have_been_made
+    end
+  end
+
   it 'retries a non-acknowledgement' do
     allow(MediaAttachment).to receive_message_chain(:unscoped, :exists?).and_return(false)
     stub_request(:post, endpoint).to_return(status: 500)
