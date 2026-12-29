@@ -44,7 +44,7 @@ RSpec.describe ActivityPub::Activity::Create, 'remote conversation timeout' do
     expect(status).to be_public_visibility
     expect(status).to be_reply
     expect(status.conversation.uri).to eq context_uri
-    expect(status.conversation.inbox_url).to be_nil
+    expect(status.conversation.inbox_url).to eq('')
     expect(ThreadResolveWorker).to have_received(:perform_async).with(status.id, parent_uri).once
     expect { receive_note }.not_to change(Status, :count)
     expect(a_request(:get, context_uri)).to have_been_made.once
@@ -70,7 +70,7 @@ RSpec.describe ActivityPub::Activity::Create, 'remote conversation timeout' do
      { id: context_uri, inbox: 'https://elsewhere.example/inbox' }].each do |document|
       stub_request(:get, context_uri).to_return(body: document.to_json, headers: { 'Content-Type' => 'application/activity+json' })
       ActivityPub::FetchConversationInboxWorker.new.perform(status.id, conversation.id)
-      expect(conversation.reload.inbox_url).to be_nil
+      expect(conversation.reload.inbox_url).to eq('')
     end
   end
 
@@ -132,7 +132,7 @@ RSpec.describe ActivityPub::Activity::Create, 'remote conversation timeout' do
     status = Status.find_by!(uri: note_uri)
     expect { ActivityPub::FetchConversationInboxWorker.new.perform(status.id, status.conversation_id) }.to raise_error(HTTP::TimeoutError)
     expect(status.reload.text).to eq 'A public reply'
-    expect(status.conversation.inbox_url).to be_nil
+    expect(status.conversation.inbox_url).to eq('')
   end
 
   it 'leaves a previously verified conversation inbox intact' do
@@ -141,5 +141,51 @@ RSpec.describe ActivityPub::Activity::Create, 'remote conversation timeout' do
     receive_note
     expect(Status.find_by!(uri: note_uri).conversation.inbox_url).to eq inbox
     expect(a_request(:get, context_uri)).not_to have_been_made
+  end
+
+  it 'restarts an abandoned lookup on a new public reply after the lease' do
+    receive_note
+    first = Status.find_by!(uri: note_uri)
+    conversation = first.conversation
+    first.destroy!
+    travel 6.minutes do
+      # Redis expiry follows server time, independent of the Rails test clock.
+      RedisConfiguration.with { |redis| redis.del("activitypub:context-recovery:#{conversation.id}") }
+      note['id'] = 'https://remote.example/posts/next'
+      receive_note
+      second = Status.find_by!(uri: note['id'])
+      expect(second.conversation_id).to eq conversation.id
+      expect(ActivityPub::FetchConversationInboxWorker).to have_received(:perform_in).with(1.minute, second.id, conversation.id)
+    end
+  end
+
+  it 'does not enqueue a second lookup during the same outage' do
+    receive_note
+    note['id'] = 'https://remote.example/posts/second'
+    receive_note
+    expect(ActivityPub::FetchConversationInboxWorker).to have_received(:perform_in).once
+  end
+
+  it 'rolls back the placeholder if saving the status fails' do
+    allow(Status).to receive(:create!).and_raise(ActiveRecord::RecordInvalid.new(Status.new))
+    receive_note
+    expect(Conversation.exists?(uri: context_uri)).to be false
+    expect(ActivityPub::FetchConversationInboxWorker).not_to have_received(:perform_in)
+  end
+
+  it 'does not treat a pending inbox as verified on a restricted delivery' do
+    receive_note
+    note['id'] = 'https://remote.example/posts/restricted'
+    note['to'] = [sender.followers_url]
+    expect { receive_note }.to raise_error(HTTP::TimeoutError)
+    expect(Status.exists?(uri: note['id'])).to be false
+  end
+
+  it 'distinguishes a verified document without an inbox from a pending lookup' do
+    receive_note
+    status = Status.find_by!(uri: note_uri)
+    stub_request(:get, context_uri).to_return(body: { id: context_uri }.to_json, headers: { 'Content-Type' => 'application/activity+json' })
+    ActivityPub::FetchConversationInboxWorker.new.perform(status.id, status.conversation_id)
+    expect(status.conversation.inbox_url).to be_nil
   end
 end
