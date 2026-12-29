@@ -40,6 +40,7 @@ files = %w(
   spec/lib/filter_matches_body_limit_spec.rb
   spec/lib/language_detector_spec.rb
   spec/lib/connection_pool/shared_connection_pool_spec.rb
+  spec/lib/mastodon/premailer_stylesheet_spec.rb
   spec/lib/mastodon/sidekiq7_timestamps_spec.rb
   spec/lib/vite/development_spec.rb
   spec/lib/vite/manifest_spec.rb
