@@ -41,13 +41,18 @@ RSpec.describe 'Request-local status rendering' do
   end
 
   it 'renders an author once per profile request and separates viewers' do
+    author.update!(followed_message: 'Followers only')
+    Fabricate(:follow, account: viewer.account, target_account: author)
     posts
+    allow(REST::AccountSerializer).to receive(:new).and_call_original
     expect(REST::AccountSerializer).to receive(:new).with(an_object_having_attributes(id: author.id), anything).twice.and_call_original
     fetch_page(profile)
+    expect(body_as_json.first[:account][:followed_message]).to include('Followers only')
     expect(body_as_json.first).to have_key(:favourited)
     expect(body_as_json.pluck(:account).pluck(:display_name)).to eq(['First'] * 3)
     author.update!(display_name: 'Second')
     fetch_page(profile, {}, {})
+    expect(body_as_json.first[:account]).not_to have_key(:followed_message)
     expect(body_as_json.first).not_to have_key(:favourited)
     expect(body_as_json.pluck(:account).pluck(:display_name)).to eq(['Second'] * 3)
   end
@@ -74,6 +79,13 @@ RSpec.describe 'Request-local status rendering' do
     expect(body_as_json.pluck(:id)).to match_array(posts.map { |post| post.id.to_s })
   end
 
+  it 'retains every updated status above the lookup budget' do
+    ids = Array.new(41) { Fabricate(:status, account: author).id }
+    expect(TimelineLinkLookups).not_to receive(:for_page)
+    fetch_page('/api/v1/statuses/updated', d: ids.map { |id| { id: id, updated_at: 1.hour.ago.iso8601 } })
+    expect(body_as_json.pluck(:id)).to match_array(ids.map(&:to_s))
+  end
+
   it 'preserves conversation ordering and embedded posts' do
     parent = Fabricate(:status)
     root = Fabricate(:status, thread: parent)
@@ -85,6 +97,7 @@ RSpec.describe 'Request-local status rendering' do
 
   it 'renders a repeated home author once and refreshes the next page' do
     posts.each { |post| redis.zadd(FeedManager.instance.key(:home, viewer.account_id), post.id, post.id) }
+    allow(REST::AccountSerializer).to receive(:new).and_call_original
     expect(REST::AccountSerializer).to receive(:new).with(an_object_having_attributes(id: author.id), anything).twice.and_call_original
     fetch_page('/api/v1/timelines/home')
     expect(body_as_json.pluck(:account).pluck(:display_name)).to eq(['First'] * 3)
