@@ -36,6 +36,9 @@ describe Api::V1::Timelines::PublicController do
     end
 
     describe 'GET #show with local only' do
+      let(:application) { Fabricate(:application, name: 'Mastodon for iOS') }
+      let(:token) { Fabricate(:accessible_access_token, resource_owner_id: user.id, scopes: 'read:statuses', application: application) }
+
       before do
         PostStatusService.new.call(user.account, text: 'New status from user for local public timeline.')
       end

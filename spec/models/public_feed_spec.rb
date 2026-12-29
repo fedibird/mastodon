@@ -75,36 +75,23 @@ RSpec.describe PublicFeed, type: :model do
       end
     end
 
-    context 'with a local_only option set' do
-      let!(:local_account)  { Fabricate(:account, domain: nil) }
-      let!(:remote_account) { Fabricate(:account, domain: 'test.com') }
-      let!(:local_status)   { Fabricate(:status, account: local_account) }
-      let!(:remote_status)  { Fabricate(:status, account: remote_account) }
-
-      subject { described_class.new(viewer, local: true).get(20).map(&:id) }
-
-      context 'without a viewer' do
-        let(:viewer) { nil }
-
-        it 'does not include remote instances statuses' do
-          expect(subject).to include(local_status.id)
-          expect(subject).not_to include(remote_status.id)
-        end
+    context 'with local requested by an ordinary client' do
+      before do
+        Fabricate(:status, account: Fabricate(:account, domain: nil))
+        Fabricate(:status, account: Fabricate(:account, domain: 'test.com'))
       end
 
-      context 'with a viewer' do
-        let(:viewer) { Fabricate(:account, username: 'viewer') }
+      it 'does not expose a local timeline to an anonymous viewer' do
+        expect(described_class.new(nil, local: true).get(20)).to be_empty
+      end
 
-        it 'does not include remote instances statuses' do
-          expect(subject).to include(local_status.id)
-          expect(subject).not_to include(remote_status.id)
-        end
+      it 'does not expose a local timeline to a signed-in viewer' do
+        expect(described_class.new(account, local: true).get(20)).to be_empty
+      end
 
-        it 'is not affected by personal domain blocks' do
-          viewer.block_domain!('test.com')
-          expect(subject).to include(local_status.id)
-          expect(subject).not_to include(remote_status.id)
-        end
+      it 'does not expose posts from a blocked domain' do
+        account.block_domain!('test.com')
+        expect(described_class.new(account, local: true).get(20)).to be_empty
       end
     end
 

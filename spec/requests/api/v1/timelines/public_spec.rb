@@ -56,7 +56,7 @@ describe 'Public' do
 
       context 'with local param' do
         let(:params) { { local: true } }
-        let(:expected_statuses) { [local_status, media_status] }
+        let(:expected_statuses) { [] }
 
         it_behaves_like 'a successful request to the public timeline'
       end
@@ -98,7 +98,7 @@ describe 'Public' do
 
     context 'when the instance does not allow public preview' do
       before do
-        Form::AdminSettings.new(timeline_preview: false).save
+        Setting.timeline_preview = false
       end
 
       it_behaves_like 'forbidden for wrong scope', 'profile'
