@@ -101,8 +101,8 @@ class REST::StatusSerializer < ActiveModel::Serializer
   def account
     if instance_options[:compact]
       object.account.id.to_s
-    elsif (accounts = instance_options[:list_accounts])
-      # Supplied only by one authenticated list render. Reuse the completed
+    elsif (accounts = instance_options[:page_accounts])
+      # Supplied only for one page render. Reuse the completed
       # account payload only for the exact same preloaded model instance.
       accounts[object.account] ||= REST::AccountSerializer.new(object.account, root: false, scope: current_user, scope_name: :current_user).as_json
     else
@@ -116,7 +116,7 @@ class REST::StatusSerializer < ActiveModel::Serializer
     elsif instance_options[:compact]
       object.reblog.id.to_s
     else
-      REST::StatusSerializer.new(object.reblog, root: false, list_accounts: instance_options[:list_accounts], relationships: instance_options[:relationships], account_tag_pages: account_tag_pages, account_relationships: instance_options[:account_relationships], application_name: instance_options[:application_name], compact: false, scope: current_user, scope_name: :current_user)
+      REST::StatusSerializer.new(object.reblog, root: false, page_accounts: instance_options[:page_accounts], relationships: instance_options[:relationships], account_tag_pages: account_tag_pages, account_relationships: instance_options[:account_relationships], application_name: instance_options[:application_name], compact: false, scope: current_user, scope_name: :current_user)
     end
   end
 

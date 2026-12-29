@@ -10,16 +10,22 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
     cache_if_unauthenticated!
     @statuses = truthy_param?(:fetch) ? fetch_statuses : load_statuses
 
+    return render_statuses if @statuses.empty? || compact?
+
+    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, preload_emojis: current_user.nil?) { render_statuses }
+  end
+
+  private
+
+  def render_statuses
     if compact?
       render json: CompactStatusesPresenter.new(statuses: @statuses), serializer: REST::CompactStatusesSerializer, application_name: doorkeeper_token&.application&.name
     else
       account_ids = @statuses.filter(&:quote?).map { |status| status.quote.account_id }.uniq
 
-      render json: @statuses, each_serializer: REST::StatusSerializer, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(account_ids, current_user&.account_id), application_name: doorkeeper_token&.application&.name
+      render json: @statuses, each_serializer: REST::StatusSerializer, page_accounts: {}.compare_by_identity, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(account_ids, current_user&.account_id), application_name: doorkeeper_token&.application&.name
     end
   end
-
-  private
 
   def set_account
     @account = Account.find(params[:account_id])
