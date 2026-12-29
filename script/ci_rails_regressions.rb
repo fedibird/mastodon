@@ -34,6 +34,7 @@ files = %w(
   spec/lib/active_record/batches_spec.rb
   spec/lib/activitypub/activity/delete_spec.rb
   spec/lib/activitypub/linked_data_signature_spec.rb
+  spec/lib/cache_buster_spec.rb
   spec/lib/emoji_mutes/consistency_spec.rb
   spec/lib/emoji_mutes/preference_spec.rb
   spec/lib/emoji_mutes/reaction_projection_spec.rb
@@ -54,6 +55,7 @@ files = %w(
   spec/mailers/user_mailer_spec.rb
   spec/models/custom_emoji_size_spec.rb
   spec/models/enum_compatibility_spec.rb
+  spec/models/media_attachment_cache_buster_spec.rb
   spec/models/user_otp_spec.rb
   spec/models/webauthn_credentials_spec.rb
   spec/policies/status_policy_spec.rb
