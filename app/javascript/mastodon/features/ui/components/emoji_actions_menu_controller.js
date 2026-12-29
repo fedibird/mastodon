@@ -517,6 +517,7 @@ class EmojiActionsMenuController extends React.PureComponent {
     source: null,
     reaction: null,
     previewPosition: null,
+    listMaxHeight: undefined,
     reservePreviewSpace: false,
   };
 
@@ -622,11 +623,16 @@ class EmojiActionsMenuController extends React.PureComponent {
 
         // Snapshot the location exactly once. Subsequent state updates and
         // image loads must not re-anchor a preview in front of the user.
-        this.setState({ previewPosition: position ? {
-          ...position,
-          left: menuRect.left + position.left,
-          top: menuRect.top + position.top,
-        } : false });
+        this.setState({
+          // A notice (e.g. Copied) may add a row after placement. Keep
+          // the original list height until the next measurement.
+          listMaxHeight: this.menuNode.querySelector('.dropdown-menu__container__list')?.offsetHeight,
+          previewPosition: position ? {
+            ...position,
+            left: menuRect.left + position.left,
+            top: menuRect.top + position.top,
+          } : false,
+        });
       });
     });
   };
@@ -1812,6 +1818,7 @@ class EmojiActionsMenuController extends React.PureComponent {
                 <div className={`dropdown-menu__arrow ${placement}`} {...arrowProps} />
                 <DropdownMenu
                   items={this.menuItems()}
+                  listMaxHeight={this.state.previewPosition ? this.state.listMaxHeight : undefined}
                   renderItem={renderEmojiActionMenuItem}
                   onClose={this.handleClose}
                   onItemClick={this.handleItemClick}

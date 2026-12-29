@@ -1281,6 +1281,8 @@ describe('emoji actions menu portal host', () => {
       expect(preview).not.toBeNull();
       // The preview is a sibling portal, not a child of Popper's animated
       // transform. Its viewport coordinates remain stable as menu items change.
+      const list = document.querySelector('.emoji-actions-menu-portal .dropdown-menu__container__list');
+      Object.defineProperty(list, 'offsetHeight', { configurable: true, value: 190 });
       expect(preview.parentElement.id).toBe(EMOJI_ACTIONS_OVERLAY_ROOT_ID);
       expect(preview.closest('.emoji-actions-menu-portal')).toBeNull();
       expect(preview.style.visibility).toBe('hidden');
@@ -1297,9 +1299,12 @@ describe('emoji actions menu portal host', () => {
       expect(preview.style.visibility).not.toBe('hidden');
       const position = { top: preview.style.top, left: preview.style.left };
       const placedFrameCount = raf.mock.calls.length;
+      expect(list.style.maxHeight).toBe('190px');
+      Object.defineProperty(list, 'offsetHeight', { configurable: true, value: 228 });
 
       fireEvent.click(screen.getByRole('button', { name: 'Copy emoji' }));
       await waitFor(() => expect(screen.getByText('Copied')).toBeTruthy());
+      expect(list.style.maxHeight).toBe('190px');
       expect(preview.style.top).toBe(position.top);
       expect(preview.style.left).toBe(position.left);
       expect(raf).toHaveBeenCalledTimes(placedFrameCount);

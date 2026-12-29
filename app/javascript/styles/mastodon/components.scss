@@ -4318,7 +4318,17 @@ a.account__display-name {
   }
 
   &__container {
+    // A history menu has a header above the list. Budget for both inside
+    // the Popper viewport padding and the menu's own border and padding.
+    &--scrollable {
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100vh - 26px);
+      max-height: calc(100dvh - 26px);
+    }
+
     &__header {
+      flex-shrink: 0;
       border-bottom: 1px solid var(--dropdown-border-color);
       padding: 10px 14px;
       padding-bottom: 14px;
