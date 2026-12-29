@@ -14,7 +14,7 @@ import {
 } from './timelines';
 import { getHomeVisibilities } from 'mastodon/selectors';
 import { updateNotifications, expandNotifications, openNotificationRecovery, followRecoveryNotificationFlight } from './notifications';
-import { updateConversations } from './conversations';
+import { recoverConversations, updateConversations } from './conversations';
 import { updateEmojiReaction } from './interactions';
 import { applyRemoteEmojiMutePreference, syncEmojiMutes } from './emoji_mutes';
 import {
@@ -393,6 +393,10 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
           if (channelName === 'user') {
             dispatch(expandHomeTimeline({ visibilities: getHomeVisibilities(getState()), externalReconnect: true }));
             recoverUserReconnectGaps(dispatch, getState);
+          }
+
+          if (channelName === 'direct' && !timelineHasConnectedMember(timelineId, member)) {
+            dispatch(recoverConversations());
           }
 
           if (channelName === 'list' && params.list) {

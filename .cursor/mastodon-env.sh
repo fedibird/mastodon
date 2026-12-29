@@ -15,19 +15,25 @@ MASTODON_NODE_VERSION="20.20.2"
 __mastodon_saved_opts="$(set +o)"
 set +eu
 
-# Prefer the pinned Ruby, keeping older Cursor snapshots usable.
+# Prefer the pinned Ruby, falling back only to a supported, CI-tested Ruby.
 export PATH="$HOME/.rbenv/bin:$HOME/.rbenv/shims:$PATH"
 if command -v rbenv >/dev/null 2>&1; then
   eval "$(rbenv init - bash)"
   # Re-evaluate our own fallback on re-source, preserving other overrides.
-  if [[ "${MASTODON_RUBY_FALLBACK:-}" == 3.2.8 && "${RBENV_VERSION:-}" == 3.2.8 ]]; then
+  if [[ -n "${MASTODON_RUBY_FALLBACK:-}" && "${RBENV_VERSION:-}" == "$MASTODON_RUBY_FALLBACK" ]]; then
     unset RBENV_VERSION
   fi
   unset MASTODON_RUBY_FALLBACK
-  if [[ -z "${RBENV_VERSION:-}" ]] && ! rbenv prefix "$(cat "$(dirname "${BASH_SOURCE[0]}")/../.ruby-version")" >/dev/null 2>&1 &&
-     rbenv prefix 3.2.8 >/dev/null 2>&1; then
-    echo "Pinned Ruby unavailable in Cursor snapshot, using Ruby 3.2.8" >&2
-    export RBENV_VERSION=3.2.8 MASTODON_RUBY_FALLBACK=3.2.8
+  if [[ -z "${RBENV_VERSION:-}" ]] && ! rbenv prefix "$(cat "$(dirname "${BASH_SOURCE[0]}")/../.ruby-version")" >/dev/null 2>&1; then
+    if rbenv prefix 3.4.13 >/dev/null 2>&1; then
+      echo "Pinned Ruby unavailable in Cursor snapshot, using Ruby 3.4.13" >&2
+      export RBENV_VERSION=3.4.13 MASTODON_RUBY_FALLBACK=3.4.13
+    else
+      echo "Install the pinned Ruby from .ruby-version or Ruby 3.4.13 before using this snapshot; Ruby 3.2 is unsupported." >&2
+      eval "$__mastodon_saved_opts"
+      unset __mastodon_saved_opts
+      return 1 2>/dev/null || exit 1
+    fi
   fi
 fi
 
