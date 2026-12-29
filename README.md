@@ -64,7 +64,7 @@ versions are unspecified here.
 
 | Runtime | Recommended for development | Declared constraints |
 | --- | --- | --- |
-| Ruby | [4.0.10](.ruby-version) | `>= 3.2.0, < 4.1.0` in [Gemfile](Gemfile) |
+| Ruby | [4.0.10](.ruby-version) | `>= 3.3.0, < 4.1.0` in [Gemfile](Gemfile) |
 | Node.js | [24](.nvmrc) | `>=20` [root](package.json) · `>=20` [Streaming](streaming/package.json) |
 | Yarn | [4.19.0](package.json) | Pinned by `packageManager` |
 
@@ -72,9 +72,9 @@ versions are unspecified here.
 
 | Configured CI job | Ruby | Node.js | Services |
 | --- | --- | --- | --- |
-| [Development boot](.github/workflows/check-development.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-development.yml?query=branch%3Afedibird)) | 4.0.10, 3.2.8, 3.4.13 | 24 | — |
-| [Assets](.github/workflows/check-compiled-assets.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-compiled-assets.yml?query=branch%3Afedibird)) · test | 4.0.10, 3.4.13, 3.2.8 | 24 | PostgreSQL 18, Redis 8 |
-| [Assets](.github/workflows/check-compiled-assets.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-compiled-assets.yml?query=branch%3Afedibird)) · production | 4.0.10, 3.4.13, 3.2.8 | 24 | PostgreSQL 18, Redis 8 |
+| [Development boot](.github/workflows/check-development.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-development.yml?query=branch%3Afedibird)) | 4.0.10, 3.4.13 | 24 | — |
+| [Assets](.github/workflows/check-compiled-assets.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-compiled-assets.yml?query=branch%3Afedibird)) · test | 4.0.10, 3.4.13 | 24 | PostgreSQL 18, Redis 8 |
+| [Assets](.github/workflows/check-compiled-assets.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-compiled-assets.yml?query=branch%3Afedibird)) · production | 4.0.10, 3.4.13 | 24 | PostgreSQL 18, Redis 8 |
 | [JS install and tests](.github/workflows/check-js-dependencies.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-js-dependencies.yml?query=branch%3Afedibird)) | — | 24, 26 | — |
 | [Streaming](.github/workflows/check-js-dependencies.yml) ([results](https://github.com/fedibird/mastodon/actions/workflows/check-js-dependencies.yml?query=branch%3Afedibird)) | — | 24, 26 | Redis 8 |
 
