@@ -1,4 +1,7 @@
 {
+  "session_lock.title": "Your session has ended",
+  "session_lock.description": "This tab is locked. Sign in again to continue. Unsaved edits will not carry over.",
+  "session_lock.sign_in": "Sign in again",
   "emoji_mutes.session_changed": "Your account changed. Reload to protect your emoji mute settings.",
   "emoji_mutes.session_reload": "Reload the page",
   "emoji_mutes.bootstrap_preparing": "Preparing the interface…",

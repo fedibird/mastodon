@@ -7,7 +7,7 @@ class RSSBuilder
     end
 
     def title(str)
-      @item << (Ox::Element.new('title') << str)
+      @item << (Ox::Element.new('title') << String.new(str.to_s))
 
       self
     end
@@ -15,10 +15,10 @@ class RSSBuilder
     def link(str)
       @item << Ox::Element.new('guid').tap do |guid|
         guid['isPermalink'] = 'true'
-        guid << str
+        guid << String.new(str.to_s)
       end
 
-      @item << (Ox::Element.new('link') << str)
+      @item << (Ox::Element.new('link') << String.new(str.to_s))
 
       self
     end
@@ -30,7 +30,7 @@ class RSSBuilder
     end
 
     def description(str)
-      @item << (Ox::Element.new('description') << str)
+      @item << (Ox::Element.new('description') << String.new(str.to_s))
 
       self
     end
@@ -58,25 +58,25 @@ class RSSBuilder
   end
 
   def title(str)
-    @channel << (Ox::Element.new('title') << str)
+    @channel << (Ox::Element.new('title') << String.new(str.to_s))
 
     self
   end
 
   def link(str)
-    @channel << (Ox::Element.new('link') << str)
+    @channel << (Ox::Element.new('link') << String.new(str.to_s))
 
     self
   end
 
   def image(str)
     @channel << Ox::Element.new('image').tap do |image|
-      image << (Ox::Element.new('url') << str)
+      image << (Ox::Element.new('url') << String.new(str.to_s))
       image << (Ox::Element.new('title') << '')
       image << (Ox::Element.new('link') << '')
     end
 
-    @channel << (Ox::Element.new('webfeeds:icon') << str)
+    @channel << (Ox::Element.new('webfeeds:icon') << String.new(str.to_s))
 
     self
   end
@@ -90,19 +90,19 @@ class RSSBuilder
   end
 
   def logo(str)
-    @channel << (Ox::Element.new('webfeeds:logo') << str)
+    @channel << (Ox::Element.new('webfeeds:logo') << String.new(str.to_s))
 
     self
   end
 
   def accent_color(str)
-    @channel << (Ox::Element.new('webfeeds:accentColor') << str)
+    @channel << (Ox::Element.new('webfeeds:accentColor') << String.new(str.to_s))
 
     self
   end
 
   def description(str)
-    @channel << (Ox::Element.new('description') << str)
+    @channel << (Ox::Element.new('description') << String.new(str.to_s))
 
     self
   end

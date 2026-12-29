@@ -3,7 +3,7 @@
 %tr
   %td
     - if held
-      = t(review.pending_state? ? 'invites.review.waiting' : 'invites.review.stopped')
+      = review.pending_state? ? t('invites.review.waiting') : t('invites.review.stopped')
     - else
       .input-copy
         .input-copy__wrapper
@@ -16,7 +16,7 @@
     = " / #{invite.max_uses}" unless invite.max_uses.nil?
   %td
     - if held
-      = t(review.pending_state? ? 'invites.review.waiting' : 'invites.review.stopped')
+      = review.pending_state? ? t('invites.review.waiting') : t('invites.review.stopped')
     - elsif !invite.valid_for_use?
       = t('invites.expired')
     - elsif invite.expires_at.nil?

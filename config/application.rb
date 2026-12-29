@@ -25,6 +25,7 @@ require_relative '../lib/terrapin/multi_pipe_extensions'
 require_relative '../lib/mastodon/snowflake'
 require_relative '../lib/mastodon/version'
 require_relative '../lib/mastodon/rack_middleware'
+require_relative '../lib/mastodon/active_record_encryption'
 require_relative '../lib/mastodon/filter_matches_body_limit'
 require_relative '../lib/devise/two_factor_ldap_authenticatable'
 require_relative '../lib/devise/two_factor_pam_authenticatable'
@@ -49,6 +50,16 @@ module Mastodon
   class Application < Rails::Application
     # Initialize configuration defaults for originally generated Rails version.
     config.load_defaults 6.1
+    Mastodon::ActiveRecordEncryption.configure(config.active_record.encryption)
+
+    # Rails 7.2 no longer writes the 6.1 cache format. Keep writes readable by Rails 7.0 and 7.1.
+    config.active_support.cache_format_version = 7.0
+
+    # Preserve the local keys previously loaded by Rails from secrets.yml.
+    if Rails.env.local? && !ENV.key?('SECRET_KEY_BASE') && !ENV.key?('SECRET_KEY_BASE_DUMMY') && !Rails.application.credentials.secret_key_base
+      config.secret_key_base = Rails.application.config_for(:secrets).secret_key_base
+    end
+
     config.add_autoload_paths_to_load_path = false
 
     # Settings in config/environments/* take precedence over those specified here.
@@ -148,7 +159,7 @@ module Mastodon
     end
 
     config.public_file_server.headers = {
-      'X-Content-Type-Options' => 'nosniff',
+      'x-content-type-options' => 'nosniff',
     }
 
     # config.paths.add File.join('app', 'api'), glob: File.join('**', '*.rb')

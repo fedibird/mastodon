@@ -1,0 +1,233 @@
+name: Check compiled assets
+
+on:
+  push:
+    branches: [fedibird, main]
+  pull_request:
+    branches: [fedibird, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rails: test
+            without: development:production
+          - rails: production
+            without: development:test
+          - rails: test
+            without: development:production
+            ruby: '3.4.13'
+          - rails: production
+            without: development:test
+            ruby: '3.4.13'
+          - rails: test
+            without: development:production
+            ruby: '3.2.8'
+          - rails: production
+            without: development:test
+            ruby: '3.2.8'
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: public.ecr.aws/docker/library/redis:8
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      RAILS_ENV: ${{ matrix.rails }}
+      BUNDLE_WITHOUT: ${{ matrix.without }}
+      BUNDLE_FROZEN: 'true'
+      LOCAL_DOMAIN: ci.example.test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libicu-dev libidn-dev libpq-dev libprotobuf-dev protobuf-compiler
+      - name: Install image tools for Paperclip fixtures
+        if: matrix.rails == 'test'
+        run: |
+          sudo apt-get install -y imagemagick ffmpeg
+          identify -format "%m\n" apng:spec/fixtures/files/emojo.png
+          convert -version
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          # Unset matrix entries use the repository's .ruby-version.
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+          cache-version: assets-${{ matrix.rails }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Provide the pinned Yarn to Rails and Webpacker
+        run: |
+          npm install --prefix "$RUNNER_TEMP/corepack" --ignore-scripts --no-audit --no-fund corepack@0.36.0
+          bin="$RUNNER_TEMP/corepack/node_modules/.bin"
+          "$bin/corepack" enable --install-directory "$bin" yarn
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "YARN_CACHE_FOLDER=$RUNNER_TEMP/yarn-cache" >> "$GITHUB_ENV"
+      - name: Restore locked dependencies
+        env:
+          EXPECTED_RUBY: ${{ matrix.ruby }}
+        run: |
+          ruby -e 'puts RUBY_DESCRIPTION; abort "Unexpected Ruby version" unless RUBY_VERSION == ARGV.fetch(0)' "${EXPECTED_RUBY:-$(cat .ruby-version)}"
+          bundle check
+          yarn --version
+          yarn install --immutable
+      - name: Compile with temporary keys
+        env:
+          NODE_OPTIONS: --max-old-space-size=4500
+        run: |
+          if [[ "$RAILS_ENV" == production ]]; then
+            export NODE_ENV=production
+            SECRET_KEY_BASE=$(openssl rand -hex 64)
+            OTP_SECRET=$(openssl rand -hex 64)
+            export SECRET_KEY_BASE OTP_SECRET
+          fi
+          bundle exec rails assets:precompile
+          git diff --exit-code HEAD -- Gemfile Gemfile.lock package.json streaming/package.json yarn.lock
+      - name: Verify manifest integrity, entrypoints and static error page
+        run: |
+          bundle exec ruby script/check_compiled_assets.rb
+          if [[ "$RAILS_ENV" == production ]]; then
+            node --check public/sw.js
+          fi
+      - name: Compare the isolated Vite build with production packs
+        if: matrix.rails == 'production'
+        env:
+          NODE_OPTIONS: --max-old-space-size=4500
+        run: |
+          sha256sum public/packs/manifest.json public/sw.js public/500.html tmp/packs/locale_*.js > "$RUNNER_TEMP/webpack.sha256"
+          yarn build:vite
+          sha256sum --check --quiet "$RUNNER_TEMP/webpack.sha256"
+          bundle exec ruby script/check_vite_build.rb
+      - name: Stage immutable Vite assets and check production release selection
+        if: matrix.rails == 'production'
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ job.services.postgres.ports['5432'] }}
+          DB_USER: postgres
+          DB_PASS: ci-only
+          DB_NAME: fedibird_release_ci
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+        run: |
+          node --test script/stage_vite_assets.test.mjs script/check_vite_distribution.test.mjs
+          store=$(mktemp -d "$RUNNER_TEMP/vite-store.XXXXXXXX")
+          manifest=$(node script/stage_vite_assets.mjs "$store")
+          cmp tmp/vite-build/.vite/manifest.json "$manifest"
+          diff -qr tmp/vite-build/assets "$store/public/vite/assets"
+          SECRET_KEY_BASE=$(openssl rand -hex 64)
+          OTP_SECRET=$(openssl rand -hex 64)
+          export SECRET_KEY_BASE OTP_SECRET
+          export REDIS_URL="redis://127.0.0.1:$REDIS_PORT/0"
+          export CACHE_REDIS_URL="$REDIS_URL" SIDEKIQ_REDIS_URL="$REDIS_URL"
+          # Production eager loading builds the account search scope against the schema.
+          bundle exec rails db:create db:schema:load
+          FEDIBIRD_VITE=true bundle exec rails runner script/check_vite_release.rb
+          env -u CDN_HOST FEDIBIRD_VITE_MANIFEST="$manifest" bundle exec rails runner script/check_vite_release.rb
+          FEDIBIRD_VITE_MANIFEST="$manifest" CDN_HOST=https://cdn.example.test/prefix bundle exec rails runner script/check_vite_release.rb
+          sha256sum --check --quiet "$RUNNER_TEMP/webpack.sha256"
+      - name: Check Vite rollout, offline navigation and synthetic Push with the compiled worker
+        if: matrix.rails == 'production' && !matrix.ruby
+        run: |
+          CHROME_BIN=$(command -v google-chrome)
+          CHROME_BIN="$CHROME_BIN" node script/check_vite_releases.mjs
+      - name: Check staged Vite delivery through isolated Nginx
+        if: matrix.rails == 'production' && !matrix.ruby
+        run: |
+          # Extract the runner distribution's packages without starting a system service.
+          prefix=$(mktemp -d "$RUNNER_TEMP/nginx.XXXXXXXX")
+          (
+            cd "$prefix"
+            apt-get download nginx nginx-common
+            for package in ./*.deb; do dpkg-deb -x "$package" .; done
+          )
+          export NGINX_BIN="$prefix/usr/sbin/nginx" NGINX_MIME_TYPES="$prefix/etc/nginx/mime.types"
+          CHROME_BIN=$(command -v google-chrome)
+          CHROME_BIN="$CHROME_BIN" node script/check_vite_delivery.mjs
+      - name: Run Rails regressions against the test assets
+        if: matrix.rails == 'test'
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ job.services.postgres.ports['5432'] }}
+          DB_USER: postgres
+          DB_PASS: ci-only
+          DB_NAME: fedibird_ci
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+        run: |
+          export REDIS_URL="redis://127.0.0.1:$REDIS_PORT/0"
+          export CACHE_REDIS_URL="$REDIS_URL" SIDEKIQ_REDIS_URL="$REDIS_URL"
+          bundle exec rails db:create db:schema:load db:seed
+          (
+            export SIDEKIQ_REDIS_URL="redis://127.0.0.1:$REDIS_PORT/15"
+            export CI_PROBE_MARKER="$RUNNER_TEMP/sidekiq-$GITHUB_RUN_ATTEMPT.done"
+            timeout --preserve-status -k 15s 90s bundle exec sidekiq -e test -r "$PWD/script/ci_sidekiq_probe.rb" -C script/ci_sidekiq_probe.yml -t 5 &
+            worker=$!
+            trap 'kill -TERM "$worker" 2>/dev/null || true' EXIT
+            for attempt in {1..60}; do
+              kill -0 "$worker" || exit 1
+              if [[ -s "$CI_PROBE_MARKER" ]]; then break; fi
+              sleep 1
+            done
+            test -s "$CI_PROBE_MARKER" || exit 1
+            kill -TERM "$worker"
+            trap - EXIT
+            wait "$worker" || exit 1
+            echo "Verified scheduled Sidekiq job and graceful shutdown"
+          )
+          bundle exec ruby script/ci_rails_regressions.rb
+          yarn build:vite
+          bundle exec rails runner script/check_vite_views.rb
+          if [[ -z "${{ matrix.ruby }}" ]]; then
+            # Keep the Rails process in test. The optional worker still needs
+            # the production Webpacker packs for its install handler.
+            NODE_OPTIONS=--max-old-space-size=4500 NODE_ENV=production RAILS_ENV=production \
+              node_modules/.bin/webpack --config config/webpack/production.js > "$RUNNER_TEMP/session-webpack.log"
+            store=$(mktemp -d "$RUNNER_TEMP/vite-sessions.XXXXXXXX")
+            manifest=$(node script/stage_vite_assets.mjs "$store")
+            node script/build_vite_worker.mjs "$manifest" "$store/public/sw.js"
+            # Change one lazy feature in a disposable copy, keeping the first
+            # build and all of its hashed assets available during rollback.
+            next=$(mktemp -d "$RUNNER_TEMP/vite-next.XXXXXXXX")
+            git archive HEAD app/javascript config script/build_vite.mjs script/stage_vite_assets.mjs package.json postcss.config.js | tar -x -C "$next"
+            ln -s "$PWD/node_modules" "$next/node_modules"
+            # Staging resolves the public root to reject stores inside it.
+            mkdir "$next/public"
+            printf '\ndocument.documentElement.dataset.viteRelease = "B";\n' >> "$next/app/javascript/mastodon/features/keyboard_shortcuts/index.js"
+            printf '\n:root { --vite-session-release: B; }\n' >> "$next/app/javascript/styles/application.scss"
+            (cd "$next" && node script/build_vite.mjs)
+            next_manifest=$(cd "$next" && node script/stage_vite_assets.mjs "$store")
+            node script/build_vite_worker.mjs "$next_manifest" "$store/public/sw-next.js"
+            CHROME_BIN=$(command -v google-chrome)
+            # The test server binds only to HTTP loopback. Match its cookie
+            # settings for this runner without changing the other Rails tests.
+            LOCAL_HTTPS=false CHROME_BIN="$CHROME_BIN" FEDIBIRD_VITE_MANIFEST="$manifest" \
+              FEDIBIRD_VITE_NEXT_MANIFEST="$next_manifest" bundle exec rails runner script/check_vite_sessions.rb
+          fi

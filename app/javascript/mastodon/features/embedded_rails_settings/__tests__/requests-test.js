@@ -83,3 +83,29 @@ it('blocks unexpected forms, but leaves Rails JSON preview fetches independent o
   expect(onInvalid).toHaveBeenCalledTimes(3);
   expect(onSubmit).not.toHaveBeenCalled();
 });
+
+it('navigates only to a verified strict save destination without replaying a mutation', async () => {
+  const marker = document.createElement('meta');
+  marker.name = 'web-ui-canonical-origin';
+  marker.content = 'https://social.example';
+  document.head.appendChild(marker);
+  const previous = window.fetch;
+  try {
+    jest.resetModules();
+    const { submitFilterSettings: submit } = require('../requests');
+    const path = '/filters?embedded=1';
+    const target = new URL(path, window.location.origin);
+    const saved = url => ({ status: 204, headers: { get: () => url } });
+    window.fetch = jest.fn().mockResolvedValueOnce(saved(target.href))
+      .mockResolvedValueOnce(saved('https://other.example' + path))
+      .mockResolvedValueOnce(saved('/auth/sign_in?embedded=1'));
+    await expect(submit(target, new FormData(), jest.fn())).resolves.toMatchObject({ url: target.href, redirected: true, ok: true });
+    expect(window.fetch.mock.calls[0][1]).toMatchObject({ redirect: 'error', headers: { 'X-WebUI-Embedded': '1' } });
+    await expect(submit(target, new FormData(), jest.fn())).rejects.toThrow();
+    await expect(submit(target, new FormData(), jest.fn())).rejects.toThrow();
+    expect(window.fetch).toHaveBeenCalledTimes(3);
+  } finally {
+    marker.remove();
+    window.fetch = previous;
+  }
+});

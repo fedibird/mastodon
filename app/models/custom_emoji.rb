@@ -114,7 +114,7 @@ class CustomEmoji < ApplicationRecord
 
   attr_accessor :category_name
 
-  enum copy_permission: { none: 0, allow: 1, deny: 2, conditional: 3 }, _suffix: :permission
+  enum :copy_permission, { none: 0, allow: 1, deny: 2, conditional: 3 }, suffix: :permission
 
   belongs_to :category, class_name: 'CustomEmojiCategory', optional: true
   has_one :local_counterpart, -> { where(domain: nil) }, class_name: 'CustomEmoji', primary_key: :shortcode, foreign_key: :shortcode
@@ -313,7 +313,10 @@ class CustomEmoji < ApplicationRecord
 
       return [] if shortcodes.empty?
 
-      EntityCache.instance.emoji(shortcodes, domain)
+      page = TimelineLinkLookups.page_emojis
+      return EntityCache.instance.emoji(shortcodes, domain) unless page
+
+      page.fetch(shortcodes, domain) { EntityCache.instance.emoji(shortcodes, domain) }
     end
 
     # Insert U+200B before or after a recognized :shortcode: when that side

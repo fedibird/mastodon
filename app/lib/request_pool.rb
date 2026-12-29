@@ -3,8 +3,19 @@
 require_relative './connection_pool/shared_connection_pool'
 
 class RequestPool
+  CURRENT_LOCK = Mutex.new
+
+  attr_reader :owner_pid
+
   def self.current
-    @current ||= RequestPool.new
+    pid = Process.pid
+    current = @current
+    return current if current&.owner_pid == pid
+
+    CURRENT_LOCK.synchronize do
+      @current = new unless @current&.owner_pid == pid
+      @current
+    end
   end
 
   class Reaper
@@ -97,12 +108,16 @@ class RequestPool
   end
 
   def initialize
+    @owner_pid = Process.pid
     @pool   = ConnectionPool::SharedConnectionPool.new(size: MAX_POOL_SIZE, timeout: WAIT_TIMEOUT) { |site| Connection.new(site) }
     @reaper = Reaper.new(self, 30)
     @reaper.run
   end
 
   def with(site, &block)
+    # A preloaded caller can still hold the parent's RequestPool.
+    return self.class.current.with(site, &block) unless owner_pid == Process.pid
+
     @pool.with(site) do |connection|
       ActiveSupport::Notifications.instrument('with.request_pool', miss: connection.fresh, host: connection.site) do
         connection.use(&block)

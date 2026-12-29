@@ -1,3 +1,4 @@
+import { fetchAsset } from 'mastodon/web_ui_assets';
 import React from 'react';
 import PropTypes from 'prop-types';
 import { defineMessages, injectIntl } from 'react-intl';
@@ -334,7 +335,7 @@ class Audio extends React.PureComponent {
   }
 
   handleDownload = () => {
-    fetch(this.props.src).then(res => res.blob()).then(blob => {
+    fetchAsset(this.props.src).then(res => res.blob()).then(blob => {
       const element   = document.createElement('a');
       const objectURL = URL.createObjectURL(blob);
 

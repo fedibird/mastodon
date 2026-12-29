@@ -130,6 +130,8 @@ module AccountSettings
 
   # Called by blurhash_transcoder
   def blurhash=(val)
+    # Paperclip may process an avatar before after_initialize runs.
+    setting_initialize
     settings['cat_ears_color'] = "##{Blurhash::Base83::decode83(val.slice(2,4)).to_s(16).rjust(6, '0')}"
   end
 

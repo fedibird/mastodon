@@ -10,13 +10,13 @@ RSpec.describe AdminMailer, type: :mailer do
     let(:mail)      { described_class.new_report(recipient, report) }
 
     it 'renders the headers' do
-      expect(mail.subject).to eq("New report for cb6e6126.ngrok.io (##{report.id})")
+      expect(mail.subject).to eq("New report for #{Rails.configuration.x.local_domain} (##{report.id})")
       expect(mail.to).to eq [recipient.user_email]
       expect(mail.from).to eq ['notifications@localhost']
     end
 
     it 'renders the body' do
-      expect(mail.body.encoded).to eq("Mike,\r\n\r\nJohn has reported Mike\r\n\r\nView: https://cb6e6126.ngrok.io/admin/reports/#{report.id}\r\n")
+      expect(mail.body.encoded).to eq("Mike,\r\n\r\nJohn has reported Mike\r\n\r\nView: https://#{Rails.configuration.x.web_domain}/admin/reports/#{report.id}\r\n")
     end
   end
 end

@@ -1,3 +1,4 @@
+import { browserHref } from 'mastodon/web_ui_origin';
 import React, { Fragment } from 'react';
 import ImmutablePureComponent from 'react-immutable-pure-component';
 import ImmutablePropTypes from 'react-immutable-proptypes';
@@ -298,7 +299,7 @@ class GroupDetail extends ImmutablePureComponent {
         </div>
 
         <div className='group__detail__bar'>
-          <a target='_blank' href={account.get('url')} className={'group__detail__bar__name'}>
+          <a target='_blank' href={browserHref(account.get('url'))} className={'group__detail__bar__name'}>
             <Avatar account={account} size={48} />
             <DisplayName account={account} />
           </a>

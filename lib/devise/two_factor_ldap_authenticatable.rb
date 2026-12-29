@@ -1,19 +1,19 @@
 # frozen_string_literal: true
 
 require 'net/ldap'
-require 'devise/strategies/base'
+require 'devise/strategies/authenticatable'
 
 module Devise
   module Strategies
-    class TwoFactorLdapAuthenticatable < Base
+    class TwoFactorLdapAuthenticatable < Authenticatable
       def valid?
-        valid_params? && mapping.to.respond_to?(:authenticate_with_ldap)
+        valid_for_params_auth? && mapping.to.respond_to?(:authenticate_with_ldap)
       end
 
       def authenticate!
         resource = mapping.to.authenticate_with_ldap(params[scope])
 
-        if resource && !resource.otp_required_for_login?
+        if resource && !resource.two_factor_enabled?
           success!(resource)
         else
           fail(:invalid)
@@ -23,7 +23,7 @@ module Devise
       protected
 
       def valid_params?
-        params[scope] && params[scope][:password].present?
+        super && params[scope][:password].present?
       end
     end
   end

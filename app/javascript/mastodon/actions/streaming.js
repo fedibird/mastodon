@@ -1,5 +1,6 @@
 // @ts-check
 
+import { parseWebUIData } from 'mastodon/web_ui_assets';
 import { connectStream } from '../stream';
 import {
   updateTimeline,
@@ -13,7 +14,7 @@ import {
 } from './timelines';
 import { getHomeVisibilities } from 'mastodon/selectors';
 import { updateNotifications, expandNotifications, openNotificationRecovery, followRecoveryNotificationFlight } from './notifications';
-import { updateConversations } from './conversations';
+import { recoverConversations, updateConversations } from './conversations';
 import { updateEmojiReaction } from './interactions';
 import { applyRemoteEmojiMutePreference, syncEmojiMutes } from './emoji_mutes';
 import {
@@ -394,6 +395,10 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
             recoverUserReconnectGaps(dispatch, getState);
           }
 
+          if (channelName === 'direct' && !timelineHasConnectedMember(timelineId, member)) {
+            dispatch(recoverConversations());
+          }
+
           if (channelName === 'list' && params.list) {
             dispatch(expandListTimeline(params.list, { externalReconnect: true }));
           }
@@ -459,14 +464,14 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
           if (channelName === 'user') dispatch(scheduleFiltersRefresh());
           break;
         case 'update': {
-          const status = JSON.parse(data.payload);
+          const status = parseWebUIData(data.payload);
 
           noteExternalStatusStream(status && status.id);
           dispatch(updateTimeline(timelineId, status, options.accept));
           break;
         }
         case 'status.update': {
-          const status = JSON.parse(data.payload);
+          const status = parseWebUIData(data.payload);
 
           noteExternalStatusStream(status && status.id);
           dispatch(updateStatus(status));
@@ -489,26 +494,26 @@ export const connectTimelineStream = (timelineId, channelName, params = {}, opti
           dispatch(deleteScheduledStatusSuccess(data.payload));
           break;
         case 'notification':
-          dispatch(updateNotifications(JSON.parse(data.payload), messages, locale));
+          dispatch(updateNotifications(parseWebUIData(data.payload), messages, locale));
           break;
         case 'conversation':
-          dispatch(updateConversations(JSON.parse(data.payload)));
+          dispatch(updateConversations(parseWebUIData(data.payload)));
           break;
         case 'emoji_reaction':
-          const emojiReaction = JSON.parse(data.payload);
+          const emojiReaction = parseWebUIData(data.payload);
           dispatch(updateEmojiReaction(emojiReaction));
           break;
         case 'emoji_mutes_changed':
-          dispatch(syncEmojiMutes({ changed: JSON.parse(data.payload) })).catch(() => {});
+          dispatch(syncEmojiMutes({ changed: parseWebUIData(data.payload) })).catch(() => {});
           break;
         case 'emoji_mute_preference':
           dispatch(applyRemoteEmojiMutePreference()).catch(() => {});
           break;
         case 'announcement':
-          dispatch(updateAnnouncements(JSON.parse(data.payload)));
+          dispatch(updateAnnouncements(parseWebUIData(data.payload)));
           break;
         case 'announcement.reaction':
-          dispatch(updateAnnouncementsReaction(JSON.parse(data.payload)));
+          dispatch(updateAnnouncementsReaction(parseWebUIData(data.payload)));
           break;
         case 'announcement.delete':
           dispatch(deleteAnnouncement(data.payload));

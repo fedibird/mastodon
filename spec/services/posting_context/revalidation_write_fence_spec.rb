@@ -32,7 +32,6 @@ RSpec.describe PostingContext::RevalidationWriteFence do
   end
 
   before do
-    ActiveRecord::Base.connection_pool.lock_thread = false
     GroupAffiliation.create!(
       group_account: account,
       subject_uri: 'https://remote.example/users/old',
@@ -41,7 +40,6 @@ RSpec.describe PostingContext::RevalidationWriteFence do
   end
 
   after do
-    ActiveRecord::Base.connection_pool.lock_thread = true
     GroupAffiliation.where(group_account_id: Account.where(domain: domain).select(:id)).delete_all
     Account.where(domain: domain).find_each(&:destroy!)
     if requester&.account

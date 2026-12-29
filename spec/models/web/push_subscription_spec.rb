@@ -23,7 +23,8 @@ RSpec.describe Web::PushSubscription, type: :model do
 
   describe '#pushable?' do
     let(:notification_type) { :mention }
-    let(:notification) { Fabricate(:notification, account: account, type: notification_type) }
+    let(:activity) { Fabricate(notification_type == :reblog ? :status : notification_type) }
+    let(:notification) { Fabricate(:notification, account: account, type: notification_type, activity: activity) }
 
     %i(mention reblog follow follow_request favourite).each do |type|
       context "when notification is a #{type}" do

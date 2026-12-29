@@ -10,11 +10,11 @@ class REST::RelationshipSerializer < ActiveModel::Serializer
   end
 
   def following
-    instance_options[:relationships].following[object.id] && !current_user&.setting_hide_following_from_yourself ? true : false
+    instance_options[:relationships].following[object.id] && !hidden_for_viewer?(:setting_hide_following_from_yourself) ? true : false
   end
 
   def delivery_following
-    instance_options[:relationships].delivery_following[object.id] && !current_user&.setting_hide_following_from_yourself ? true : false
+    instance_options[:relationships].delivery_following[object.id] && !hidden_for_viewer?(:setting_hide_following_from_yourself) ? true : false
   end
 
   def showing_reblogs
@@ -30,7 +30,7 @@ class REST::RelationshipSerializer < ActiveModel::Serializer
   end
 
   def followed_by
-    instance_options[:relationships].followed_by[object.id] && !current_user&.setting_hide_followers_from_yourself || false
+    instance_options[:relationships].followed_by[object.id] && !hidden_for_viewer?(:setting_hide_followers_from_yourself) || false
   end
 
   def account_subscribing
@@ -75,5 +75,16 @@ class REST::RelationshipSerializer < ActiveModel::Serializer
 
   def languages
     instance_options[:relationships].languages[object.id]
+  end
+
+  private
+
+  # Only the relationship serializers constructed for a single compact
+  # response share this hash. Keep reads lazy and preserve false values.
+  def hidden_for_viewer?(setting)
+    visibility = instance_options[:viewer_visibility]
+    return current_user&.public_send(setting) unless visibility
+
+    visibility.fetch(setting) { visibility[setting] = current_user&.public_send(setting) }
   end
 end

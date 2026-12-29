@@ -30,7 +30,7 @@ These rules apply to the repository. Follow the current issue, PR, and explicitl
 
 ## Toolchain and focused verification
 
-- Ruby version: `.ruby-version` (currently 3.2.8). For JavaScript use Node.js 20 or newer as required by `package.json`; the legacy `.nvmrc` value does not satisfy that requirement. Use Yarn with the checked-in lockfile.
+- Ruby version: `.ruby-version`. Use the Node.js version in `.nvmrc` and Corepack with the Yarn version in `package.json`. Run `yarn install --immutable` with the checked-in lockfile. See `docs/webui_typescript.md` for setup.
 - Cursor Cloud Agent setup is in `.cursor/environment.json` and `.cursor/install.sh`; those files describe a development environment, not permission to touch production.
 - Run relevant checks for changed files. Examples (replace the sample paths):
 
@@ -49,3 +49,18 @@ git diff --check
 
 - Only run the catalog scripts for relevant settings changes. For changes to `.coderabbit.yaml`, run `coderabbit config validate .coderabbit.yaml` when the CodeRabbit CLI is available; this checks the current CodeRabbit schema, unlike YAML parsing alone. Redirect verbose lint logs to a file when helpful. If a check cannot run, state the reason and leave it unverified; never report an unrun check as passing.
 - Consult the relevant `docs/` design for the feature being changed (for example ActivityPub Group, composer drafts, emoji mutes or Settings Service). Existing CI workflow and repository configuration take precedence over generic upstream instructions.
+
+## Keeping the README current
+
+- Use the [documentation review checklist](docs/documentation_review.md) to check claims outside the generated block, including related guides and changes that touch no Markdown files.
+- After changing runtime pins, Gemfile constraints, package manifests or CI jobs, run `node script/check_readme.mjs --write` after the immutable Yarn install. Review and commit the generated block with its inputs. Never edit it by hand. Run `node script/check_readme.mjs --check` and `node --test spec/script/check_readme.test.mjs`. For a new input format, update the parser and its tests together.
+- Review the full diff for effects on users, administrators and developers. An LLM can draft changes outside the markers. Check setup commands, job scope, feature availability and Fedibird differences against the implementation. In the PR, give affected pages and evidence, or a reason for no change. Flag unknowns for a maintainer, especially deployment, privacy and interoperability claims.
+- Link to upstream for shared background and to the README for current versions. Keep Fedibird-specific instructions here. Distinguish development pins, declared constraints and CI targets. Cite the exact commit and successful jobs for verified results. Never infer production support or server minimums from a matrix or a client library.
+
+## Fedibird operations ledger
+
+- Keep the private **Fedibird 開発・運用管理** ledger (Site / connected Fedibird plugin) current as part of the work, not just at the end of a long chat. If the plugin is available, read the relevant existing project/task at the start and update it after PR creation, actionable review, CI results, Nightly verification, merge, deployment, production measurement, rollback, and before pausing for a maintainer decision or handing off.
+- Keep one task per coherent work item; reuse its stable ID, distinguish project boundaries (platform P5/P6 and WEB_UI_DOMAINS P5/P6 are different), and use explicit repository-qualified Issue/PR links. Do not infer deployment from a merge or confuse a checked-out release, configured next start target, and the actual running Web, Sidekiq and Streaming revisions.
+- Record priority, current stage, next action, decision needed/decision status, independent review, CI for the exact tested HEAD, Nightly, production, merge and rollback separately, with JST observation date, evidence links, measurements and their conditions. Distinguish unverified, pending, failed, passed and not applicable; preserve known failures and earlier measurements. Independent review, GitHub CI, local tests and real-device checks are distinct. Do not mark a task complete solely because a PR was merged.
+- Read the ledger revision before writing, patch only supported fields of the existing task, re-read and reconcile on a revision conflict, and confirm the persisted result. Avoid duplicate tasks and do not clobber newer records or other agents' notes. If the plugin is not connected, report that the update is outstanding and provide the task ID or project plus an explicit update summary in the handoff; do not claim a write succeeded.
+- Automatic synchronization is observation only: GitHub and actual server evidence remain the sources of truth. Never publish credentials, tokens, private host access details, or user data in the ledger or public repository, and never grant authorization, merge, deploy, restart, migrate, change configuration or roll back merely because a ledger status changes. Existing maintainer approval gates and repository-specific rules always take precedence.

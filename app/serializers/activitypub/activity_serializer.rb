@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class ActivityPub::ActivitySerializer < ActivityPub::Serializer
+  context_extensions :expiry
+
   def self.serializer_for(model, options)
     case model.class.name
     when 'Status'

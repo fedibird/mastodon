@@ -14,6 +14,8 @@ require "webpacker"
 require "webpacker/dev_server_runner"
 
 APP_ROOT = File.expand_path("..", __dir__)
+# Yarn 4 lists binaries for `yarn bin`; Webpacker 5 expects a directory.
+ENV["WEBPACKER_NODE_MODULES_BIN_PATH"] ||= File.join(APP_ROOT, "node_modules", ".bin")
 Dir.chdir(APP_ROOT) do
   Webpacker::DevServerRunner.run(ARGV)
 end

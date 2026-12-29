@@ -76,7 +76,9 @@ class InstancePresenter < ActiveModelSerializers::Model
   end
 
   def sample_accounts
-    Rails.cache.fetch('sample_accounts', expires_in: 12.hours) { Account.local.discoverable.popular.limit(3) }
+    # Cache only candidates. Recheck eligibility and fetch current avatars on every read.
+    ids = Rails.cache.fetch('sample_accounts/v3', expires_in: 12.hours) { Account.local.discoverable.popular.limit(3).pluck(:id) }
+    Account.local.discoverable.where(id: ids).popular.to_a
   end
 
   def version

@@ -1,3 +1,4 @@
+import { browserHref } from 'mastodon/web_ui_origin';
 import React from 'react';
 import PropTypes from 'prop-types';
 import Immutable from 'immutable';
@@ -319,7 +320,7 @@ class Card extends React.PureComponent {
     const horizontal  = (!compact && card.get('width') > card.get('height') && (card.get('width') + 100 >= width)) || card.get('type') !== 'link' || embedded;
     const interactive = card.get('type') !== 'link';
     const className   = classnames('status-card', { horizontal, compact, interactive });
-    const title       = interactive ? <a className='status-card__title' href={card.get('url')} title={titleText} rel='noopener noreferrer' target='_blank'><strong>{titleText}</strong></a> : <strong className='status-card__title' title={titleText}>{titleText}</strong>;
+    const title       = interactive ? <a className='status-card__title' href={browserHref(card.get('url'))} title={titleText} rel='noopener noreferrer' target='_blank'><strong>{titleText}</strong></a> : <strong className='status-card__title' title={titleText}>{titleText}</strong>;
     const ratio       = card.get('width') / card.get('height');
     let height      = (compact && !embedded) ? (width / (16 / 9)) : (width / ratio);
 
@@ -378,7 +379,7 @@ class Card extends React.PureComponent {
               <div className='status-card__actions'>
                 <div>
                   <button onClick={this.handleEmbedClick}><Icon id={iconVariant} /></button>
-                  {horizontal && <a href={card.get('url')} target='_blank' rel='noopener noreferrer'><Icon id='external-link' /></a>}
+                  {horizontal && <a href={browserHref(card.get('url'))} target='_blank' rel='noopener noreferrer'><Icon id='external-link' /></a>}
                 </div>
               </div>
             )}
@@ -409,7 +410,7 @@ class Card extends React.PureComponent {
     }
 
     return (
-      <a href={card.get('url')} className={className} target='_blank' rel='noopener noreferrer' onClick={card.get('account_id', null) ? this.handleOpen : null} ref={this.setRef}>
+      <a href={browserHref(card.get('url'))} className={className} target='_blank' rel='noopener noreferrer' onClick={card.get('account_id', null) ? this.handleOpen : null} ref={this.setRef}>
         {embed}
         {description}
       </a>

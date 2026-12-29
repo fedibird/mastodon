@@ -1,7 +1,8 @@
+---
 en:
   emoji_mutes:
-    title: Muted emoji
-    loading: Loading muted emoji…
     javascript_required: Enable JavaScript to manage muted emoji.
+    loading: Loading muted emoji…
+    title: Muted emoji
   settings:
     emoji_mutes: Mutes

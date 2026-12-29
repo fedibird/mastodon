@@ -2,6 +2,7 @@
 
 class Api::Web::PushSubscriptionsController < Api::Web::BaseController
   before_action :require_user!
+  before_action :require_active_session
   before_action :set_push_subscription, only: :update
 
   def create
@@ -44,8 +45,19 @@ class Api::Web::PushSubscriptionsController < Api::Web::BaseController
 
   private
 
+  def require_active_session
+    head :unauthorized unless current_session
+  end
+
   def set_push_subscription
-    @push_subscription = ::Web::PushSubscription.find(params[:id])
+    subscription = current_session.web_push_subscription
+    raise ActiveRecord::RecordNotFound unless subscription && subscription.id.to_s == params[:id].to_s
+
+    strict = request.get_header(WebUiDomains::Entrance::ORIGIN)
+    raise ActiveRecord::RecordNotFound if (strict || subscription.user_id) && subscription.user_id != current_user.id
+    raise ActiveRecord::RecordNotFound if (strict || subscription.access_token_id) && subscription.access_token_id != current_session.access_token_id
+
+    @push_subscription = subscription
   end
 
   def subscription_params

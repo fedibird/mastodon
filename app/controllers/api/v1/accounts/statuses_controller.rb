@@ -36,8 +36,10 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
 
     page = params_slice(:max_id, :since_id, :min_id)
 
-    if page[:min_id].present? && account_status_min_id_page?
+    if page[:min_id].present? && account_status_id_page?
       cache_collection(account_statuses_after_min_id(statuses, page), Status)
+    elsif page[:since_id].present? && current_account.nil? && account_status_id_page?
+      cache_collection(public_statuses_since_id(statuses, page), Status)
     else
       cache_collection_paginated_by_id(
         statuses,
@@ -91,10 +93,18 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
     )
   end
 
+  # OFFSET 0 keeps PostgreSQL from flattening the account's ID range into
+  # the visibility query and walking statuses_pkey across all accounts.
+  # Do not limit the inner scan: the permitted feed must filter rows first.
+  def public_statuses_since_id(statuses, page)
+    candidates = @account.statuses.paginate_by_max_id(nil, page[:max_id], page[:since_id]).offset(0)
+    statuses.from(candidates, :statuses).reorder(id: :desc).limit(limit_param(DEFAULT_STATUSES_LIMIT))
+  end
+
   # `id > min_id` alone lets the planner walk statuses_pkey. With account_id
   # fixed, a tuple lower bound is the same predicate and can use an existing
   # account_id/id index. Pinned, media, and tag scopes stay on the generic paginator.
-  def account_status_min_id_page?
+  def account_status_id_page?
     !truthy_param?(:pinned) && !truthy_param?(:only_media) && params[:tagged].blank?
   end
 

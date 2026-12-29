@@ -12,6 +12,7 @@
 #  access_token_id          :bigint(8)
 #  user_id                  :bigint(8)        not null
 #  web_push_subscription_id :bigint(8)
+#  issued_origin            :string
 #
 
 class SessionActivation < ApplicationRecord
@@ -34,6 +35,9 @@ class SessionActivation < ApplicationRecord
   def platform
     detection.platform.id
   end
+
+  attr_readonly :issued_origin
+  validates :issued_origin, presence: true, unless: -> { issued_origin.nil? }
 
   before_create :assign_access_token
   before_save   :assign_user_agent
@@ -70,7 +74,9 @@ class SessionActivation < ApplicationRecord
   end
 
   def assign_access_token
-    self.access_token = Doorkeeper::AccessToken.create!(access_token_attributes)
+    attributes = access_token_attributes
+    attributes.merge!(requires_session: true, use_refresh_token: false) if issued_origin
+    self.access_token = Doorkeeper::AccessToken.create!(attributes)
   end
 
   def access_token_attributes

@@ -9,11 +9,11 @@ module ActiveRecord
 
       flatten     = column_names.size == 1
       batch_limit = options[:batch_limit] || 1_000
-      order       = options[:order] || :asc
+      order       = (options[:order] || :asc).to_s.downcase.to_sym
 
       column_names.unshift(primary_key)
 
-      relation = relation.reorder(batch_order(order)).limit(batch_limit)
+      relation = relation.reorder(primary_key => order).limit(batch_limit)
       relation.skip_query_cache!
 
       batch_relation = relation

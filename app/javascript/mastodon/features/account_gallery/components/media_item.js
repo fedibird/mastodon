@@ -1,3 +1,4 @@
+import { browserHref } from 'mastodon/web_ui_origin';
 import AltTextBadge from 'mastodon/components/alt_text_badge';
 import Blurhash from 'mastodon/components/blurhash';
 import Thumbhash from 'mastodon/components/thumbhash';
@@ -185,7 +186,7 @@ class MediaItem extends ImmutablePureComponent {
           <a
             className={classNames('timeline-media-tile__open', { 'timeline-media-tile__open--original': original })}
             style={itemStyle}
-            href={status.get('url')}
+            href={browserHref(status.get('url'))}
             onClick={this.handleClick}
             target='_blank'
             rel='noopener noreferrer'

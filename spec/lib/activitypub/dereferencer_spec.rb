@@ -37,6 +37,36 @@ RSpec.describe ActivityPub::Dereferencer do
           expect(a_request(:get, 'https://other-example.com/foo')).to_not have_been_made
         end
       end
+
+      context 'when the response id does not match the requested URI' do
+        let(:object) { { '@context': 'https://www.w3.org/ns/activitystreams', id: 'https://example.com/other', type: 'Note', content: 'Hoge' } }
+
+        it 'returns nil' do
+          expect(subject).to be_nil
+        end
+      end
+
+      context 'when the response redirects' do
+        before do
+          stub_request(:get, 'https://example.com/foo').to_return(status: 302, headers: { 'Location' => 'https://example.com/elsewhere' })
+          stub_request(:get, 'https://example.com/elsewhere').to_return(body: Oj.dump(object), headers: { 'Content-Type' => 'application/activity+json' })
+        end
+
+        it 'does not follow the redirect' do
+          expect(subject).to be_nil
+          expect(a_request(:get, 'https://example.com/elsewhere')).to_not have_been_made
+        end
+      end
+
+      context 'when the server refuses the request' do
+        before do
+          stub_request(:get, 'https://example.com/foo').to_return(status: 401)
+        end
+
+        it 'raises instead of accepting the body' do
+          expect { subject }.to raise_error(Mastodon::UnexpectedResponseError)
+        end
+      end
     end
 
     context 'with a bearcap' do

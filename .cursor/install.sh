@@ -15,7 +15,9 @@ BUNDLER_VERSION="2.6.9"
 
 echo "[install] Ruby: $(ruby -v)"
 echo "[install] Node: $(node -v)"
-echo "[install] Yarn: $(yarn -v)"
+mkdir -p "$MASTODON_COREPACK_BIN"
+corepack enable --install-directory "$MASTODON_COREPACK_BIN" yarn
+echo "[install] Yarn: $(yarn --version)"
 
 # 1. Development .env (gitignored). Create with sensible local defaults if absent.
 if [ ! -f "$REPO_ROOT/.env" ]; then
@@ -42,11 +44,9 @@ echo "[install] Installing Ruby gems (bundle install)..."
 gem list -i bundler -v "$BUNDLER_VERSION" >/dev/null 2>&1 || gem install bundler -v "$BUNDLER_VERSION"
 bundle "_${BUNDLER_VERSION}_" install --jobs "$(nproc)"
 
-# 3. JavaScript dependencies. Node 20 satisfies package.json engines (>=20) and
-#    the streaming server's jsdom 25; --ignore-engines is kept defensively for
-#    any transitively stricter engine constraints.
-echo "[install] Installing JS dependencies (yarn install)..."
-yarn install --frozen-lockfile --ignore-engines
+# 3. Use the project-pinned Yarn and install the exact dependency graph.
+echo "[install] Installing JS dependencies..."
+yarn install --immutable
 
 # 4. Database: start services, then create/load schema + migrate idempotently.
 echo "[install] Ensuring PostgreSQL and Redis are up..."

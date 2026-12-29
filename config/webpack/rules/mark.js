@@ -2,7 +2,7 @@ if (process.env.NODE_ENV === 'production') {
   module.exports = {};
 } else {
   module.exports = {
-    test: /\.js$/,
+    test: /\.(js|ts|tsx)$/,
     loader: 'mark-loader',
   };
 }

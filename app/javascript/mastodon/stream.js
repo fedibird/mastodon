@@ -1,11 +1,21 @@
 // @ts-check
 
+import { streamingBase, strictWebUI } from 'mastodon/web_ui_origin';
+import { checkWebUISession, sessionLocked, watchingWebUISession } from './web_ui_session';
+import { openWebUISocket } from './web_ui_socket';
 import WebSocketClient from '@gamestdio/websocket';
 
 /**
- * @type {WebSocketClient | undefined}
+ * @type {WebSocketClient | ReturnType<typeof openWebUISocket> | undefined}
  */
 let sharedConnection;
+
+// A pending retry in the legacy client survives close(). A watched viewer
+// needs the same cancellable timer on either entrance.
+const useManagedSocket = () => strictWebUI || watchingWebUISession();
+
+/** @type {Set<() => void>} */
+const eventSourceDisposers = new Set();
 
 /**
  * @typedef Subscription
@@ -22,7 +32,7 @@ let sharedConnection;
 /**
   * @typedef StreamEvent
   * @property {string} event
-  * @property {object} payload
+  * @property {unknown} payload
   */
 
 /**
@@ -132,12 +142,18 @@ const releaseSubscription = subscription => {
   removeSubscription(subscription);
   detachSubscription(subscription);
 
+  if (useManagedSocket() && subscriptions.length === 0) {
+    sharedConnection?.close();
+    sharedConnection = undefined;
+  }
+
   if (typeof subscription.onDispose === 'function') {
     subscription.onDispose();
   }
 };
 
 const failSharedTransport = () => {
+  /** @type {Record<string, boolean>} */
   const notified = {};
   const current = subscriptions.slice();
 
@@ -168,6 +184,11 @@ const failSharedTransport = () => {
 };
 
 // Group feeds are separate channels for the same id when tagged differs.
+/**
+ * @param {string} channelName
+ * @param {Record<string, string>} params
+ * @param {readonly string[]} stream
+ */
 export const subscriptionMatchesStream = (channelName, params, stream) => {
   const streamChannelName = stream[0];
 
@@ -199,9 +220,14 @@ export const subscriptionMatchesStream = (channelName, params, stream) => {
 
 const sharedCallbacks = {
   connected () {
+    if (sessionLocked()) {
+      sharedConnection?.close();
+      return;
+    }
     subscriptions.slice().forEach(subscription => attachSubscription(subscription));
   },
 
+  /** @param {StreamEvent & { stream: string[] }} data */
   received (data) {
     const { stream } = data;
     const deliveries = subscriptions.filter(subscription => (
@@ -216,11 +242,20 @@ const sharedCallbacks = {
   },
 
   disconnected () {
+    if (sessionLocked()) return;
+    checkWebUISession();
     failSharedTransport();
   },
 
   reconnected () {
   },
+};
+
+export const stopWebUIStream = () => {
+  sharedConnection?.close();
+  sharedConnection = undefined;
+  subscriptions.slice().forEach(releaseSubscription);
+  eventSourceDisposers.forEach(dispose => dispose());
 };
 
 /**
@@ -239,11 +274,12 @@ const channelNameWithInlineParams = (channelName, params) => {
 /**
  * @param {string} channelName
  * @param {Object.<string, string>} params
- * @param {function(Function, Function): { onConnect: (function(): void), onReceive: (function(StreamEvent): void), onDisconnect: (function(): void), onDispose: ?(function(): void) }} callbacks
- * @return {function(): void}
+ * @param {(dispatch: Function, getState: Function) => Pick<Subscription, 'onConnect' | 'onReceive' | 'onDisconnect' | 'onDispose'>} callbacks
+ * @return {(dispatch: Function, getState: () => { getIn(path: ['meta', 'streaming_api_base_url' | 'access_token']): string }) => () => void}
  */
 export const connectStream = (channelName, params, callbacks) => (dispatch, getState) => {
-  const streamingAPIBaseURL = getState().getIn(['meta', 'streaming_api_base_url']);
+  if (sessionLocked()) return () => {};
+  const streamingAPIBaseURL = streamingBase(getState().getIn(['meta', 'streaming_api_base_url']));
   const accessToken = getState().getIn(['meta', 'access_token']);
   const { onConnect, onReceive, onDisconnect, onDispose } = callbacks(dispatch, getState);
 
@@ -251,8 +287,13 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
   // to using individual connections for each channel
   if (!streamingAPIBaseURL.startsWith('ws')) {
     let disposed = false;
+    /**
+     * @template {unknown[]} Args
+     * @param {(...args: Args) => void} fn
+     * @param {Args} args
+     */
     const accept = (fn, ...args) => {
-      if (!disposed && typeof fn === 'function') {
+      if (!disposed && !sessionLocked() && typeof fn === 'function') {
         fn(...args);
       }
     };
@@ -266,6 +307,8 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
       },
 
       disconnected () {
+        if (disposed || sessionLocked()) return;
+        checkWebUISession();
         accept(onDisconnect);
       },
 
@@ -274,12 +317,13 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
       },
     });
 
-    return () => {
+    const dispose = () => {
       if (disposed) {
         return;
       }
 
       disposed = true;
+      eventSourceDisposers.delete(dispose);
 
       try {
         if (typeof onDispose === 'function') {
@@ -289,6 +333,8 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
         connection.close();
       }
     };
+    eventSourceDisposers.add(dispose);
+    return dispose;
   }
 
   const subscription = {
@@ -308,7 +354,10 @@ export const connectStream = (channelName, params, callbacks) => (dispatch, getS
   // because we have already registered it, it will be executed on connect
 
   if (!sharedConnection) {
-    sharedConnection = /** @type {WebSocketClient} */ (createConnection(streamingAPIBaseURL, accessToken, '', sharedCallbacks));
+    const isCurrent = () => !sessionLocked() && getState().getIn(['meta', 'access_token']) === accessToken;
+    sharedConnection = useManagedSocket()
+      ? openWebUISocket(streamingAPIBaseURL, accessToken, isCurrent, sharedCallbacks)
+      : /** @type {WebSocketClient} */ (createConnection(streamingAPIBaseURL, accessToken, '', sharedCallbacks));
   } else if (sharedConnection.readyState === WebSocketClient.OPEN) {
     attachSubscription(subscription);
   }
@@ -352,16 +401,19 @@ const handleEventSourceMessage = (e, received) => {
  * @param {string} streamingAPIBaseURL
  * @param {string} accessToken
  * @param {string} channelName
- * @param {{ connected: Function, received: function(StreamEvent): void, disconnected: Function, reconnected: Function }} callbacks
+ * @param {{ connected(): void, received(data: StreamEvent): void, disconnected(): void, reconnected(): void }} callbacks
  * @return {WebSocketClient | EventSource}
  */
 const createConnection = (streamingAPIBaseURL, accessToken, channelName, { connected, received, disconnected, reconnected }) => {
   const params = channelName.split('&');
 
-  channelName = params.shift();
+  channelName = /** @type {string} */ (params.shift());
 
   if (streamingAPIBaseURL.startsWith('ws')) {
-    const ws = new WebSocketClient(`${streamingAPIBaseURL}/api/v1/streaming/?${params.join('&')}`, accessToken);
+    // The client accepts a single protocol string as well as an array.
+    // Its bundled declaration only lists the array form.
+    /** @typedef {new (url: string, protocols: string | string[]) => WebSocketClient} ClientConstructor */
+    const ws = new (/** @type {ClientConstructor} */ (WebSocketClient))(`${streamingAPIBaseURL}/api/v1/streaming/?${params.join('&')}`, accessToken);
 
     ws.onopen      = connected;
     ws.onmessage   = e => received(JSON.parse(e.data));

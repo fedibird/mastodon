@@ -8,7 +8,6 @@ RSpec.describe 'Concurrent boost notification delivery', type: :service do
 
   before do
     @cache = Rails.cache
-    ActiveRecord::Base.connection_pool.lock_thread = false
     @recipient = Fabricate(:user).account
     @booster = Fabricate(:user).account
     @recipient.follow!(@booster, notify_reblogs: true)
@@ -24,7 +23,6 @@ RSpec.describe 'Concurrent boost notification delivery', type: :service do
     @recipient&.destroy!
     @booster&.reload&.destroy!
     Rails.cache = @cache
-    ActiveRecord::Base.connection_pool.lock_thread = true
   end
 
   it 'invalidates cached relationship values after a committed change' do
@@ -55,13 +53,13 @@ RSpec.describe 'Concurrent boost notification delivery', type: :service do
     threads = []
     begin
       threads << Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
+        ConcurrentSpecConnections.with_connections do
           NotifyService.new.call(Account.find(@recipient.id), :status, Status.find(@boost.id))
         end
       end
       Timeout.timeout(10) { entered.pop }
       threads << Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
+        ConcurrentSpecConnections.with_connections do
           started << true
           NotifyService.new.call(Account.find(@recipient.id), :status, Status.find(@boost.id))
         end

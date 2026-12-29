@@ -1,3 +1,4 @@
+import { requestUrl, strictWebUI, webUIFetch } from 'mastodon/web_ui_origin';
 import { fetchFilters } from 'mastodon/actions/filters';
 import { refreshUserPostingContextAssignments } from 'mastodon/actions/user_posting_context_assignments';
 import { fetchUserPostingStyles } from 'mastodon/actions/user_posting_styles';
@@ -27,10 +28,20 @@ export const submitEmbeddedSettings = (screen, url, body, dispatch) => {
 
   const request = (async () => {
     try {
-      return await window.fetch(url.href, {
-        method: 'POST', body, credentials: 'same-origin',
-        headers: { Accept: 'text/html' },
+      const headers = { Accept: 'text/html' };
+      if (strictWebUI) headers['X-WebUI-Embedded'] = '1';
+      const response = await webUIFetch(url.href, {
+        method: 'POST', body, credentials: 'same-origin', headers,
       });
+      // In strict documents the parent validates and opens the GET itself.
+      // Never follow a 30x automatically or replay a successful mutation.
+      if (strictWebUI && response.status === 204) {
+        const destination = new URL(requestUrl(response.headers.get('X-WebUI-Location')));
+        if (!isEmbeddedSettingsUrl(screen, destination, window.location.origin, 'GET')) throw new Error('Invalid settings destination');
+
+        return { ok: true, redirected: true, url: destination.href };
+      }
+      return response;
     } finally {
       // A response (including the redirected GET) follows the Rails action's
       // commit. On ambiguous network failures, do one bounded reconciliation.

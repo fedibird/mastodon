@@ -3,6 +3,13 @@
 require 'rails_helper'
 
 RSpec.describe Admin::ActionReviewHelper do
+  describe '#action_review_mode_label' do
+    it 'translates the literal off key in English and Japanese' do
+      expect(I18n.with_locale(:en) { helper.action_review_mode_label('off') }).to eq 'No intervention'
+      expect(I18n.with_locale(:ja) { helper.action_review_mode_label('off') }).to eq '介入しない'
+    end
+  end
+
   describe '#action_review_queue_nav_label' do
     it 'omits a count when nothing is pending' do
       expect(helper.action_review_queue_nav_label).to eq I18n.t('admin.action_reviews.title')

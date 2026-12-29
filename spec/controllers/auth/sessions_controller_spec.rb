@@ -99,8 +99,8 @@ RSpec.describe Auth::SessionsController, type: :controller do
       end
     end
 
-    context 'using password authentication' do
-      let(:user) { Fabricate(:user, email: 'foo@bar.com', password: 'abcdefgh') }
+    context 'using password authentication from a known IP' do
+      let(:user) { Fabricate(:user, email: 'foo@bar.com', password: 'abcdefgh', current_sign_in_ip: request.remote_ip) }
 
       context 'using a valid password' do
         before do
@@ -637,6 +637,51 @@ RSpec.describe Auth::SessionsController, type: :controller do
       expect(body['allowCredentials'].map { |item| item['id'] }).to eq([credential.external_id])
       expect(credential.reload.sign_count).to eq(4)
       expect(user.reload.webauthn_id).to eq(original_webauthn_id)
+    end
+  end
+end
+
+{
+  Devise::Strategies::TwoFactorLdapAuthenticatable => :authenticate_with_ldap,
+  Devise::Strategies::TwoFactorPamAuthenticatable => :authenticate_with_pam,
+}.each do |strategy_class, provider|
+  RSpec.describe strategy_class do
+    subject(:strategy) { described_class.new(environment, :user) }
+
+    let(:environment) { { 'devise.allow_params_authentication' => true } }
+    let(:credentials) { { email: 'user@example.org', password: 'test-only' } }
+    let(:resource) { instance_double(User, two_factor_enabled?: false) }
+    let(:model) { double('authentication model', params_authenticatable?: true, authentication_keys: [:email], request_keys: [], provider => resource) }
+
+    before do
+      allow(strategy).to receive(:mapping).and_return(double(to: model))
+      allow(strategy).to receive(:params).and_return(user: credentials)
+    end
+
+    it 'requires Devise to allow parameter authentication' do
+      environment.delete('devise.allow_params_authentication')
+      expect(strategy).not_to be_valid
+    end
+
+    it 'rejects non-hash credentials and blank passwords' do
+      allow(strategy).to receive(:params).and_return(user: 'invalid')
+      expect(strategy).not_to be_valid
+      allow(strategy).to receive(:params).and_return(user: credentials.merge(password: ''))
+      expect(strategy).not_to be_valid
+    end
+
+    it 'leaves second-factor users to the session challenge' do
+      allow(resource).to receive(:two_factor_enabled?).and_return(true)
+      expect(strategy).to be_valid
+      strategy.authenticate!
+      expect(strategy.result).to eq(:failure)
+    end
+
+    it 'accepts a successful provider result without a second factor' do
+      expect(strategy).to be_valid
+      strategy.authenticate!
+      expect(strategy.result).to eq(:success)
+      expect(strategy.user).to equal(resource)
     end
   end
 end

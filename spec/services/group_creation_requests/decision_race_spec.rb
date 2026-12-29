@@ -8,7 +8,6 @@ RSpec.describe 'Group creation decision races' do
   before do
     load Rails.root.join('db', 'seeds', '03_roles.rb')
     Setting.group_creation_requests = true
-    ActiveRecord::Base.connection_pool.lock_thread = false
     @created_request_ids = []
     @created_user_ids = []
   end
@@ -16,7 +15,6 @@ RSpec.describe 'Group creation decision races' do
   after do
     cleanup_created_records!
     Setting.group_creation_requests = false
-    ActiveRecord::Base.connection_pool.lock_thread = true
   end
 
   def track_user(user)
@@ -40,7 +38,7 @@ RSpec.describe 'Group creation decision races' do
     results = Queue.new
     threads = calls.map do |callable|
       Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
+        ConcurrentSpecConnections.with_connections do
           start.pop
           results << callable.call
         rescue StandardError => e

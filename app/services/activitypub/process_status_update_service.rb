@@ -42,7 +42,6 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     @account       = status.account
     @media_attachments_changed = false
     @poll_changed = false
-    @request_id = request_id
     @delivery = delivery
     @newly_explicit_mentions = []
 
@@ -327,15 +326,32 @@ class ActivityPub::ProcessStatusUpdateService < BaseService
     Mention.where(id: removed.map(&:id)).update_all(silent: true) if removed.any?
   end
 
+  def new_limited_mention_allowed?(account)
+    # The row may have been promoted to limited after this object was loaded
+    # and before this Update took the create:URI lock.
+    return true unless limited_visibility_now?
+
+    audience_includes?(account)
+  end
+
+  def limited_visibility_now?
+    stored = Status.where(id: @status.id).pick(:visibility)
+    stored == 'limited' || stored == Status.visibilities[:limited]
+  end
+
   def mention_for_href(href, existing)
     return if href.blank?
 
     account   = ActivityPub::TagManager.instance.uri_to_resource(href, Account)
-    account ||= ActivityPub::FetchRemoteAccountService.new.call(href, request_id: @request_id)
+    account ||= ActivityPub::FetchRemoteAccountService.new.call(href)
     return if account.nil?
 
     mention = existing.find { |item| item.account_id == account.id }
     if mention.nil?
+      # A limited post's viewers are its audience, not later Mention tags.
+      # Public and direct posts keep creating mentions from tags.
+      return unless new_limited_mention_allowed?(account)
+
       mention = account.mentions.new(status: @status)
       @newly_explicit_mentions << mention
     elsif mention.silent?

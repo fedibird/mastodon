@@ -9,16 +9,26 @@ class Api::V1::Timelines::ListController < Api::BaseController
   after_action :insert_pagination_headers, unless: -> { @statuses.empty? }
 
   def show
-    if compact?
-      render json: CompactStatusesPresenter.new(statuses: @statuses), serializer: REST::CompactStatusesSerializer, application_name: doorkeeper_token&.application&.name
-    else
-      account_ids = @statuses.filter(&:quote?).map { |status| status.quote.account_id }.uniq
+    return render_statuses if @statuses.empty?
 
-      render json: @statuses, each_serializer: REST::StatusSerializer, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(account_ids, current_user&.account_id), application_name: doorkeeper_token&.application&.name
-    end
+    originals = {}.compare_by_identity
+    @statuses.each { |status| originals[status] = status.reblog if status.reblog? }
+    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, list_originals: originals) { render_statuses }
   end
 
   private
+
+  def render_statuses
+    if compact?
+      render json: CompactStatusesPresenter.new(statuses: @statuses), serializer: REST::CompactStatusesSerializer, application_name: doorkeeper_token&.application&.name
+    elsif @statuses.empty?
+      render json: []
+    else
+      account_ids = @statuses.filter(&:quote?).map { |status| status.quote.account_id }.uniq
+
+      render json: @statuses, each_serializer: REST::StatusSerializer, list_accounts: {}.compare_by_identity, relationships: StatusRelationshipsPresenter.new(@statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(account_ids, current_user&.account_id), application_name: doorkeeper_token&.application&.name
+    end
+  end
 
   def set_list
     @list = List.where(account: current_account).find(params[:id])
@@ -29,7 +39,7 @@ class Api::V1::Timelines::ListController < Api::BaseController
   end
 
   def cached_list_statuses
-    cache_collection list_statuses, Status
+    ListTimelinePreloader.call(list_statuses.to_a, current_user)
   end
 
   def list_statuses

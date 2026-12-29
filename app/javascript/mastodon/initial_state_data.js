@@ -1,6 +1,8 @@
-// Raw boot data has no application imports. Lightweight entry points can read
+import { parseWebUIData } from 'mastodon/web_ui_assets';
+
+// Keep boot data independent of application state. Lightweight entry points can read
 // authentication and scalar preferences without pulling in status rendering.
 const element = document.getElementById('initial-state');
-const initialState = element && JSON.parse(element.textContent);
+const initialState = element && parseWebUIData(element.textContent);
 
 export default initialState;

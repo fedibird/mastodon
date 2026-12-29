@@ -40,7 +40,7 @@ class FollowImportTarget < ApplicationRecord
   # INVARIANT: follow_request_uri and state (>= queued) must be persisted BEFORE
   # the ActivityPub Follow is enqueued for delivery, so an inbound Accept/Reject
   # always has a target to correlate to (it may race ahead of delivery bookkeeping).
-  enum state: {
+  enum :state, {
     pending: 0,
     queued: 1,
     awaiting_delivery: 2,
@@ -49,7 +49,7 @@ class FollowImportTarget < ApplicationRecord
     rejected: 5,
     completed_no_response: 6,
     delivery_failed: 7,
-  }, _prefix: :state
+  }, prefix: :state
 
   # A target is done (for import-processing purposes) in any of these; a terminal
   # result must never be overwritten by a late/duplicate callback.
