@@ -200,6 +200,52 @@ RSpec.describe 'API V1 Notifications' do
   end
 
   describe 'GET /api/v1/notifications' do
+    def notification_page(options = {})
+      get '/api/v1/notifications', headers: headers, params: options
+      expect(response).to have_http_status(:ok)
+      [response.parsed_body, response.headers['Link']]
+    end
+
+    it 'preserves mixed pages, shared targets and cursors without per-status suffix queries' do
+      author = Fabricate(:account)
+      statuses = Array.new(4) { |i| PostStatusService.new.call(user.account, text: "Favourite #{i}") }
+      statuses.each { |status| FavouriteService.new.call(author, status) }
+      FavouriteService.new.call(Fabricate(:account), statuses.first)
+      FollowService.new.call(author, user.account)
+      PostStatusService.new.call(author, text: 'Hello @alice', visibility: :direct)
+
+      optimized = false
+      allow(TimelineLinkLookups).to receive(:for_page).and_wrap_original do |original, records, **options, &block|
+        optimized ? original.call(records, **options, &block) : block.call
+      end
+
+      expected = notification_page
+      expect(expected.first.pluck('type')).to contain_exactly('follow', 'mention', *Array.new(5, 'favourite'))
+      cursor = { max_id: expected.first.second.fetch('id'), limit: 2 }
+      following_page = notification_page(cursor)
+
+      optimized = true
+      queries = []
+      listener = ->(*args) { queries << args.last[:sql] }
+      ActiveSupport::Notifications.subscribed(listener, 'sql.active_record') do
+        expect(notification_page).to eq(expected)
+      end
+
+      expect(queries.grep(/SELECT COUNT\(\*\) FROM "media_attachments"/i)).to be_empty
+      expect(queries.grep(/SELECT 1 AS one FROM "status_references"/i)).to be_empty
+      expect(notification_page(cursor)).to eq(following_page)
+      expect(TimelineLinkLookups.parsed_links).to be_nil
+    end
+
+    it 'skips page lookups for empty and follow-only responses' do
+      FollowService.new.call(Fabricate(:account), user.account)
+      expect(TimelineLinkLookups).not_to receive(:for_page)
+
+      page, = notification_page
+      expect(page.pluck('type')).to eq(['follow'])
+      expect(notification_page(since_id: page.first.fetch('id')).first).to be_empty
+    end
+
     it 'keeps the one-argument limit cap' do
       stub_const('Api::V1::NotificationsController::DEFAULT_NOTIFICATIONS_LIMIT', 1)
       status = PostStatusService.new.call(user.account, text: 'Test')
