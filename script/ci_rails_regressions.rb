@@ -34,6 +34,7 @@ files = %w(
   spec/lib/active_record/batches_spec.rb
   spec/lib/activitypub/activity/delete_spec.rb
   spec/lib/activitypub/linked_data_signature_spec.rb
+  spec/lib/cache_buster_spec.rb
   spec/lib/emoji_mutes/consistency_spec.rb
   spec/lib/emoji_mutes/preference_spec.rb
   spec/lib/emoji_mutes/reaction_projection_spec.rb
@@ -42,6 +43,7 @@ files = %w(
   spec/lib/connection_pool/shared_connection_pool_spec.rb
   spec/lib/mastodon/premailer_stylesheet_spec.rb
   spec/lib/mastodon/sidekiq7_timestamps_spec.rb
+  spec/lib/rss/serializer_spec.rb
   spec/lib/vite/development_spec.rb
   spec/lib/vite/manifest_spec.rb
   spec/lib/vite/release_spec.rb
@@ -51,6 +53,7 @@ files = %w(
   spec/mailers/user_mailer_spec.rb
   spec/models/custom_emoji_size_spec.rb
   spec/models/enum_compatibility_spec.rb
+  spec/models/media_attachment_cache_buster_spec.rb
   spec/models/user_otp_spec.rb
   spec/models/webauthn_credentials_spec.rb
   spec/policies/status_policy_spec.rb
@@ -75,6 +78,7 @@ files = %w(
   spec/services/follow_import/load_snapshot_spec.rb
   spec/services/remove_status_service_spec.rb
   spec/workers/digest_mailer_worker_spec.rb
+  spec/workers/media_cache_purge_worker_spec.rb
   spec/workers/scheduler/online_activity_scheduler_spec.rb
 )
 

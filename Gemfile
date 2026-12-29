@@ -167,7 +167,7 @@ gem 'xorcist', '~> 1.1'
 gem 'cocoon', '~> 1.2'
 gem 'mail', '~> 2.8.1'
 
-gem "net-http", "~> 0.4.1"
+gem "net-http", "~> 0.11.0"
 gem 'net-pop'
 gem 'net-imap'
 

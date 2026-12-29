@@ -24,7 +24,23 @@ describe RSS::Serializer do
       let(:text) { "This toot's text is longer than the allowed number of characters" }
 
       it 'truncates toot text appropriately' do
-        expect(subject).to eq "#{account.acct}: “This toot's text is longer tha…”"
+        expect(subject).to eq "#{account.acct}: “This toot's text is longer than the allowed number of charac…”"
+      end
+    end
+
+    context 'on a toot with exactly 60 characters' do
+      let(:text) { '鳥' * 60 }
+
+      it 'keeps the full title without an ellipsis' do
+        expect(subject).to eq "#{account.acct}: “#{text}”"
+      end
+    end
+
+    context 'on a toot with 61 characters' do
+      let(:text) { ('鳥' * 60) + '尾' }
+
+      it 'truncates at the character boundary and appends an ellipsis' do
+        expect(subject).to eq "#{account.acct}: “#{'鳥' * 60}…”"
       end
     end
 
