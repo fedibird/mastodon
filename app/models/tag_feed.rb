@@ -25,7 +25,14 @@ class TagFeed < PublicFeed
   # @param [Integer] min_id
   # @return [Array<Status>]
   def get(limit, max_id = nil, since_id = nil, min_id = nil)
-    relation.to_a_paginated_by_id(limit, max_id: max_id, since_id: since_id, min_id: min_id)
+    # PostgreSQL does not always transfer range bounds across the equality
+    # join. Bound the (tag_id, status_id) index as well as statuses.id.
+    scope = relation
+    tag_status_id = Arel::Table.new(:statuses_tags)[:status_id]
+    lower = min_id.presence || since_id
+    scope = scope.where(tag_status_id.lt(cursor_value(max_id))) if max_id.present?
+    scope = scope.where(tag_status_id.gt(cursor_value(lower))) if lower.present?
+    scope.to_a_paginated_by_id(limit, max_id: max_id, since_id: since_id, min_id: min_id)
   end
 
   def relation
@@ -45,6 +52,10 @@ class TagFeed < PublicFeed
   end
 
   private
+
+  def cursor_value(id)
+    Arel::Nodes.build_quoted(id, Status.arel_table[:id])
+  end
 
   def tag_account_mute_scope
     Status.where.not(account: @tag.mute_accounts)

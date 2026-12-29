@@ -138,7 +138,15 @@ class FocalPointModal extends ImmutablePureComponent {
     ocrStatus: '',
   };
 
+  componentDidUpdate () {
+    if (this.ocrRequest && !this.isCurrentOcr(this.ocrRequest)) {
+      this.cancelOcr();
+      this.setState({ detecting: false });
+    }
+  }
+
   componentWillUnmount () {
+    this.cancelOcr();
     document.removeEventListener('mousemove', this.handleMouseMove);
     document.removeEventListener('mouseup', this.handleMouseUp);
   }
@@ -223,55 +231,71 @@ class FocalPointModal extends ImmutablePureComponent {
     this._detectText();
   }
 
-  _detectText = (refreshCache = false) => {
-    const { media } = this.props;
+  isCurrentOcr = request => this.ocrRequest === request &&
+    request.mediaId === this.props.media?.get('id') &&
+    request.composerId === this.props.composerId;
 
-    this.setState({ detecting: true });
+  cancelOcr = () => {
+    const request = this.ocrRequest;
+    this.ocrRequest = null;
+    if (request?.worker) request.worker.terminate().catch(error => console.error(error));
+    if (request?.objectUrl) URL.revokeObjectURL(request.objectUrl);
+  }
 
-    fetchTesseract().then(({ createWorker }) => {
+  _detectText = async (refreshCache = false) => {
+    const { media, composerId } = this.props;
+    this.cancelOcr();
+    const request = { mediaId: media.get('id'), composerId };
+    this.ocrRequest = request;
+    this.setState({ detecting: true, progress: 0, ocrStatus: '' });
+
+    try {
+      const { createWorker } = await fetchTesseract();
+      if (!this.isCurrentOcr(request)) return;
+
       const worker = createWorker({
         workerPath: tesseractWorkerPath,
         corePath: tesseractCorePath,
-        langPath: `${assetHost}/ocr/lang-data/`,
+        langPath: `${assetHost}/ocr/lang-data`,
         logger: ({ status, progress }) => {
-          if (status === 'recognizing text') {
-            this.setState({ ocrStatus: 'detecting', progress });
-          } else {
-            this.setState({ ocrStatus: 'preparing', progress });
-          }
+          if (!this.isCurrentOcr(request)) return;
+          const ocrStatus = status === 'recognizing text' ? 'detecting' : 'preparing';
+          this.setState({ ocrStatus, progress });
         },
         cacheMethod: refreshCache ? 'refresh' : 'write',
       });
+      request.worker = worker;
 
-      let media_url = media.get('url');
+      await worker.load();
+      if (!this.isCurrentOcr(request)) return;
+      await worker.loadLanguage('eng');
+      if (!this.isCurrentOcr(request)) return;
+      await worker.initialize('eng');
+      if (!this.isCurrentOcr(request)) return;
 
-      if (window.URL && URL.createObjectURL) {
+      if (media.get('file') && window.URL?.createObjectURL) {
         try {
-          media_url = URL.createObjectURL(media.get('file'));
+          request.objectUrl = URL.createObjectURL(media.get('file'));
         } catch (error) {
           console.error(error);
         }
       }
 
-      return (async () => {
-        await worker.load();
-        await worker.loadLanguage('eng');
-        await worker.initialize('eng');
-        const { data: { text } } = await worker.recognize(media_url);
+      const { data: { text } } = await worker.recognize(request.objectUrl || media.get('url'));
+      if (this.isCurrentOcr(request)) this.props.onChangeDescription(removeExtraLineBreaks(text));
+    } catch (error) {
+      if (!this.isCurrentOcr(request)) return;
+      if (request.worker && !refreshCache) {
+        this._detectText(true);
+        return;
+      }
+      console.error(error);
+    } finally {
+      if (this.ocrRequest === request) {
+        this.cancelOcr();
         this.setState({ detecting: false });
-        this.props.onChangeDescription(removeExtraLineBreaks(text));
-        await worker.terminate();
-      })().catch((e) => {
-        if (refreshCache) {
-          throw e;
-        } else {
-          this._detectText(true);
-        }
-      });
-    }).catch((e) => {
-      console.error(e);
-      this.setState({ detecting: false });
-    });
+      }
+    }
   }
 
   handleThumbnailChange = e => {

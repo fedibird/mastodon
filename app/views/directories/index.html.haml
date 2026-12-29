@@ -35,7 +35,7 @@
             = minimal_account_action_button(account)
 
         .directory__card__extra
-          .account__header__content.emojify= Formatter.instance.simplified_format(account, custom_emojify: true)
+          .account__header__content.emojify= Formatter.instance.simplified_format(account, web_ui_assets: web_ui_assets, custom_emojify: true)
 
         .directory__card__extra
           .accounts-table__count

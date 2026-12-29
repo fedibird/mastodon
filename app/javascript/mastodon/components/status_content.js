@@ -1,3 +1,4 @@
+import { projectLinks, restoreLinks } from 'mastodon/web_ui_origin';
 import React from 'react';
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import PropTypes from 'prop-types';
@@ -301,6 +302,7 @@ class StatusContent extends React.PureComponent {
       return;
     }
 
+    restoreLinks(node);
     const reference_link = node.querySelector('.reference-link-inline > a');
     if (reference_link && reference_link?.dataset?.statusId && !reference_link.hasReferenceClick ) {
       reference_link.addEventListener('click', this.onReferenceLinkClick.bind(this, reference_link.dataset.statusId), false);
@@ -361,6 +363,8 @@ class StatusContent extends React.PureComponent {
       link.setAttribute('target', '_blank');
       link.setAttribute('rel', 'noopener noreferrer');
     }
+
+    projectLinks(node);
 
     if (status.get('collapsed', null) === null) {
       let collapsed =

@@ -36,6 +36,12 @@ module Admin::TrendReviewHelper
     [label, tone]
   end
 
+  # i18n-tasks-use t('admin.trends.review.decision.account_approved')
+  # i18n-tasks-use t('admin.trends.review.decision.account_pending')
+  # i18n-tasks-use t('admin.trends.review.decision.account_rejected')
+  # i18n-tasks-use t('admin.trends.review.decision.provider_approved')
+  # i18n-tasks-use t('admin.trends.review.decision.provider_pending')
+  # i18n-tasks-use t('admin.trends.review.decision.provider_rejected')
   def inherited_decision(own_trendable, parent, source)
     return individual_decision(own_trendable) unless own_trendable.nil?
 

@@ -9,7 +9,7 @@ describe 'Warden session IP refresh' do
     signed = { '_session_id' => activation.session_id }
     warden = instance_double(Warden::Proxy, raw_session: {})
     allow(warden).to receive(:cookies).and_return(instance_double(ActionDispatch::Cookies::CookieJar, signed: signed))
-    allow(warden).to receive(:request).and_return(instance_double(ActionDispatch::Request, remote_ip: '198.51.100.20'))
+    allow(warden).to receive(:request).and_return(instance_double(ActionDispatch::Request, get_header: nil, remote_ip: '198.51.100.20'))
     allow(warden).to receive(:logout)
 
     Warden::Manager._run_callbacks(:after_set_user, user, warden, { event: :fetch })

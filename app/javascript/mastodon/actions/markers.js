@@ -1,3 +1,4 @@
+import { requestUrl, webUIFetch } from 'mastodon/web_ui_origin';
 import api from '../api';
 import { debounce } from 'lodash';
 import compareId from '../compare_id';
@@ -19,7 +20,7 @@ export const synchronouslySubmitMarkers = () => (dispatch, getState) => {
   // after the page closes. But that only works if the `keepalive` attribute
   // is supported.
   if (window.fetch && 'keepalive' in new Request('')) {
-    fetch('/api/v1/markers', {
+    webUIFetch('/api/v1/markers', {
       keepalive: true,
       method: 'POST',
       headers: {
@@ -41,7 +42,7 @@ export const synchronouslySubmitMarkers = () => (dispatch, getState) => {
       formData.append(`${id}[last_read_id]`, value.last_read_id);
     }
 
-    if (navigator.sendBeacon('/api/v1/markers', formData)) {
+    if (navigator.sendBeacon(requestUrl('/api/v1/markers'), formData)) {
       return;
     }
   }
@@ -51,7 +52,7 @@ export const synchronouslySubmitMarkers = () => (dispatch, getState) => {
   try {
     const client = new XMLHttpRequest();
 
-    client.open('POST', '/api/v1/markers', false);
+    client.open('POST', requestUrl('/api/v1/markers'), false);
     client.setRequestHeader('Content-Type', 'application/json');
     client.setRequestHeader('Authorization', `Bearer ${accessToken}`);
     client.SUBMIT(JSON.stringify(params));

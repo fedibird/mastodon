@@ -42,7 +42,7 @@ describe ActivityPub::StatusUpdateDistributionWorker do # rubocop:disable Metric
   end
 
   it 'delivers an Update to a mentioned remote account who does not follow' do
-    mentioned = Fabricate(:account, protocol: :activitypub, inbox_url: 'http://mentioned.example/inbox', domain: 'mentioned.example', username: 'mentioned')
+    mentioned = Fabricate(:account, protocol: :activitypub, uri: 'http://mentioned.example/users/mentioned', inbox_url: 'http://mentioned.example/inbox', domain: 'mentioned.example', username: 'mentioned')
     status.mentions.create!(account: mentioned)
 
     subject.perform(status.id)
@@ -87,7 +87,7 @@ describe ActivityPub::StatusUpdateDistributionWorker do # rubocop:disable Metric
   end
 
   it 'does not deliver an Update when a new mention is the only reach on that server' do
-    introduced = Fabricate(:account, protocol: :activitypub, inbox_url: 'http://only-mention.example/users/bob/inbox', shared_inbox_url: 'http://only-mention.example/inbox', domain: 'only-mention.example', username: 'bob')
+    introduced = Fabricate(:account, protocol: :activitypub, uri: 'http://only-mention.example/users/bob', inbox_url: 'http://only-mention.example/users/bob/inbox', shared_inbox_url: 'http://only-mention.example/inbox', domain: 'only-mention.example', username: 'bob')
     status.mentions.create!(account: introduced)
 
     subject.perform(status.id, 'exclude_mentioned_account_ids' => [introduced.id])
@@ -100,7 +100,7 @@ describe ActivityPub::StatusUpdateDistributionWorker do # rubocop:disable Metric
 
   it 'delivers an Update to a shared inbox that an existing follower still uses' do
     shared = 'http://server-x.example/inbox'
-    introduced = Fabricate(:account, protocol: :activitypub, inbox_url: 'http://server-x.example/users/bob/inbox', shared_inbox_url: shared, domain: 'server-x.example', username: 'bob')
+    introduced = Fabricate(:account, protocol: :activitypub, uri: 'http://server-x.example/users/bob', inbox_url: 'http://server-x.example/users/bob/inbox', shared_inbox_url: shared, domain: 'server-x.example', username: 'bob')
     follower_on_server = Fabricate(:account, protocol: :activitypub, inbox_url: 'http://server-x.example/users/alice/inbox', shared_inbox_url: shared, domain: 'server-x.example', username: 'alice')
     status.mentions.create!(account: introduced)
     follower_on_server.follow!(status.account)
@@ -117,7 +117,7 @@ describe ActivityPub::StatusUpdateDistributionWorker do # rubocop:disable Metric
 
   it 'delivers an Update when the new mention account is also an existing follower' do
     shared = 'http://follower-mention.example/inbox'
-    introduced = Fabricate(:account, protocol: :activitypub, inbox_url: 'http://follower-mention.example/users/bob/inbox', shared_inbox_url: shared, domain: 'follower-mention.example', username: 'bob')
+    introduced = Fabricate(:account, protocol: :activitypub, uri: 'http://follower-mention.example/users/bob', inbox_url: 'http://follower-mention.example/users/bob/inbox', shared_inbox_url: shared, domain: 'follower-mention.example', username: 'bob')
     status.mentions.create!(account: introduced)
     introduced.follow!(status.account)
 
@@ -127,7 +127,7 @@ describe ActivityPub::StatusUpdateDistributionWorker do # rubocop:disable Metric
   end
 
   it 'delivers an Update when the new mention account is also an existing favouriter' do
-    introduced = Fabricate(:account, protocol: :activitypub, inbox_url: 'http://self-favour.example/users/bob/inbox', shared_inbox_url: 'http://self-favour.example/inbox', domain: 'self-favour.example', username: 'bob')
+    introduced = Fabricate(:account, protocol: :activitypub, uri: 'http://self-favour.example/users/bob', inbox_url: 'http://self-favour.example/users/bob/inbox', shared_inbox_url: 'http://self-favour.example/inbox', domain: 'self-favour.example', username: 'bob')
     status.mentions.create!(account: introduced)
     Favourite.create!(account: introduced, status: status)
 
@@ -137,7 +137,7 @@ describe ActivityPub::StatusUpdateDistributionWorker do # rubocop:disable Metric
   end
 
   it 'delivers an Update when the new mention account is also an existing reblogger' do
-    introduced = Fabricate(:account, protocol: :activitypub, inbox_url: 'http://self-reblog.example/users/bob/inbox', shared_inbox_url: 'http://self-reblog.example/inbox', domain: 'self-reblog.example', username: 'bob')
+    introduced = Fabricate(:account, protocol: :activitypub, uri: 'http://self-reblog.example/users/bob', inbox_url: 'http://self-reblog.example/users/bob/inbox', shared_inbox_url: 'http://self-reblog.example/inbox', domain: 'self-reblog.example', username: 'bob')
     status.mentions.create!(account: introduced)
     Fabricate(:status, account: introduced, reblog: status, visibility: :public)
 
@@ -147,7 +147,7 @@ describe ActivityPub::StatusUpdateDistributionWorker do # rubocop:disable Metric
   end
 
   it 'delivers an Update when the new mention account is also an existing replier' do
-    introduced = Fabricate(:account, protocol: :activitypub, inbox_url: 'http://self-reply.example/users/bob/inbox', shared_inbox_url: 'http://self-reply.example/inbox', domain: 'self-reply.example', username: 'bob')
+    introduced = Fabricate(:account, protocol: :activitypub, uri: 'http://self-reply.example/users/bob', inbox_url: 'http://self-reply.example/users/bob/inbox', shared_inbox_url: 'http://self-reply.example/inbox', domain: 'self-reply.example', username: 'bob')
     status.mentions.create!(account: introduced)
     Fabricate(:status, account: introduced, thread: status, visibility: :public)
 
@@ -157,7 +157,7 @@ describe ActivityPub::StatusUpdateDistributionWorker do # rubocop:disable Metric
   end
 
   it 'delivers an Update when the new mention account is the existing reply target' do
-    introduced = Fabricate(:account, protocol: :activitypub, inbox_url: 'http://reply-target.example/users/bob/inbox', domain: 'reply-target.example', username: 'bob')
+    introduced = Fabricate(:account, protocol: :activitypub, uri: 'http://reply-target.example/users/bob', inbox_url: 'http://reply-target.example/users/bob/inbox', domain: 'reply-target.example', username: 'bob')
     parent = Fabricate(:status, account: introduced, visibility: :public)
     status.update!(in_reply_to_id: parent.id, in_reply_to_account_id: introduced.id)
     status.mentions.create!(account: introduced)
@@ -169,7 +169,7 @@ describe ActivityPub::StatusUpdateDistributionWorker do # rubocop:disable Metric
 
   it 'delivers an Update to a shared inbox that an existing favouriter still uses' do
     shared = 'http://favour.example/inbox'
-    introduced = Fabricate(:account, protocol: :activitypub, inbox_url: 'http://favour.example/users/bob/inbox', shared_inbox_url: shared, domain: 'favour.example', username: 'bob')
+    introduced = Fabricate(:account, protocol: :activitypub, uri: 'http://favour.example/users/bob', inbox_url: 'http://favour.example/users/bob/inbox', shared_inbox_url: shared, domain: 'favour.example', username: 'bob')
     favouriter = Fabricate(:account, protocol: :activitypub, inbox_url: 'http://favour.example/users/carol/inbox', shared_inbox_url: shared, domain: 'favour.example', username: 'carol')
     status.mentions.create!(account: introduced)
     Favourite.create!(account: favouriter, status: status)
@@ -185,7 +185,7 @@ describe ActivityPub::StatusUpdateDistributionWorker do # rubocop:disable Metric
     conversation = Fabricate(:conversation, uri: 'https://parent.example/456', inbox_url: shared)
     parent_account = Fabricate(:account, protocol: :activitypub, username: 'parent2', domain: 'parent.example', inbox_url: 'https://parent.example/users/parent/inbox', shared_inbox_url: shared)
     parent = Fabricate(:status, visibility: :limited, account: parent_account, conversation: conversation)
-    introduced = Fabricate(:account, protocol: :activitypub, username: 'bob', domain: 'parent.example', inbox_url: 'https://parent.example/users/bob/inbox', shared_inbox_url: shared)
+    introduced = Fabricate(:account, protocol: :activitypub, uri: 'https://parent.example/users/bob', username: 'bob', domain: 'parent.example', inbox_url: 'https://parent.example/users/bob/inbox', shared_inbox_url: shared)
     status.mentions.create!(account: introduced)
     status.update!(visibility: :limited, thread: parent, conversation: conversation)
 

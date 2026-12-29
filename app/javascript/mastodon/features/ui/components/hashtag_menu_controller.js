@@ -1,3 +1,4 @@
+import { browserHref } from 'mastodon/web_ui_origin';
 import React from 'react';
 import PropTypes from 'prop-types';
 import ImmutablePropTypes from 'react-immutable-proptypes';
@@ -306,7 +307,7 @@ class HashtagMenuController extends React.PureComponent {
     }
 
     try {
-      const url = new URL(hashtagUrl);
+      const url = new URL(browserHref(hashtagUrl));
 
       if ((url.protocol === 'https:' || url.protocol === 'http:') && url.origin !== window.location.origin) {
         return url.href;
@@ -325,7 +326,7 @@ class HashtagMenuController extends React.PureComponent {
     const fromStatus = this.accountUrlFromStatus();
 
     if (fromStatus) {
-      return fromStatus;
+      return browserHref(fromStatus);
     }
 
     if (this.isLocalAccount()) {

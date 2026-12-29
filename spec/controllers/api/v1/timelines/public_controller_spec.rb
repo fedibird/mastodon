@@ -27,6 +27,14 @@ describe Api::V1::Timelines::PublicController do
       end
     end
 
+    it 'returns a non-cacheable retry response for a busy domain page' do
+      allow_any_instance_of(PublicFeed).to receive(:get).and_raise(PublicFeed::DomainPage::Unavailable)
+      get :show, params: { domain: 'sparse.example' }
+      expect(response).to have_http_status(503)
+      expect(response.headers['Retry-After']).to eq('10')
+      expect(response.headers['Cache-Control']).to include('no-store')
+    end
+
     describe 'GET #show with local only' do
       before do
         PostStatusService.new.call(user.account, text: 'New status from user for local public timeline.')

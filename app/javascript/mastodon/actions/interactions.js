@@ -2,9 +2,15 @@ import api, { getLinks } from '../api';
 import { importFetchedAccounts, importFetchedStatus, importFetchedStatuses } from './importer';
 import { fetchRelationshipsSuccess, fetchRelationships, fetchRelationshipsFromStatuses } from './accounts';
 import { me } from '../initial_state';
+import { showAlert, showAlertForError } from './alerts';
 import { reactionNameHidden } from '../features/emoji/emoji_mute_projection';
 import { currentEmojiMutes, emojiReactionEventsAccepted } from '../features/emoji/emoji_mute_store';
 import { emojiReactionsForStatus, emojiReactionAccountIds } from '../utils/emoji_reactions';
+import { followReboostOperation } from '../features/reboost/follow_operation';
+import uuid from '../uuid';
+
+export const REBOOST_COOLDOWN = 'REBOOST_COOLDOWN';
+export const REBOOST_OPERATION = 'REBOOST_OPERATION';
 
 export const REBLOG_REQUEST = 'REBLOG_REQUEST';
 export const REBLOG_SUCCESS = 'REBLOG_SUCCESS';
@@ -90,31 +96,564 @@ export const EMOJI_REACTION_UPDATE = 'EMOJI_REACTION_UPDATE';
 
 export function reblog(status, visibility) {
   return function (dispatch, getState) {
+    const statusId = status.get('id');
+    const token = beginBoostPost(getState, statusId);
+    if (!token) {
+      return Promise.resolve();
+    }
+
+    const wasBoosted = getState().getIn(['statuses', statusId, 'reblogged']);
     dispatch(reblogRequest(status));
 
-    api(getState).post(`/api/v1/statuses/${status.get('id')}/reblog`, { visibility }).then(function (response) {
+    const request = api(getState).post(`/api/v1/statuses/${statusId}/reblog`, { visibility });
+    reboostWatch.get(String(statusId)).normalPost = request;
+    return request.then(function (response) {
+      if (!reboostWatchOwned(statusId, token)) {
+        rememberSuspendedResult(statusId, token, { kind: 'post', response });
+        return null;
+      }
+
+      reboostWatch.get(String(statusId)).normalPost = null;
+      if (response.status === 202) {
+        return acceptReboostResponse(dispatch, getState, status, response, !wasBoosted);
+      }
+
       // The reblog API method returns a new status wrapped around the original. In this case we are only
       // interested in how the original is modified, hence passing it skipping the wrapper
       dispatch(importFetchedStatus(response.data.reblog));
       dispatch(reblogSuccess(status));
-    }).catch(function (error) {
+      reboostWatch.delete(String(statusId));
+      return null;
+    }, function (error) {
+      if (!reboostWatchOwned(statusId, token)) {
+        rememberSuspendedResult(statusId, token, { kind: 'error', error, source: 'reblog' });
+        return null;
+      }
+
+      recordCooldown(dispatch, statusId, error);
       dispatch(reblogFail(status, error));
+      reboostWatch.delete(String(statusId));
+      return null;
     });
   };
 };
+
+export function setReboostOperation(statusId, operation) {
+  return {
+    type: REBOOST_OPERATION,
+    statusId,
+    operation,
+  };
+}
+
+const reboostMessages = {
+  pendingTitle: { id: 'reboost.pending_title', defaultMessage: 'Reboost pending' },
+  pending: { id: 'reboost.pending', defaultMessage: 'The previous boost is still being removed. This reboost will continue shortly.' },
+  waitTitle: { id: 'reboost.wait_title', defaultMessage: 'Please wait' },
+  wait: { id: 'reboost.wait', defaultMessage: 'Wait {seconds} seconds before boosting this post again.' },
+  failedTitle: { id: 'reboost.failed_title', defaultMessage: 'Reboost failed' },
+  failed: { id: 'reboost.failed', defaultMessage: 'The previous boost could not be replaced.' },
+  cancelledTitle: { id: 'reboost.cancelled_title', defaultMessage: 'Reboost cancelled' },
+  cancelled: { id: 'reboost.cancelled', defaultMessage: 'The reboost did not finish.' },
+  stillPendingTitle: { id: 'reboost.still_pending_title', defaultMessage: 'Reboost still running' },
+  stillPending: { id: 'reboost.still_pending', defaultMessage: 'It is still running. Refresh in a moment to see the result.' },
+};
+
+const reboostIdempotencyKeys = new Map();
+
+function idempotencyKeyFor(statusId) {
+  const existing = reboostIdempotencyKeys.get(statusId);
+
+  if (existing) {
+    return existing;
+  }
+
+  const key = uuid();
+  reboostIdempotencyKeys.set(statusId, key);
+  return key;
+}
+
+export function reboost(status) {
+  return (dispatch, getState) => {
+    const statusId = status.get('id');
+
+    const token = beginBoostPost(getState, statusId);
+    if (!token) {
+      return Promise.resolve();
+    }
+
+    dispatch(setReboostOperation(statusId, { state: 'pending' }));
+
+    const idempotencyKey = idempotencyKeyFor(statusId);
+
+    return api(getState).post(`/api/v1/statuses/${statusId}/reblog`, { reboost: true, require_existing: true }, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    }).then((response) => {
+      if (!reboostWatchOwned(statusId, token)) {
+        rememberSuspendedResult(statusId, token, { kind: 'post', response });
+        return null;
+      }
+
+      return settlePostedReboost(dispatch, getState, status, response);
+    }).catch((error) => {
+      if (!reboostWatchOwned(statusId, token)) {
+        rememberSuspendedResult(statusId, token, { kind: 'error', error });
+        return null;
+      }
+
+      return failPostedReboost(dispatch, getState, status, error, token);
+    });
+  };
+}
+
+function settlePostedReboost(dispatch, getState, status, response) {
+  if (response.status === 202) {
+    return acceptReboostResponse(dispatch, getState, status, response);
+  }
+
+  const statusId = status.get('id');
+  reboostWatch.delete(String(statusId));
+  reboostIdempotencyKeys.delete(statusId);
+  dispatch(importFetchedStatus(response.data));
+  if (response.data.reblog) {
+    dispatch(importFetchedStatus(response.data.reblog));
+  }
+  dispatch(reblogSuccess(status));
+  dispatch(setReboostOperation(statusId, null));
+  return null;
+}
+
+function recordCooldown(dispatch, statusId, error) {
+  const seconds = Number(error?.response?.data?.retry_after);
+  if (error?.response?.status !== 429 || !Number.isFinite(seconds) || seconds <= 0) {
+    return false;
+  }
+
+  dispatch({ type: REBOOST_COOLDOWN, statusId, until: Date.now() + seconds * 1000 });
+  return true;
+}
+
+function failPostedReboost(dispatch, getState, status, error, token) {
+  const statusId = status.get('id');
+  if (error?.response?.status === 409) {
+    // Another tab already removed the boost. Refresh without ever posting a
+    // new boost at the account's default visibility.
+    const current = reboostWatch.get(String(statusId));
+    current.posting = false;
+    current.committed = true;
+    reboostIdempotencyKeys.delete(statusId);
+    dispatch(setReboostOperation(statusId, null));
+    dispatch(showAlertForError(error));
+    return refreshOriginalBoost(dispatch, getState, status, null, token);
+  }
+
+  reboostWatch.delete(String(statusId));
+  if (error?.response) {
+    reboostIdempotencyKeys.delete(statusId);
+  }
+
+  dispatch(setReboostOperation(statusId, null));
+
+  if (recordCooldown(dispatch, statusId, error)) {
+    dispatch(showAlert(
+      reboostMessages.waitTitle,
+      reboostMessages.wait,
+      { seconds: error.response.data?.retry_after },
+    ));
+    return null;
+  }
+
+  dispatch(showAlertForError(error));
+  return null;
+}
+
+const reboostWatch = new Map();
+let reboostWatchSerial = 0;
+
+function beginBoostPost(getState, statusId) {
+  const current = reboostWatch.get(String(statusId));
+  if (current?.unreblogging || current?.posting || getState().getIn(['statuses', statusId, 'reboost_operation'])) {
+    return null;
+  }
+
+  const token = watchReboost(statusId, null);
+  reboostWatch.get(String(statusId)).posting = true;
+  return token;
+}
+
+function reboostUnreblogInFlight(statusId) {
+  const current = reboostWatch.get(String(statusId));
+  return !!(current && current.unreblogging);
+}
+
+function watchReboost(statusId, operationId) {
+  const current = reboostWatch.get(String(statusId));
+  if (current && current.unreblogging) {
+    return current.suspended ? current.suspended.token : current.token;
+  }
+
+  if (current && !current.committed && watchOperationCompatible(current.operationId, operationId)) {
+    if (operationId !== null && operationId !== undefined) {
+      current.operationId = operationId;
+      current.posting = false;
+    }
+    return current.token;
+  }
+
+  const token = ++reboostWatchSerial;
+  reboostWatch.set(String(statusId), {
+    token,
+    operationId: operationId === null || operationId === undefined ? null : operationId,
+    committed: false,
+  });
+  return token;
+}
+
+function watchOperationCompatible(currentId, operationId) {
+  if (currentId === null || currentId === undefined) {
+    return true;
+  }
+
+  if (operationId === null || operationId === undefined) {
+    return false;
+  }
+
+  return String(currentId) === String(operationId);
+}
+
+function reboostWatchOpen(statusId, token) {
+  const current = reboostWatch.get(String(statusId));
+  return !!(current && current.token === token && !current.committed);
+}
+
+function commitReboostWatch(statusId, token) {
+  const current = reboostWatch.get(String(statusId));
+  if (!current || current.token !== token || current.committed) {
+    return false;
+  }
+
+  current.committed = true;
+  return true;
+}
+
+function reboostWatchOwned(statusId, token) {
+  const current = reboostWatch.get(String(statusId));
+  return !!(current && current.token === token);
+}
+
+function clearReboostWatch(statusId, token) {
+  const current = reboostWatch.get(String(statusId));
+  if (current && current.token === token) {
+    reboostWatch.delete(String(statusId));
+  }
+}
+
+function suspendReboostWatch(statusId) {
+  const current = reboostWatch.get(String(statusId));
+  if (current && current.unreblogging) {
+    return null;
+  }
+
+  const entry = current || { token: ++reboostWatchSerial, operationId: null, committed: false };
+  const suspended = { token: entry.token, operationId: entry.operationId, committed: entry.committed, discarded: null };
+  entry.suspended = suspended;
+  entry.unreblogging = true;
+  entry.token = ++reboostWatchSerial;
+  entry.committed = true;
+  reboostWatch.set(String(statusId), entry);
+  return suspended;
+}
+
+function finishUnreblogWatch(statusId) {
+  const current = reboostWatch.get(String(statusId));
+  if (!current) {
+    return;
+  }
+
+  reboostWatch.delete(String(statusId));
+}
+
+function isTerminalReboost(operation) {
+  return ['completed', 'cancelled', 'failed'].includes(operation?.state);
+}
+
+function rememberSuspendedResult(statusId, token, discarded) {
+  const current = reboostWatch.get(String(statusId));
+  if (!current?.suspended || current.suspended.token !== token) {
+    return;
+  }
+
+  // A slow poll can time out after a manual check has fetched the wrapper.
+  // Keep the most conclusive result for replay if the unboost fails.
+  const previous = current.suspended.discarded;
+  const finalFetch = result => ['status', 'original', 'fetchError'].includes(result?.kind);
+  if (finalFetch(previous) || (previous?.kind === 'operation' && isTerminalReboost(previous.operation) && !finalFetch(discarded))) {
+    return;
+  }
+
+  current.suspended.discarded = discarded;
+}
+
+function restoreReboostWatch(statusId, suspended) {
+  if (!suspended) {
+    return;
+  }
+
+  const current = reboostWatch.get(String(statusId));
+  if (!current || String(current.operationId) !== String(suspended.operationId)) {
+    return;
+  }
+
+  current.token = suspended.token;
+  current.committed = suspended.committed;
+  current.unreblogging = false;
+  current.suspended = null;
+}
+
+function trackedOperationMatches(getState, statusId, operationId) {
+  const trackedId = getState().getIn(['statuses', statusId, 'reboost_operation', 'id']);
+  return !trackedId || String(trackedId) === String(operationId);
+}
+
+function acceptReboostResponse(dispatch, getState, status, response, pendingNormal = false) {
+  const operationId = response.data?.operation_id;
+
+  dispatch(setReboostOperation(status.get('id'), { id: operationId, state: response.data?.state || 'pending', pendingNormal }));
+  dispatch(showAlert(reboostMessages.pendingTitle, reboostMessages.pending));
+  return settleReboost(dispatch, getState, status, operationId);
+}
+
+export function checkReboostOperation(status) {
+  return (dispatch, getState) => {
+    const statusId = status.get('id');
+    if (reboostUnreblogInFlight(statusId)) {
+      return Promise.resolve();
+    }
+
+    const operationId = getState().getIn(['statuses', statusId, 'reboost_operation', 'id']);
+
+    // A terminal result already owns the final status fetch.
+    const current = reboostWatch.get(String(statusId));
+    if (!operationId || (current?.committed && String(current.operationId) === String(operationId))) {
+      return Promise.resolve();
+    }
+
+    const token = watchReboost(statusId, operationId);
+
+    return api(getState).get(`/api/v1/statuses/${statusId}/reboost_operation`, {
+      params: { operation_id: operationId },
+    }).then((response) => applyReboostResult(dispatch, getState, status, operationId, response.data, token)).catch(() => {
+      if (!reboostWatchOpen(statusId, token) || !trackedOperationMatches(getState, statusId, operationId)) {
+        return null;
+      }
+
+      dispatch(showAlert(reboostMessages.stillPendingTitle, reboostMessages.stillPending));
+      dispatch(setReboostOperation(statusId, { id: operationId, state: 'pending' }));
+      return null;
+    });
+  };
+}
+
+function settleReboost(dispatch, getState, status, operationId) {
+  const statusId = status.get('id');
+  const token = watchReboost(statusId, operationId);
+
+  return followReboostOperation({
+    get: (url, config) => api(getState).get(url, config),
+    statusId,
+    operationId,
+    onUpdate: (operation) => {
+      if (!reboostWatchOpen(statusId, token) || !trackedOperationMatches(getState, statusId, operationId) || (operation?.id && String(operation.id) !== String(operationId))) {
+        return;
+      }
+
+      dispatch(setReboostOperation(statusId, { id: operationId, state: operation.state }));
+    },
+  }).then((operation) => applyReboostResult(dispatch, getState, status, operationId, operation, token)).catch(() => {
+    if (!reboostWatchOpen(statusId, token) || !trackedOperationMatches(getState, statusId, operationId)) {
+      return null;
+    }
+
+    dispatch(showAlert(reboostMessages.stillPendingTitle, reboostMessages.stillPending));
+    dispatch(setReboostOperation(statusId, { id: operationId, state: 'pending' }));
+    return null;
+  });
+}
+
+function releaseReboostWatch(dispatch, getState, status, operationId, token) {
+  const statusId = status.get('id');
+  if (!reboostWatchOwned(statusId, token) || !trackedOperationMatches(getState, statusId, operationId)) {
+    return null;
+  }
+
+  reboostIdempotencyKeys.delete(statusId);
+  dispatch(setReboostOperation(statusId, null));
+  clearReboostWatch(statusId, token);
+  return null;
+}
+
+function applyReboostResult(dispatch, getState, status, operationId, operation, token) {
+  const statusId = status.get('id');
+  const trackedId = getState().getIn(['statuses', statusId, 'reboost_operation', 'id']);
+
+  if ((trackedId && String(trackedId) !== String(operationId)) || (operation?.id && String(operation.id) !== String(operationId))) {
+    return null;
+  }
+
+  if (!reboostWatchOwned(statusId, token)) {
+    rememberSuspendedResult(statusId, token, { kind: 'operation', operationId, operation });
+    return null;
+  }
+
+  if (!operation || operation.state === 'pending' || operation.state === 'federating') {
+    if (!reboostWatchOpen(statusId, token) || !trackedOperationMatches(getState, statusId, operationId)) {
+      return null;
+    }
+
+    dispatch(showAlert(reboostMessages.stillPendingTitle, reboostMessages.stillPending));
+    dispatch(setReboostOperation(statusId, { id: operationId, state: operation?.state || 'pending' }));
+    return null;
+  }
+
+  if (!commitReboostWatch(statusId, token)) {
+    return null;
+  }
+
+  if (operation.state === 'completed' && operation.new_status_id) {
+    return api(getState).get(`/api/v1/statuses/${operation.new_status_id}`).then((response) => {
+      if (!reboostWatchOwned(statusId, token) || !trackedOperationMatches(getState, statusId, operationId)) {
+        if (!reboostWatchOwned(statusId, token)) {
+          rememberSuspendedResult(statusId, token, { kind: 'status', operationId, data: response.data });
+        }
+        return null;
+      }
+
+      dispatch(importFetchedStatus(response.data));
+      dispatch(reblogSuccess(status));
+      return releaseReboostWatch(dispatch, getState, status, operationId, token);
+    }).catch((error) => {
+      if (!reboostWatchOwned(statusId, token)) {
+        rememberSuspendedResult(statusId, token, { kind: 'fetchError', operationId, error });
+        return null;
+      }
+
+      if (!trackedOperationMatches(getState, statusId, operationId)) {
+        return null;
+      }
+
+      dispatch(showAlertForError(error));
+      return releaseReboostWatch(dispatch, getState, status, operationId, token);
+    });
+  }
+
+  dispatch(showAlert(
+    operation.state === 'cancelled' ? reboostMessages.cancelledTitle : reboostMessages.failedTitle,
+    operation.state === 'cancelled' ? reboostMessages.cancelled : reboostMessages.failed,
+  ));
+
+  return refreshOriginalBoost(dispatch, getState, status, operationId, token);
+}
+
+function refreshOriginalBoost(dispatch, getState, status, operationId, token) {
+  const statusId = status.get('id');
+  return api(getState).get(`/api/v1/statuses/${statusId}`).then((response) => {
+    if (!reboostWatchOwned(statusId, token)) {
+      rememberSuspendedResult(statusId, token, { kind: 'original', operationId, data: response.data });
+    } else if (trackedOperationMatches(getState, statusId, operationId)) {
+      dispatch(importFetchedStatus(response.data));
+    }
+    return null;
+  }).catch((error) => {
+    if (!reboostWatchOwned(statusId, token)) {
+      rememberSuspendedResult(statusId, token, { kind: 'fetchError', operationId, error });
+    } else if (trackedOperationMatches(getState, statusId, operationId)) {
+      dispatch(showAlertForError(error));
+    }
+    return null;
+  }).then(() => releaseReboostWatch(dispatch, getState, status, operationId, token));
+}
 
 export function unreblog(status) {
   return (dispatch, getState) => {
+    const statusId = status.get('id');
+    if (reboostUnreblogInFlight(statusId)) {
+      return Promise.resolve();
+    }
+
+    // The optimistic button is already active. An immediate undo could reach
+    // the server first, leaving the later boost active. Wait for acceptance,
+    // not for polling to finish, and coalesce repeated clicks.
+    const current = reboostWatch.get(String(statusId));
+    if (current?.normalPost) {
+      if (!current.queuedUnboost) {
+        // A lost response does not prove that the server rejected the boost.
+        // The POST's own rejection handler runs first and clears normalPost.
+        current.queuedUnboost = current.normalPost.then(
+          () => dispatch(unreblog(status)),
+          error => error?.response ? null : dispatch(unreblog(status)),
+        );
+      }
+      return current.queuedUnboost;
+    }
+
+    const pendingNormal = !!getState().getIn(['statuses', statusId, 'reboost_operation']) && !getState().getIn(['statuses', statusId, 'reblogged']);
+    const suspended = suspendReboostWatch(statusId);
     dispatch(unreblogRequest(status));
 
-    api(getState).post(`/api/v1/statuses/${status.get('id')}/unreblog`).then(response => {
+    return api(getState).post(`/api/v1/statuses/${statusId}/unreblog`).then(response => {
       dispatch(importFetchedStatus(response.data));
       dispatch(unreblogSuccess(status));
+      reboostIdempotencyKeys.delete(statusId);
+      dispatch(setReboostOperation(statusId, null));
+      finishUnreblogWatch(statusId);
+      return null;
     }).catch(error => {
-      dispatch(unreblogFail(status, error));
+      const discarded = suspended?.discarded;
+      restoreReboostWatch(statusId, suspended);
+      dispatch({ ...unreblogFail(status, error), pendingNormal });
+      return replayDiscardedReboost(dispatch, getState, status, discarded, suspended?.token);
     });
   };
 };
+
+function replayDiscardedReboost(dispatch, getState, status, discarded, token) {
+  if (!discarded || !reboostWatchOwned(status.get('id'), token)) {
+    return null;
+  }
+
+  if (discarded.kind === 'post') {
+    return settlePostedReboost(dispatch, getState, status, discarded.response);
+  }
+
+  if (discarded.kind === 'error') {
+    if (discarded.source === 'reblog') {
+      recordCooldown(dispatch, status.get('id'), discarded.error);
+      dispatch(reblogFail(status, discarded.error));
+      reboostWatch.delete(String(status.get('id')));
+      return null;
+    }
+
+    return failPostedReboost(dispatch, getState, status, discarded.error, token);
+  }
+
+  if (discarded.kind === 'operation') {
+    return applyReboostResult(dispatch, getState, status, discarded.operationId, discarded.operation, token);
+  }
+
+  if (!trackedOperationMatches(getState, status.get('id'), discarded.operationId)) {
+    return null;
+  }
+
+  if (discarded.kind === 'fetchError') {
+    dispatch(showAlertForError(discarded.error));
+  } else {
+    dispatch(importFetchedStatus(discarded.data));
+    if (discarded.kind === 'status') {
+      dispatch(reblogSuccess(status));
+    }
+  }
+  return releaseReboostWatch(dispatch, getState, status, discarded.operationId, token);
+}
 
 export function reblogRequest(status) {
   return {

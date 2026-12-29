@@ -1,6 +1,32 @@
 require 'rails_helper'
 
 RSpec.describe Tag, type: :model do
+  describe 'index length' do
+    it 'retains a 512-character tag and skips longer tags before yielding' do
+      valid = '鳥' * 512
+      skipped = '鳥' * 513
+      yielded = []
+      tags = described_class.find_or_create_by_names(['#' + valid, skipped, 'normal']) { |tag| yielded << tag }
+      expect(tags.map(&:name)).to eq([valid, 'normal'])
+      expect(yielded).to eq(tags)
+      expect(described_class.new(name: skipped)).not_to be_valid
+    end
+
+    it 'keeps old rows editable and filters them from index input' do
+      legacy = Fabricate(:tag)
+      legacy.update_column(:name, 'a' * 513)
+      expect(legacy.update(listable: false)).to be(true)
+      expect(legacy).not_to be_within_index_length
+      expect(described_class.within_index_length.where(id: legacy.id)).not_to exist
+    end
+
+    it 'checks display text separately for status documents' do
+      tag = described_class.new(name: 'short', display_name: 'b' * 513)
+      expect(tag).not_to be_within_index_length
+      expect(tag).not_to be_valid
+    end
+  end
+
   describe 'validations' do
     it 'invalid with #' do
       expect(Tag.new(name: '#hello_world')).to_not be_valid

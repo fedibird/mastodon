@@ -3,14 +3,23 @@
 require 'rails_helper'
 
 RSpec.describe InitialStateSerializer do
-  def serialize(current_account)
+  def serialize(current_account, **options)
     JSON.parse(
       ActiveModelSerializers::SerializableResource.new(
         InitialStatePresenter.new(current_account: current_account),
-        serializer: described_class
+        serializer: described_class, **options
       ).to_json,
       symbolize_names: true
     )
+  end
+
+  it 'only switches the current document to the verified streaming endpoint' do
+    context = instance_double(WebUiDomains::RequestContext, streaming_url: 'wss://cf.example.org')
+    expect(serialize(nil, web_ui_context: context)[:meta]).to include(
+      streaming_api_base_url: 'wss://cf.example.org',
+      domain: Rails.configuration.x.local_domain
+    )
+    expect(serialize(nil)[:meta][:streaming_api_base_url]).to eq Rails.configuration.x.streaming_api_base_url
   end
 
   # Direct ScopedSettings writes inside transactional specs do not advance

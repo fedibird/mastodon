@@ -1,3 +1,5 @@
+import { webUIFetch } from 'mastodon/web_ui_origin';
+
 const snapshotFields = (root) => (
   Array.from(root.querySelectorAll('[data-preserve-on-preview]')).map((field) => ({
     field,
@@ -179,7 +181,7 @@ export function bindUserPostingContextPreview(root = document, options = {}) {
       request.signal = activeAbort.signal;
     }
 
-    fetchImpl(form.dataset.previewUrl, request).then((response) => {
+    webUIFetch(form.dataset.previewUrl, request, fetchImpl).then((response) => {
       if (requestId !== generation) {
         return null;
       }

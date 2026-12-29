@@ -83,7 +83,7 @@
           - if @request.initial_follow&.last_error.present?
             %span= t('admin.group_creation_requests.initial_follow.error', code: @request.initial_follow.last_error)
           - if @request.initial_follow&.discharged?
-            %p.hint= t(@request.initial_follow.relationship_still_present? ? 'admin.group_creation_requests.initial_follow.still_following' : 'admin.group_creation_requests.initial_follow.not_following')
+            %p.hint= @request.initial_follow.relationship_still_present? ? t('admin.group_creation_requests.initial_follow.still_following') : t('admin.group_creation_requests.initial_follow.not_following')
 
 - if @request.decision
   %h3= t('admin.group_creation_requests.decision_heading')

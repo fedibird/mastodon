@@ -68,6 +68,7 @@ RSpec.describe PostDrafts::WebSession do # rubocop:disable Metrics/BlockLength
     expect(result.reason).to be_nil
     replacement = activation.reload.access_token
     expect(replacement.id).not_to eq previous.id
+    expect(replacement.requires_session).to be_nil
     expect(replacement.scopes.to_s).to eq 'read write follow read:post_drafts write:post_drafts'
     expect(replacement.resource_owner_id).to eq user.id
     expect(previous.reload.revoked_at).to be_present
@@ -76,6 +77,50 @@ RSpec.describe PostDrafts::WebSession do # rubocop:disable Metrics/BlockLength
     expect(external.reload.scopes.to_s).to eq 'read write'
     expect(external.revoked_at).to be_nil
     expect(application.reload.scopes.to_s).not_to include('post_drafts')
+  end
+
+  it 'reuses the bound grant rotated by another tab and preserves its original deadline' do
+    user = Fabricate(:user)
+    activation = Fabricate(:session_activation, user: user, issued_origin: 'https://one.web.example.org')
+    previous = activation.access_token
+    previous.update!(created_at: 10.minutes.ago, expires_in: 3600)
+    other_tab = SessionActivation.find(activation.id)
+    expect(other_tab.access_token.id).to eq previous.id
+    admit!(user)
+
+    expect(described_class.prepare(activation).enabled).to be true
+    replacement = activation.reload.access_token
+    expect(replacement.requires_session).to be true
+    expect(replacement.refresh_token).to be_nil
+    expect(replacement.expires_in).to be_positive
+    expect(replacement.created_at + replacement.expires_in).to be <= previous.created_at + previous.expires_in
+    expect(previous.reload.revoked_at).to be_present
+    expect { expect(described_class.prepare(other_tab).enabled).to be true }.not_to change(Doorkeeper::AccessToken, :count)
+    expect(other_tab.access_token.id).to eq replacement.id
+  end
+
+  it 'does not promote an unbound token linked to an alternate entrance' do
+    user = Fabricate(:user)
+    activation = Fabricate(:session_activation, user: user, issued_origin: 'https://one.web.example.org')
+    previous = activation.access_token
+    previous.update_column(:requires_session, nil)
+    admit!(user)
+
+    expect(described_class.prepare(activation).enabled).to be false
+    expect(activation.reload.access_token_id).to eq previous.id
+    expect(previous.reload.revoked_at).to be_nil
+  end
+
+  it 'does not promote an external grant even if linked to a web activation' do
+    user = Fabricate(:user)
+    activation = session_for(user)
+    external = Fabricate(:accessible_access_token, application: Fabricate(:application, superapp: false), resource_owner_id: user.id, scopes: 'read')
+    activation.update!(access_token: external)
+    admit!(user)
+
+    expect(described_class.prepare(activation).enabled).to be false
+    expect(external.reload.revoked_at).to be_nil
+    expect(external.scopes.to_s).to eq 'read'
   end
 
   it 'does not rotate a session that already has the draft scopes' do

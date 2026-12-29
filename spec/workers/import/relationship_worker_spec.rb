@@ -23,6 +23,42 @@ describe Import::RelationshipWorker do
     end
   end
 
+  describe 'tracking moved accounts' do
+    let(:destination) { Fabricate(:account) }
+
+    before do
+      target.update_column(:moved_to_account_id, destination.id)
+    end
+
+    it 'ends a two-account cycle without following either account or retrying' do
+      destination.update_column(:moved_to_account_id, target.id)
+      batch = FollowImportBatch.create!(subject: Fabricate(:moderation_subject), imported_at: Time.now.utc, mode: :merge,
+                                        target_count: 0, resolved_target_count: 0, unresolved_target_count: 0)
+      row = batch.targets.create!(target_key_hash: 'cycle-key', destination_domain: 'example.org', position: 0)
+      FollowImport::TargetTransitionService.new.mark_queued(row)
+
+      account
+      expect do
+        Timeout.timeout(5) do
+          2.times { described_class.new.perform(account.id, 'import_target', 'follow', { 'follow_import_target_id' => row.id }) }
+        end
+      end.not_to change { [Follow.count, FollowRequest.count] }
+
+      expect(row.reload.state).to eq 'delivery_failed'
+      expect(row.failure_code).to eq 'moved_account_cycle'
+    end
+
+    it 'stops an untracked self-loop' do
+      target.update_column(:moved_to_account_id, target.id)
+      expect(Timeout.timeout(5) { described_class.new.perform(account.id, 'import_target', 'follow', {}) }).to be true
+    end
+
+    it 'still follows a non-cyclic destination' do
+      described_class.new.perform(account.id, 'import_target', 'follow', {})
+      expect(account.following?(destination)).to be true
+    end
+  end
+
   describe 'ordinary follows (no import context)' do
     it 'does not pass an import_batch_id to FollowService' do
       follow_service = instance_double(FollowService, call: nil)
@@ -91,6 +127,112 @@ describe Import::RelationshipWorker do
       )
       FollowImport::TargetTransitionService.new.mark_queued(t)
       t
+    end
+
+    it 'retries when recording a cycle fails without reclassifying the outcome' do
+      target.update_column(:moved_to_account_id, target.id)
+      row = import_target
+      transitions = instance_double(FollowImport::TargetTransitionService)
+      allow(FollowImport::TargetTransitionService).to receive(:new).and_return(transitions)
+      allow(transitions).to receive(:mark_moved_account_cycle).and_raise(ActiveRecord::RecordInvalid.new(row))
+
+      expect do
+        described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => row.id })
+      end.to raise_error(Mastodon::RaceConditionError)
+      expect(row.reload.state).to eq 'queued'
+    end
+
+    it 'skips a duplicate even when the cycle has since cleared' do
+      FollowImport::TargetTransitionService.new.mark_moved_account_cycle(import_target)
+      expect(FollowService).not_to receive(:new)
+      described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+    end
+
+    it 'protects a queued request even if a stale instance reports no URI' do
+      stale = FollowImportTarget.find(import_target.id)
+      import_target.update!(follow_request_uri: 'https://example.com/follow/1')
+      FollowImport::TargetTransitionService.new.mark_moved_account_cycle(stale)
+      expect(stale.reload.state).to eq 'queued'
+      expect(FollowService).not_to receive(:new)
+      described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+    end
+
+    it 'resumes a saved request with a deadline without claiming delivery or resending' do
+      request = FollowRequest.create!(account: account, target_account: target)
+      import_target.update!(follow_request_uri: request.uri)
+      expect(FollowService).not_to receive(:new)
+      described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+      expect(import_target.reload.state).to eq 'awaiting_response'
+      expect(import_target.response_deadline_at).to be_future
+      expect(import_target.delivered_at).to be_nil
+      expect(import_target.follow_request_uri).to eq request.uri
+    end
+
+    it 'does not apply an old observation after release and re-claim' do
+      stale = FollowImportTarget.find(import_target.id)
+      transitions = FollowImport::TargetTransitionService.new
+      transitions.release_queued_claim(import_target)
+      transitions.mark_queued(import_target, at: stale.queued_at + 1.second)
+      transitions.mark_moved_account_cycle(stale)
+      expect(import_target.reload.state).to eq 'queued'
+    end
+
+    it 'does not drop the new claim while the old cycle is still unwinding' do
+      transitions = FollowImport::TargetTransitionService.new
+      calls = 0
+      service = instance_double(FollowService)
+      allow(FollowService).to receive(:new).and_return(service)
+      allow(service).to receive(:call) do
+        calls += 1
+        if calls == 1
+          transitions.release_queued_claim(import_target)
+          transitions.mark_queued(import_target, at: 1.second.from_now)
+          described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+          raise FollowService::MovedAccountCycleError
+        end
+
+        transitions.mark_accepted(import_target)
+      end
+
+      described_class.new.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+      expect(import_target.reload.state).to eq 'accepted'
+    end
+
+    def requeue_under_lock
+      worker = described_class.new
+      scheduled = nil
+      expect(described_class).to receive(:perform_in) { |_delay, *args| scheduled = args }
+      worker.with_redis_lock("follow_import:execute:#{import_target.id}:#{import_target.reload.queued_at.iso8601(6)}") do
+        worker.perform(account.id, 'import_target@example.com', 'follow', { 'follow_import_target_id' => import_target.id })
+      end
+      expect(import_target.reload.state).to eq 'queued'
+      scheduled
+    end
+
+    it 'recovers the only requeued copy after its former owner stops' do
+      target.update_column(:moved_to_account_id, target.id)
+      args = requeue_under_lock
+      described_class.new.perform(*args)
+      expect(import_target.reload.failure_code).to eq 'moved_account_cycle'
+    end
+
+    it 'discards a delayed retry for a superseded claim' do
+      args = requeue_under_lock
+      transitions = FollowImport::TargetTransitionService.new
+      transitions.release_queued_claim(import_target)
+      transitions.mark_queued(import_target, at: 1.second.from_now)
+      expect(FollowService).not_to receive(:new)
+      described_class.new.perform(*args)
+      expect(import_target.reload.state).to eq 'queued'
+    end
+
+    it 'allows acceptance after a late cycle observation' do
+      transitions = FollowImport::TargetTransitionService.new
+      transitions.mark_awaiting_response(import_target, follow_request_uri: 'https://example.com/follow/2', response_deadline_at: 1.day.from_now)
+      transitions.mark_moved_account_cycle(import_target)
+      expect(import_target.reload.state).to eq 'awaiting_response'
+      transitions.mark_accepted(import_target)
+      expect(import_target.reload.state).to eq 'accepted'
     end
 
     it 'records a resolved observation when the follow-import target resolves' do

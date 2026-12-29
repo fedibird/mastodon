@@ -21,7 +21,7 @@ module Mastodon
 
       return too_large if env['CONTENT_LENGTH'].to_i > LIMIT
 
-      body = env['rack.input'].read(LIMIT + 1) || ''
+      body = env['rack.input']&.read(LIMIT + 1) || ''.b
       return too_large if body.bytesize > LIMIT
 
       env['rack.input'] = StringIO.new(body)
@@ -31,7 +31,7 @@ module Mastodon
     private
 
     def too_large
-      [413, { 'Content-Type' => 'application/json', 'Cache-Control' => 'private, no-store' }, ['{"error":"Request body exceeds 8192 bytes"}']]
+      [413, { 'content-type' => 'application/json', 'cache-control' => 'private, no-store' }, ['{"error":"Request body exceeds 8192 bytes"}']]
     end
   end
 end

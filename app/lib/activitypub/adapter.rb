@@ -16,7 +16,7 @@ class ActivityPub::Adapter < ActiveModelSerializers::Adapter::Base
     context_extensions = {}
 
     options         = serialization_options(options)
-    serialized_hash = serializer.serializable_hash(options.merge(named_contexts: named_contexts, context_extensions: context_extensions))
+    serialized_hash = serializer.serializable_hash(options.merge(named_contexts: named_contexts, context_extensions: context_extensions, ap_depth: 0))
     serialized_hash = serialized_hash.select { |k, _| options[:fields].include?(k) } if options[:fields]
     serialized_hash = self.class.transform_key_casing!(serialized_hash, instance_options)
 

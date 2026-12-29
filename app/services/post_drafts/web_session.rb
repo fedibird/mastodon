@@ -2,7 +2,7 @@
 
 module PostDrafts
   # Adds the draft scopes to one WebUI session token. External application
-  # tokens are never loaded or rewritten. A session created before the user
+  # tokens are never rewritten. A session created before the user
   # was admitted keeps `read write follow` until the next full page load
   # runs this, or until the user signs in again. Signing in while admitted
   # mints the scopes on the new session token directly.
@@ -35,7 +35,7 @@ module PostDrafts
           SessionActivation.transaction do
             locked = SessionActivation.lock.find_by(id: session_activation.id)
 
-            if locked.nil?
+            unless locked && locked.user_id == session_activation.user_id && locked.issued_origin == session_activation.issued_origin
               reason = 'missing_scope'
               next
             end
@@ -45,9 +45,11 @@ module PostDrafts
               next
             end
 
-            token = locked.access_token
+            # Re-read both rows under lock. Another tab may already have rotated
+            # the grant, or a revocation may have won while we were waiting.
+            token = Doorkeeper::AccessToken.lock.find_by(id: locked.access_token_id)
 
-            if token.nil? || token.revoked_at.present? || expired?(token)
+            unless usable_grant?(locked, token)
               reason = 'missing_scope'
               next
             end
@@ -58,7 +60,14 @@ module PostDrafts
               next
             end
 
-            session_activation.access_token = rotate!(locked, token)
+            issued_at = Time.current
+            remaining = (token.created_at + token.expires_in - issued_at).floor if token.expires_in
+            if remaining && remaining <= 0
+              reason = 'missing_scope'
+              next
+            end
+
+            session_activation.access_token = rotate!(locked, token, issued_at, remaining)
             enabled = true
           end
         rescue ActiveRecord::ActiveRecordError
@@ -88,20 +97,30 @@ module PostDrafts
         Feature.enabled? ? 'not_admitted' : 'disabled'
       end
 
-      def expired?(token)
-        return false if token.expires_in.blank?
+      def usable_grant?(activation, token)
+        return false unless token&.accessible? && token.resource_owner_id == activation.user_id
+        return false unless token.requires_session == (activation.issued_origin.present? ? true : nil)
 
-        token.expired?
+        token.application_id == Doorkeeper::Application.find_by(superapp: true)&.id
       end
 
-      def rotate!(session_activation, token)
+      def rotate!(session_activation, token, issued_at, remaining)
         replacement = Doorkeeper::AccessToken.create!(
           application_id: token.application_id,
           resource_owner_id: token.resource_owner_id,
           scopes: scope_list(token.scopes).join(' '),
-          expires_in: token.expires_in,
+          created_at: issued_at,
+          expires_in: remaining,
+          requires_session: token.requires_session,
           use_refresh_token: false
         )
+        # Web Push authorizes updates against the session's current grant.
+        # Only move this session's own subscription, in the same transaction.
+        if session_activation.web_push_subscription_id
+          subscription = Web::PushSubscription.lock.find_by(id: session_activation.web_push_subscription_id,
+                                                           user_id: session_activation.user_id, access_token_id: token.id)
+          subscription&.update!(access_token: replacement)
+        end
         session_activation.update!(access_token: replacement)
         token.revoke
         replacement

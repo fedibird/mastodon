@@ -29,7 +29,7 @@
 class ModerationInteractionEvent < ApplicationRecord
   self.table_name = 'moderation_interaction_events'
 
-  enum event_type: {
+  enum :event_type, {
     mention: 0,
     reply: 1,
     follow: 2,
@@ -38,7 +38,7 @@ class ModerationInteractionEvent < ApplicationRecord
     reaction: 5,
     favourite: 6,
     follow_import: 7,
-  }, _suffix: :event
+  }, suffix: :event
 
   belongs_to :actor_subject, class_name: 'ModerationSubject', inverse_of: :actor_interaction_events, optional: true
   belongs_to :target_subject, class_name: 'ModerationSubject', inverse_of: :target_interaction_events, optional: true

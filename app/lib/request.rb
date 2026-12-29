@@ -14,13 +14,13 @@ require 'resolv'
 class PerOperationWithDeadline < HTTP::Timeout::PerOperation
   READ_DEADLINE = 30
 
-  def initialize(*args)
-    super
+  def initialize(read_deadline: READ_DEADLINE, **options)
+    super(**options)
 
-    @read_deadline = options.fetch(:read_deadline, READ_DEADLINE)
+    @read_deadline = read_deadline
   end
 
-  def connect(socket_class, host, port, nodelay = false)
+  def connect(socket_class, host, port, nodelay: false)
     @socket = socket_class.open(host, port)
     @socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1) if nodelay
   end
@@ -41,9 +41,9 @@ class PerOperationWithDeadline < HTTP::Timeout::PerOperation
       return :eof if result.nil?
 
       remaining_time = @deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      raise HTTP::TimeoutError, "Read timed out after #{@read_timeout} seconds" if timeout
       raise HTTP::TimeoutError, "Read timed out after a total of #{@read_deadline} seconds" if remaining_time <= 0
-      return result if result != :wait_readable
+      raise HTTP::TimeoutError, "Read timed out after #{@read_timeout} seconds" if timeout
+      return result unless result == :wait_readable || result == :wait_writable
 
       # marking the socket for timeout. Why is this not being raised immediately?
       # it seems there is some race-condition on the network level between calling
@@ -55,7 +55,9 @@ class PerOperationWithDeadline < HTTP::Timeout::PerOperation
       # timeout. Else, the first timeout was a proper timeout.
       # This hack has to be done because io/wait#wait_readable doesn't provide a value for when
       # the socket is closed by the server, and HTTP::Parser doesn't provide the limit for the chunks.
-      timeout = true unless @socket.to_io.wait_readable([remaining_time, @read_timeout].min)
+      wait_time = [remaining_time, @read_timeout].min
+      ready = result == :wait_readable ? @socket.to_io.wait_readable(wait_time) : @socket.to_io.wait_writable(wait_time)
+      timeout = !ready
     end
   end
 end
@@ -65,6 +67,32 @@ class Request
   # and 5s timeout on the TLS handshake, meaning the worst case should take
   # about 15s in total
   TIMEOUT = { connect_timeout: 5, read_timeout: 10, write_timeout: 10, read_deadline: 30 }.freeze
+
+  # HTTP.rb 6 bounds inflation slices (keep that behavior) but discards an
+  # unfinished compression stream on EOF. Preserve HTTP.rb 5's rejection of a
+  # truncated gzip/deflate body for Request clients without changing the stock
+  # feature used by other HTTP clients.
+  class StrictResponseInflater < HTTP::Response::Inflater
+    private
+
+    def close_zstream
+      stream = zstream
+      return if stream.closed?
+
+      stream.finish if stream.total_in.positive?
+    ensure
+      stream&.close unless stream&.closed?
+    end
+  end
+
+  class StrictAutoInflate < HTTP::Features::AutoInflate
+    def stream_for(connection, encoding: Encoding::BINARY)
+      HTTP::Response::Body.new(StrictResponseInflater.new(connection, max_size: max_size), encoding: encoding)
+    end
+  end
+
+  HTTP::Options.register_feature(:fedibird_strict_auto_inflate, StrictAutoInflate)
+  private_constant :StrictResponseInflater, :StrictAutoInflate
 
   include RoutingHelper
 
@@ -115,13 +143,24 @@ class Request
 
   attr_reader :http_request_started_at
 
+  # URI string passed to the HTTP client after transport normalization.
+  # ActivityPub object identifiers are compared separately and are not rewritten.
+  def normalized_uri
+    @url.to_s
+  end
+
   def perform
     begin
       # Signature headers are built before this timestamp. The stamp is
       # the HTTP client send, so a signing error is not a started request.
       request_options = @options.merge(headers: headers)
       @http_request_started_at = Time.now.utc
-      response = http_client.public_send(@verb, @url.to_s, request_options)
+      # HTTP.rb recognizes PURGE but does not expose a #purge convenience method.
+      response = if @verb == :purge
+                   http_client.request(:purge, @url.to_s, **request_options)
+                 else
+                   http_client.public_send(@verb, @url.to_s, **request_options)
+                 end
     rescue => e
       raise e.class, "#{e.message} on #{@url}", e.backtrace[0]
     end
@@ -150,7 +189,7 @@ class Request
     end
 
     def http_client
-      HTTP.use(:auto_inflate)
+      HTTP.use(:fedibird_strict_auto_inflate)
     end
   end
 
@@ -241,7 +280,16 @@ class Request
 
       contents = String.new(encoding: encoding)
 
-      while (chunk = readpartial)
+      loop do
+        # HTTP.rb 6 signals a completed body with EOFError instead of nil.
+        # Premature framed EOF still raises HTTP::ConnectionError.
+        chunk = begin
+          readpartial
+        rescue EOFError
+          nil
+        end
+        break if chunk.nil?
+
         contents << chunk
         chunk.clear
 

@@ -6,7 +6,7 @@
 # itself cannot hold a role. Remote members are rejected until a later phase
 # enables them; the columns do not hard-code a local-only foreign key.
 class GroupRoleAssignment < ApplicationRecord
-  enum role: { owner: 0, moderator: 1 }
+  enum :role, { owner: 0, moderator: 1 }
 
   belongs_to :group_account, class_name: 'Account', inverse_of: :group_role_assignments
   belongs_to :member_account, class_name: 'Account', inverse_of: :held_group_roles

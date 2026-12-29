@@ -1,3 +1,4 @@
+import { browserAsset } from 'mastodon/web_ui_assets';
 import { autoPlayEmoji } from '../../initial_state';
 import unicodeMapping from './emoji_unicode_mapping_light';
 import { assetHost } from 'mastodon/utils/config';
@@ -75,8 +76,12 @@ const emojifyTextNode = (node, customEmojis, domain, options) => {
 
       // now got a replacee as ':shortcode:'
       // if you want additional emoji handler, add statements below which set replacement and return true.
-      const filename = autoPlayEmoji ? custom_emoji.url : custom_emoji.static_url;
+      const filename = browserAsset(autoPlayEmoji ? custom_emoji.url : custom_emoji.static_url);
 
+      if (!filename) {
+        i++;
+        continue;
+      }
       const striped_shortcode = shortcode.slice(1, -1);
       const alt = shortcode;
       const title = custom_emoji.alternate_name ?? striped_shortcode;
@@ -88,8 +93,8 @@ const emojifyTextNode = (node, customEmojis, domain, options) => {
       replacement.setAttribute('title', title);
       replacement.setAttribute('src', filename);
       replacement.setAttribute('data-shortcode', striped_shortcode);
-      replacement.setAttribute('data-original', custom_emoji.url);
-      replacement.setAttribute('data-static', custom_emoji.static_url);
+      replacement.setAttribute('data-original', browserAsset(custom_emoji.url) || filename);
+      replacement.setAttribute('data-static', browserAsset(custom_emoji.static_url) || filename);
 
       // Local mute identity is the row id at the moment this HTML is built.
       // A later row that reuses the shortcode must not be read back from the

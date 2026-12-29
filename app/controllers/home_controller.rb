@@ -5,6 +5,11 @@ class HomeController < ApplicationController
   before_action :authenticate_user!
   before_action :set_referrer_policy_header
 
+  # The image description OCR worker inherits this page's CSP via its blob URL.
+  content_security_policy only: :index do |policy|
+    policy.script_src(*policy.directives.fetch('script-src'), "'wasm-unsafe-eval'")
+  end
+
   def index
     @body_classes = 'app-body'
   end
@@ -22,14 +27,14 @@ class HomeController < ApplicationController
         status = Status.find_by(id: matches[2])
 
         if status&.distributable?
-          redirect_to(ActivityPub::TagManager.instance.url_for(status))
+          redirect_to browser_permalink(status)
           return
         end
       when 'accounts'
         account = Account.find_by(id: matches[2])
 
         if account
-          redirect_to(ActivityPub::TagManager.instance.url_for(account))
+          redirect_to browser_permalink(account)
           return
         end
       end
@@ -38,6 +43,12 @@ class HomeController < ApplicationController
     matches = request.path.match(%r{\A/web/timelines/tag/(?<tag>.+)\z})
 
     redirect_to(matches ? tag_path(CGI.unescape(matches[:tag])) : default_redirect_path)
+  end
+
+  def browser_permalink(resource)
+    url = ActivityPub::TagManager.instance.url_for(resource)
+    context = WebUiDomains::Middleware.strict_context(request)
+    context ? context.browser_url(url) : url
   end
 
   def default_redirect_path

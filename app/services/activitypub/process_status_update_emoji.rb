@@ -36,7 +36,9 @@ module ActivityPub::ProcessStatusUpdateEmoji
     assign_emoji_field(tag, 'copyPermission', new_record) { |value| emoji.copy_permission = copy_permission_from(value) }
     assign_emoji_field(tag, '_misskey_license', new_record) { |value| emoji.misskey_license = value_or_hash_value(value, 'freeText') }
     assign_emoji_field(tag, 'keywords', new_record) { |value| emoji.aliases = as_array(value).compact }
-    assign_emoji_field(tag, 'relatedLink', new_record) { |value| emoji.related_links = as_array(value).compact }
+    assign_emoji_alias(tag, %w(relatedLink relatedLinks), new_record) { |value| emoji.related_links = as_array(value).compact }
+    assign_emoji_alias(tag, %w(alternate_name alternateName), new_record) { |value| emoji.alternate_name = value }
+    assign_emoji_alias(tag, %w(isBasedOn isBasedOnUrl), new_record) { |value| emoji.is_based_on = value }
     assign_emoji_field(tag, 'sensitive', new_record) { |value| emoji.sensitive = value ? true : false }
   end
 
@@ -44,15 +46,18 @@ module ActivityPub::ProcessStatusUpdateEmoji
     {
       'category' => :org_category=,
       'license' => :license=,
-      'alternate_name' => :alternate_name=,
       'ruby' => :ruby=,
       'copyrightNotice' => :copyright_notice=,
       'creditText' => :credit_text=,
       'usageInfo' => :usage_info=,
       'creator' => :creator=,
       'description' => :description=,
-      'isBasedOn' => :is_based_on=,
     }
+  end
+
+  def assign_emoji_alias(tag, keys, new_record, &block)
+    key = keys.find { |candidate| tag.key?(candidate) } || keys.first
+    assign_emoji_field(tag, key, new_record, &block)
   end
 
   def assign_emoji_field(tag, key, new_record)

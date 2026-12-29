@@ -8,10 +8,6 @@ RSpec.describe 'Emoji mute collection consistency' do
 
   let(:user) { Fabricate(:user) }
 
-  before do
-    ActiveRecord::Base.connection_pool.lock_thread = false
-  end
-
   after do
     EmojiMute.where(user_id: user.id).delete_all
     EmojiMuteCollection.where(user_id: user.id).delete_all
@@ -19,7 +15,6 @@ RSpec.describe 'Emoji mute collection consistency' do
     account_id = user.account_id
     User.where(id: user.id).delete_all
     Account.where(id: account_id).delete_all
-    ActiveRecord::Base.connection_pool.lock_thread = true
     EmojiMutes::Repository.before_revision_read = nil
   end
 
@@ -33,7 +28,7 @@ RSpec.describe 'Emoji mute collection consistency' do
     start = Queue.new
     different = %w[😀 🎉].map do |native|
       Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
+        ConcurrentSpecConnections.with_connections do
           start.pop
           create_native(native, User.find(user.id))
           :ok
@@ -50,7 +45,7 @@ RSpec.describe 'Emoji mute collection consistency' do
     start = Queue.new
     same = Array.new(2) do
       Thread.new do
-        ActiveRecord::Base.connection_pool.with_connection do
+        ConcurrentSpecConnections.with_connections do
           start.pop
           create_native('👍', User.find(user.id))
           :ok
@@ -69,7 +64,7 @@ RSpec.describe 'Emoji mute collection consistency' do
     held = Queue.new
     release = Queue.new
     reader = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
+      ConcurrentSpecConnections.with_connections do
         EmojiMutes::Repository.before_revision_read = lambda {
           held << true
           Timeout.timeout(10) { release.pop }
@@ -80,7 +75,7 @@ RSpec.describe 'Emoji mute collection consistency' do
     end
     Timeout.timeout(10) { held.pop }
     writer = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
+      ConcurrentSpecConnections.with_connections do
         create_native('🎉', User.find(user.id))
       end
     end
@@ -100,7 +95,7 @@ RSpec.describe 'Emoji mute collection consistency' do
     held = Queue.new
     release = Queue.new
     reader = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
+      ConcurrentSpecConnections.with_connections do
         EmojiMutes::Repository.before_revision_read = lambda {
           held << true
           Timeout.timeout(10) { release.pop }
@@ -111,7 +106,7 @@ RSpec.describe 'Emoji mute collection consistency' do
     end
     Timeout.timeout(10) { held.pop }
     writer = Thread.new do
-      ActiveRecord::Base.connection_pool.with_connection do
+      ConcurrentSpecConnections.with_connections do
         create_native('🎉', User.find(user.id))
       end
     end

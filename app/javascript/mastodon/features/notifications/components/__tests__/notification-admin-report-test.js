@@ -1,5 +1,7 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { createMemoryHistory } from 'history';
+import { Router } from 'react-router-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { fromJS } from 'immutable';
 
 jest.mock('react-intl', () => {
@@ -112,9 +114,15 @@ const notification = (report) => fromJS({
   report,
 });
 
-const renderNotification = (payload) => render(
-  <Notification notification={payload} {...handlers} />,
-);
+const renderNotification = (payload) => {
+  const history = createMemoryHistory();
+  render(
+    <Router history={history}>
+      <Notification notification={payload} {...handlers} />
+    </Router>,
+  );
+  return history;
+};
 
 describe('admin.report notification', () => {
   const report = {
@@ -126,7 +134,7 @@ describe('admin.report notification', () => {
   };
 
   it('links the reporter and the reported account and shows one report detail', () => {
-    renderNotification(notification(report));
+    const history = renderNotification(notification(report));
 
     const wrapper = document.querySelector('.notification-admin-report');
     const reporterLink = screen.getByRole('link', { name: 'Alice' });
@@ -135,10 +143,14 @@ describe('admin.report notification', () => {
     expect(wrapper).not.toBeNull();
     expect(wrapper).toHaveAttribute('aria-label', expect.stringContaining('bob'));
     expect(reporterLink).toHaveAttribute('href', 'https://example.test/@alice');
-    expect(reporterLink).toHaveAttribute('to', '/accounts/1');
+    expect(reporterLink).not.toHaveAttribute('to');
+    fireEvent.click(reporterLink);
+    expect(history.location.pathname).toBe('/accounts/1');
     expect(reporterLink).toHaveClass('notification__display-name');
     expect(targetLink).toHaveAttribute('href', 'https://example.test/@bob');
-    expect(targetLink).toHaveAttribute('to', '/accounts/2');
+    expect(targetLink).not.toHaveAttribute('to');
+    fireEvent.click(targetLink);
+    expect(history.location.pathname).toBe('/accounts/2');
     expect(targetLink).toHaveAttribute('title', 'bob');
     expect(targetLink).toHaveClass('notification__display-name');
     expect(document.querySelectorAll('.notification__report')).toHaveLength(1);

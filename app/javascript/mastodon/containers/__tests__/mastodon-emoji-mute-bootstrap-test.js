@@ -277,7 +277,8 @@ describe('authenticated emoji mute bootstrap', () => {
     fireEvent.click(view.getByText('Ignore this time'));
     expect(ignoreEmojiMutesThisView).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(view.getByText(/Emoji muting is not applied/)).not.toBeNull());
-    expect(view.queryByText('Try again')).toBeNull();
+    expect(view.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(view.queryByText('Ignore this time')).toBeNull();
     expect(retryEmojiMuteLoad).toHaveBeenCalledTimes(fetchesBeforeIgnore);
     expect(view.getByTestId('webui')).toBe(ui);
     view.unmount();

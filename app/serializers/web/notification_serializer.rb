@@ -8,6 +8,12 @@ class Web::NotificationSerializer < ActiveModel::Serializer
   attributes :access_token, :preferred_locale, :notification_id,
              :notification_type, :icon, :title, :body
 
+  attribute :web_ui, if: -> { instance_options[:push_context]&.access_origin.present? }
+
+  def web_ui
+    instance_options[:push_context].policy
+  end
+
   def access_token
     current_push_subscription.associated_access_token
   end
@@ -25,11 +31,15 @@ class Web::NotificationSerializer < ActiveModel::Serializer
   end
 
   def icon
-    full_asset_url(object.from_account.avatar_static_url)
+    url = full_asset_url(object.from_account.avatar_static_url)
+    context = instance_options[:push_context]
+    context ? context.project(url) : url
   end
 
   def title
     type = status_boost? ? :status_boost : object.type
+    # i18n-tasks-use t('notification_mailer.admin.report.subject')
+    # i18n-tasks-use t('notification_mailer.admin.sign_up.subject')
     I18n.t("notification_mailer.#{type}.subject", name: object.from_account.display_name.presence || object.from_account.username)
   end
 

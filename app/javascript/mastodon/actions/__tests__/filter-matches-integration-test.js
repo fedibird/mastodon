@@ -395,10 +395,12 @@ describe('user stream and embedded saves', () => {
     for (let i = 0; i < 100; i++) user.onReceive({ event: 'filters_changed' });
     jest.advanceTimersByTime(249); expect(get).not.toHaveBeenCalled();
     jest.advanceTimersByTime(1); await flush();
-    expect(get).toHaveBeenCalledTimes(1);
+    const filterReads = () => get.mock.calls.filter(call => call[0] === '/api/v2/filters');
+
+    expect(filterReads()).toHaveLength(1);
     expect(store.getState().getIn(['filters', '1', 'title'])).toBe('stream current');
     jest.advanceTimersByTime(60000); await flush();
-    expect(get).toHaveBeenCalledTimes(1);
+    expect(filterReads()).toHaveLength(1);
   });
 
   it('allows one in-flight and one trailing refresh, without retry loops after failure', async () => {

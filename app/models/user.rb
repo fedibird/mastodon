@@ -68,11 +68,14 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
     Rails.env.test? || Rails.env.development?
   end
 
-  devise :two_factor_authenticatable,
-         otp_secret_encryption_key: Rails.configuration.x.otp_secret
+  # Keep otp_secret virtual while attr_encrypted writes the legacy three columns.
+  self.ignored_columns += %w(otp_secret)
 
-  devise :two_factor_backupable,
-         otp_number_of_backup_codes: 10
+  devise :two_factor_authenticatable
+  include LegacyOtpStorage
+
+  # devise-two-factor 6 counts bytes. Keep ten 16-character hex codes.
+  devise :two_factor_backupable, otp_number_of_backup_codes: 10, otp_backup_code_length: 8
 
   devise :registerable, :recoverable, :rememberable, :validatable,
          :confirmable
@@ -155,9 +158,6 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
   after_commit :request_group_directory_index, on: [:create, :update, :destroy]
   after_create_commit :trigger_webhooks
 
-  # This avoids a deprecation warning from Rails 5.1
-  # It seems possible that a future release of devise-two-factor will
-  # handle this itself, and this can be removed from our User class.
   attribute :otp_secret
 
   has_many :session_activations, dependent: :destroy
@@ -345,6 +345,15 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
     TranslationPreferences.normalize_visibility(settings.show_translation_bar, setting_new_features_policy)
   end
 
+  # Form value: auto, on, or off. Reading this does not store a choice.
+  def setting_enable_reboost
+    ReboostPreferences.choice(settings.enable_reboost)
+  end
+
+  def reboost_enabled?
+    ReboostPreferences.enabled?(settings.enable_reboost, setting_new_features_policy)
+  end
+
   def setting_translation_preferred_mode
     TranslationPreferences.normalize_preferred_mode(settings.translation_preferred_mode)
   end
@@ -412,7 +421,7 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
   # rubocop:disable Naming/MethodParameterName
   def token_for_app(a)
     return nil if a.nil? || a.owner != self
-    Doorkeeper::AccessToken.find_or_create_by(application_id: a.id, resource_owner_id: id) do |t|
+    Doorkeeper::AccessToken.find_or_create_by(application_id: a.id, resource_owner_id: id, requires_session: nil) do |t|
       t.scopes = a.scopes
       t.expires_in = Doorkeeper.configuration.access_token_expires_in
       t.use_refresh_token = Doorkeeper.configuration.refresh_token_enabled?
@@ -422,6 +431,7 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
 
   def activate_session(request)
     session_activations.activate(session_id: SecureRandom.hex,
+                                 issued_origin: request.get_header(WebUiDomains::Entrance::ORIGIN),
                                  user_agent: request.user_agent,
                                  ip: request.remote_ip).session_id
   end

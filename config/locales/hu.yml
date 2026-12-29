@@ -346,7 +346,7 @@ hu:
       enable: Engedélyezés
       enabled: Engedélyezve
       enabled_msg: Emodzsji engedélyezve
-      image_hint: PNG (maximális méret 50KB)
+      image_hint: "%{kbsize} KiB-nál kisebb %{types}"
       list: Listázás
       listed: Listázva
       new:
@@ -1056,8 +1056,8 @@ hu:
         one: Sőt, egy új követőd is lett, amióta nem jártál itt. Hurrá!
         other: Sőt, %{count} új követőd is lett, amióta nem jártál itt. Hihetetlen!
       subject:
-        one: "Egy új értesítésed érkezett legutóbbi látogatásod óta \U0001F418"
-        other: "%{count} új értesítésed érkezett legutóbbi látogatásod óta \U0001F418"
+        one: "Egy új értesítésed érkezett legutóbbi látogatásod óta 🐘"
+        other: "%{count} új értesítésed érkezett legutóbbi látogatásod óta 🐘"
       title: Amíg távol voltál…
     favourite:
       body: 'A bejegyzésedet kedvencnek jelölte %{name}:'

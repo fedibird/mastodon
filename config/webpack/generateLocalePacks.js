@@ -14,14 +14,15 @@ const locales = fs.readdirSync(localesJsonPath).filter(filename => {
     !/whitelist/.test(filename);
 }).map(filename => filename.replace(/\.json$/, ''));
 
-const outPath = path.join(__dirname, '../../tmp/packs');
+// Keep relative imports at the same depth without touching the other build.
+module.exports = function generateLocalePacks({ vite = false } = {}) {
+  const outPath = path.join(__dirname, '../../tmp', vite ? 'vite-packs' : 'packs');
+  rimraf.sync(outPath);
+  mkdirp.sync(outPath);
+  return locales.map(locale => writeLocalePack(locale, outPath));
+};
 
-rimraf.sync(outPath);
-mkdirp.sync(outPath);
-
-const outPaths = [];
-
-locales.forEach(locale => {
+function writeLocalePack(locale, outPath) {
   const localePath = path.join(outPath, `locale_${locale}.js`);
   const baseLocale = locale.split('-')[0]; // e.g. 'zh-TW' -> 'zh'
   const localeDataPath = [
@@ -39,7 +40,7 @@ locales.forEach(locale => {
     // first try date-fns
     `../../node_modules/date-fns/locale/${baseLocale}/index.js`,
     // fall back to English (this is what date-fns does anyway)
-    `../../node_modules/date-fns/locale/en-US/index.js`,
+    '../../node_modules/date-fns/locale/en-US/index.js',
   ].filter(filename => fs.existsSync(path.join(outPath, filename)))
     .map(filename => filename.replace(/..\/..\/node_modules\//, ''))[0];
 
@@ -59,9 +60,5 @@ setDefaultLocale('${locale}');
 setLocale({messages, localeData});
 `;
   fs.writeFileSync(localePath, localeContent, 'utf8');
-  outPaths.push(localePath);
-});
-
-module.exports = outPaths;
-
-
+  return localePath;
+}

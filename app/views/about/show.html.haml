@@ -2,7 +2,7 @@
   = site_hostname
 
 - content_for :header_tags do
-  %link{ rel: 'canonical', href: about_url }/
+  %link{ rel: 'canonical', href: web_ui_metadata_url(about_url) }/
   = render partial: 'shared/og'
 
 .landing

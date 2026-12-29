@@ -19,7 +19,6 @@ RSpec.describe 'RSS ActivityPub candidate races' do
     ExternalBridge::RSS::Ingest
     ExternalBridge::RSS::Parser
     ExternalBridge::RSS::ActivityPub::ProbeSource
-    ActiveRecord::Base.connection_pool.lock_thread = false
     @source = ExternalSource.create!(protocol: 'rss', canonical_key: feed_url, title: 'Race')
     @resource = ExternalResource.create!(
       external_source: @source,
@@ -33,7 +32,6 @@ RSpec.describe 'RSS ActivityPub candidate races' do
   end
 
   after do
-    ActiveRecord::Base.connection_pool.lock_thread = true
     if @source
       ExternalActor.where(native_id: @source.canonical_key).delete_all
       ExternalResource.where(external_source_id: @source.id).delete_all
@@ -42,7 +40,7 @@ RSpec.describe 'RSS ActivityPub candidate races' do
   end
 
   def with_connection(&block)
-    ActiveRecord::Base.connection_pool.with_connection(&block)
+    ConcurrentSpecConnections.with_connections(&block)
   end
 
   def in_thread

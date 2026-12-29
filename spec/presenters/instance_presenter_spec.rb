@@ -5,6 +5,35 @@ require 'rails_helper'
 RSpec.describe InstancePresenter do
   let(:instance_presenter) { described_class.new }
 
+  describe '#sample_accounts' do
+    let(:cache) { ActiveSupport::Cache::MemoryStore.new }
+
+    def listed_account(count)
+      account = Fabricate(:user, approved: true, confirmed_at: Time.current).account
+      account.update!(discoverable: true, followers_count: count)
+      account
+    end
+
+    it 'caches only the three most popular IDs and rechecks eligibility on each read' do
+      first, second, third, fourth = [40, 30, 20, 10].map { |count| listed_account(count) }
+      listed_account(50).update!(discoverable: false)
+      allow(Rails).to receive(:cache).and_return(cache)
+      cache.write('sample_accounts', :legacy_query)
+      cache.write('sample_accounts/v2', [:legacy_snapshot])
+
+      expect(instance_presenter.sample_accounts).to eq([first, second, third])
+      expect(cache.read('sample_accounts/v3')).to eq([first.id, second.id, third.id])
+
+      fourth.update!(followers_count: 60)
+      second.update!(discoverable: false)
+      expect(described_class.new.sample_accounts).to eq([first, third])
+
+      first.update!(silenced_at: Time.current)
+      third.update!(suspended_at: Time.current)
+      expect(described_class.new.sample_accounts).to be_empty
+    end
+  end
+
   describe '#description' do
     it 'delegates site_description to Setting' do
       Setting.site_short_description = 'Site desc'

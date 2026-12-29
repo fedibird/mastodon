@@ -13,8 +13,7 @@ const uuid = require('uuid');
 const fs = require('fs');
 const WebSocket = require('ws');
 const { filteredResultsForStatus, buildCachedFilters, stripStreamingSearchableText } = require('./filtering');
-const { attachExternalFeed, detachExternalFeed, createCancellableQuery, PRIVATE_CONFIRM_MS } = require('./external_feed');
-const { attachExternalBoost, detachExternalBoost } = require('./external_boost');
+const { createOnlineActivity } = require('./online_activity');
 
 const env = process.env.NODE_ENV || 'development';
 const alwaysRequireAuth = process.env.LIMITED_FEDERATION_MODE === 'true' || process.env.WHITELIST_MODE === 'true' || process.env.AUTHORIZED_FETCH === 'true';
@@ -22,6 +21,11 @@ const alwaysRequireAuth = process.env.LIMITED_FEDERATION_MODE === 'true' || proc
 dotenv.config({
   path: env === 'production' ? '.env.production' : '.env',
 });
+
+const { attachExternalFeed, detachExternalFeed, createCancellableQuery, PRIVATE_CONFIRM_MS } = require('./external_feed');
+const { attachExternalBoost, detachExternalBoost } = require('./external_boost');
+
+const { requestOrigin, bindingSQL } = require('./web_ui_domains');
 
 log.level = process.env.LOG_LEVEL || 'verbose';
 
@@ -106,6 +110,7 @@ const startMaster = () => {
 };
 
 const startWorker = (workerId) => {
+  const recordStreaming = createOnlineActivity(process.env);
   log.warn(`Starting worker ${workerId}`);
 
   const pgConfigs = {
@@ -338,7 +343,7 @@ const startWorker = (workerId) => {
         return;
       }
 
-      client.query('SELECT oauth_access_tokens.id, oauth_access_tokens.resource_owner_id, users.account_id, users.chosen_languages, oauth_access_tokens.scopes, devices.device_id, oauth_applications.name, oauth_applications.website, (select settings.value from settings where thing_type = \'User\' and thing_id=users.id and var = \'hide_bot_on_public_timeline\') as bot, (select exists (select settings.value from settings where thing_type = \'User\' and thing_id=users.id and var = \'enable_federated_timeline\' and value ilike \'%false%\')) as disable_federated_timeline FROM oauth_access_tokens LEFT JOIN oauth_applications ON oauth_access_tokens.application_id = oauth_applications.id INNER JOIN users ON oauth_access_tokens.resource_owner_id = users.id LEFT OUTER JOIN devices ON oauth_access_tokens.id = devices.access_token_id WHERE oauth_access_tokens.token = $1 AND oauth_access_tokens.revoked_at IS NULL LIMIT 1', [token], (err, result) => {
+      client.query('SELECT oauth_access_tokens.id, oauth_access_tokens.resource_owner_id, users.account_id, users.chosen_languages, oauth_access_tokens.scopes, devices.device_id, oauth_applications.name, oauth_applications.website, (select settings.value from settings where thing_type = \'User\' and thing_id=users.id and var = \'hide_bot_on_public_timeline\') as bot, (select exists (select settings.value from settings where thing_type = \'User\' and thing_id=users.id and var = \'enable_federated_timeline\' and value ilike \'%false%\')) as disable_federated_timeline FROM oauth_access_tokens LEFT JOIN oauth_applications ON oauth_access_tokens.application_id = oauth_applications.id INNER JOIN users ON oauth_access_tokens.resource_owner_id = users.id LEFT OUTER JOIN devices ON oauth_access_tokens.id = devices.access_token_id WHERE oauth_access_tokens.token = $1 AND oauth_access_tokens.revoked_at IS NULL AND ' + bindingSQL(2) + ' LIMIT 1', [token, req.webUiOrigin], (err, result) => {
         done();
 
         if (err) {
@@ -377,6 +382,7 @@ const startWorker = (workerId) => {
    * @return {Promise.<void>}
    */
   const accountFromRequest = (req, required = true) => new Promise((resolve, reject) => {
+    req.webUiOrigin = requestOrigin(req);
     const authorization = req.headers.authorization;
     const location      = url.parse(req.url, true);
     const accessToken   = location.query.access_token || req.headers['sec-websocket-protocol'];
@@ -401,7 +407,7 @@ const startWorker = (workerId) => {
 
   /**
    * @param {any} req
-   * @return {string}
+   * @return {string|undefined}
    */
   const channelNameFromPath = req => {
     const { path, query } = req;
@@ -506,7 +512,7 @@ const startWorker = (workerId) => {
         return;
       }
 
-      client.query('SELECT oauth_access_tokens.revoked_at, oauth_access_tokens.expires_in, oauth_access_tokens.created_at, users.confirmed_at, users.approved, users.disabled, users.account_id AS user_account_id, accounts.suspended_at, accounts.memorial, accounts.moved_to_account_id FROM oauth_access_tokens INNER JOIN users ON users.id = oauth_access_tokens.resource_owner_id INNER JOIN accounts ON accounts.id = users.account_id WHERE oauth_access_tokens.id = $1 AND users.account_id::text = $2 LIMIT 1', [req.accessTokenId, String(req.accountId)], (queryError, result) => {
+      client.query('SELECT oauth_access_tokens.revoked_at, oauth_access_tokens.expires_in, oauth_access_tokens.created_at, users.confirmed_at, users.approved, users.disabled, users.account_id AS user_account_id, accounts.suspended_at, accounts.memorial, accounts.moved_to_account_id FROM oauth_access_tokens INNER JOIN users ON users.id = oauth_access_tokens.resource_owner_id INNER JOIN accounts ON accounts.id = users.account_id WHERE oauth_access_tokens.id = $1 AND users.account_id::text = $2 AND ' + bindingSQL(3) + ' LIMIT 1', [req.accessTokenId, String(req.accountId), req.webUiOrigin], (queryError, result) => {
         done();
 
         if (queryError) {
@@ -558,6 +564,11 @@ const startWorker = (workerId) => {
     // and the account check runs before any Redis subscription.
     if (channelName === 'user:preferences') {
       authorizePreferencesStream(req).then(resolve).catch(reject);
+      return;
+    }
+
+    if (!Array.isArray(req.scopes)) {
+      reject(streamingError('Missing access token', 401));
       return;
     }
 
@@ -673,9 +684,16 @@ const startWorker = (workerId) => {
       return;
     }
 
-    accountFromRequest(req, alwaysRequireAuth).then(() => checkScopes(req, channelNameFromPath(req))).then(() => {
+    accountFromRequest(req, alwaysRequireAuth).then(async () => {
+      const channelName = channelNameFromPath(req);
+
+      if (!channelName) {
+        httpNotFound(res);
+        return;
+      }
+
+      await checkScopes(req, channelName);
       subscribeHttpToSystemChannel(req, res);
-    }).then(() => {
       next();
     }).catch(err => {
       next(err);
@@ -717,7 +735,7 @@ const startWorker = (workerId) => {
 
     pgPool.connect((err, client, done) => {
       if (err) {
-        reject();
+        reject('Not authorized to stream this list');
         return;
       }
 
@@ -725,7 +743,7 @@ const startWorker = (workerId) => {
         done();
 
         if (err || result.rows.length === 0 || result.rows[0].account_id !== accountId) {
-          reject();
+          reject('Not authorized to stream this list');
           return;
         }
 
@@ -964,7 +982,12 @@ const startWorker = (workerId) => {
 
     res.write(':)\n');
 
-    const heartbeat = setInterval(() => res.write(':thump\n'), 15000);
+    recordStreaming(req.accountId);
+    const heartbeat = setInterval(() => {
+      if (res.destroyed || res.writableEnded) return;
+      if (res.write(':thump\n')) recordStreaming(req.accountId);
+    }, 15000);
+    res.on('close', () => clearInterval(heartbeat));
 
     req.on('close', () => {
       log.verbose(req.requestId, `Ending stream for ${accountId}`);
@@ -1036,7 +1059,9 @@ const startWorker = (workerId) => {
   app.use(errorMiddleware);
 
   app.get('/api/v1/streaming/*', (req, res) => {
-    channelNameToIds(req, channelNameFromPath(req), req.query).then(({ channelIds, options }) => {
+    const name = channelNameFromPath(req);
+
+    authorizeChannel(req, name, req.query).then(() => channelNameToIds(req, name, req.query)).then(({ channelIds, options }) => {
       if (options.preferencesOnly) {
         req.closePreferencesStream = () => {
           if (!res.writableEnded) {
@@ -1068,6 +1093,11 @@ const startWorker = (workerId) => {
    * @property {string} [id]
    * @property {string} [tagged]
    */
+
+  // Both transports must check list ownership before installing a listener.
+  // Removing a listener only needs the local key, even if the list was deleted.
+  const authorizeChannel = (req, name, params) =>
+    name === 'list' ? authorizeListAccess(params.list, req) : Promise.resolve();
 
   /**
    * @param {any} req
@@ -1116,7 +1146,7 @@ const startWorker = (workerId) => {
       break;
     case 'user:preferences':
       if (!req.accountId) {
-        reject('Missing access token');
+        reject(streamingError('Missing access token', 401));
         break;
       }
 
@@ -1473,13 +1503,9 @@ const startWorker = (workerId) => {
 
       break;
     case 'list':
-      authorizeListAccess(params.list, req).then(() => {
-        resolve({
-          channelIds: [`timeline:list:${params.list}`],
-          options: { needsFiltering: false, notificationOnly: false, externalFeed: { kind: 'list', listId: String(params.list) } },
-        });
-      }).catch(() => {
-        reject('Not authorized to stream this list');
+      resolve({
+        channelIds: [`timeline:list:${params.list}`],
+        options: { needsFiltering: false, notificationOnly: false, externalFeed: { kind: 'list', listId: String(params.list) } },
       });
 
       break;
@@ -1509,6 +1535,8 @@ const startWorker = (workerId) => {
 
   /**
    * @typedef WebSocketSession
+   * @property {boolean} ended
+   * @property {Map<string, { count: number }>} pending
    * @property {any} socket
    * @property {any} request
    * @property {Object.<string, { listener: function(string): void, stopHeartbeat: function(): void }>} subscriptions
@@ -1519,9 +1547,28 @@ const startWorker = (workerId) => {
    * @param {string} channelName
    * @param {StreamParams} params
    */
-  const subscribeWebsocketToChannel = ({ socket, request, subscriptions }, channelName, params) =>
-    checkScopes(request, channelName).then(() => channelNameToIds(request, channelName, params)).then(({ channelIds, options }) => {
-      if (subscriptions[channelIds.join(';')]) {
+  const subscribeWebsocketToChannel = async (session, channelName, params) => {
+    const { socket, request, subscriptions, pending } = session;
+    let key;
+    let generation;
+
+    try {
+      // Resolve the same local key as unsubscribe, in frame order, before any
+      // database work. Requests share a generation until unsubscribe so that
+      // aliases (user and user:notification) still race to first success.
+      const { channelIds, options } = await channelNameToIds(request, channelName, params);
+
+      if (session.ended || socket.readyState !== socket.OPEN) return;
+
+      key = channelIds.join(';');
+      generation = pending.get(key) || { count: 0 };
+      generation.count += 1;
+      pending.set(key, generation);
+
+      await checkScopes(request, channelName);
+      await authorizeChannel(request, channelName, params);
+
+      if (session.ended || socket.readyState !== socket.OPEN || pending.get(key) !== generation || subscriptions[key]) {
         return;
       }
 
@@ -1537,25 +1584,36 @@ const startWorker = (workerId) => {
       const stopHeartbeat = subscriptionHeartbeat(channelIds);
       const listener      = streamFrom(channelIds, request, onSend, undefined, options.needsFiltering, options.notificationOnly, options.preferencesOnly, options.externalFeed);
 
-      subscriptions[channelIds.join(';')] = {
+      subscriptions[key] = {
         listener,
         stopHeartbeat,
       };
-    }).catch(err => {
+    } catch (err) {
+      if (session.ended || socket.readyState !== socket.OPEN || (key && pending.get(key) !== generation)) return;
+
       log.verbose(request.requestId, 'Subscription error:', err.toString());
       socket.send(JSON.stringify({ error: err.toString() }));
-    });
+    } finally {
+      if (generation && pending.get(key) === generation) {
+        generation.count -= 1;
+        if (generation.count === 0) pending.delete(key);
+      }
+    }
+  };
 
   /**
    * @param {WebSocketSession} session
    * @param {string} channelName
    * @param {StreamParams} params
    */
-  const unsubscribeWebsocketFromChannel = ({ socket, request, subscriptions }, channelName, params) =>
+  const unsubscribeWebsocketFromChannel = ({ socket, request, subscriptions, pending }, channelName, params) =>
     channelNameToIds(request, channelName, params).then(({ channelIds }) => {
       log.verbose(request.requestId, `Ending stream from ${channelIds.join(', ')} for ${request.accountId}`);
 
-      const subscription = subscriptions[channelIds.join(';')];
+      const key = channelIds.join(';');
+      const subscription = subscriptions[key];
+
+      pending.delete(key);
 
       if (!subscription) {
         return;
@@ -1572,8 +1630,9 @@ const startWorker = (workerId) => {
 
       stopHeartbeat();
 
-      delete subscriptions[channelIds.join(';')];
+      delete subscriptions[key];
     }).catch(err => {
+      if (socket.readyState !== socket.OPEN) return;
       log.verbose(request.requestId, 'Unsubscription error:', err);
       socket.send(JSON.stringify({ error: err.toString() }));
     });
@@ -1628,7 +1687,9 @@ const startWorker = (workerId) => {
 
     ws.isAlive = true;
 
+    recordStreaming(req.accountId);
     ws.on('pong', () => {
+      if (!ws.isAlive) recordStreaming(req.accountId);
       ws.isAlive = true;
     });
 
@@ -1639,9 +1700,15 @@ const startWorker = (workerId) => {
       socket: ws,
       request: req,
       subscriptions: {},
+      pending: new Map(),
+      ended: false,
     };
 
     const onEnd = () => {
+      if (session.ended) return;
+      session.ended = true;
+      session.pending.clear();
+
       const keys = Object.keys(session.subscriptions);
 
       keys.forEach(channelIds => {
@@ -1655,6 +1722,7 @@ const startWorker = (workerId) => {
         });
 
         stopHeartbeat();
+        delete session.subscriptions[channelIds];
       });
     };
 

@@ -17,7 +17,7 @@ import {
 import { openEmojiActions, resetEmojiActionsBusForTests } from 'mastodon/features/emoji/emoji_actions/bus';
 import { resetMuteMutationFlightsForTests } from 'mastodon/features/emoji/emoji_actions/mutation_flight';
 import { resetPendingMuteSyncForTests } from 'mastodon/features/emoji/emoji_actions/pending_sync';
-import { currentEmojiMutes } from 'mastodon/features/emoji/emoji_mute_store';
+import { installEmojiMutesForTests, resetEmojiMuteStoreForTests } from 'mastodon/features/emoji/emoji_mute_store';
 import { resetStandardEmojiPickerLoaderForTests } from 'mastodon/features/emoji/standard_emoji_loader';
 import EmojiPickerPanel from 'mastodon/features/emoji/emoji_picker_panel';
 import { EmojiPicker } from 'mastodon/features/ui/util/async-components';
@@ -49,10 +49,6 @@ jest.mock('mastodon/features/emoji/emoji_actions/api', () => ({
     added: true,
     categories: [{ id: 'cat-1', name: 'Favorites', items: [{ key: 'k' }] }],
   })),
-}));
-
-jest.mock('mastodon/features/emoji/emoji_mute_store', () => ({
-  currentEmojiMutes: jest.fn(() => []),
 }));
 
 jest.mock('mastodon/utils/clipboard', () => ({
@@ -135,7 +131,7 @@ describe('emoji actions menu integration with picker outside-click', () => {
     createEmojiMute.mockClear();
     appendPersonalCategoryItem.mockClear();
     copyText.mockClear();
-    currentEmojiMutes.mockReturnValue([]);
+    installEmojiMutesForTests({ revision: '1', emoji_mutes: [] });
     resolveEmojiReference.mockImplementation(reference => Promise.resolve({
       reference,
       actions: {
@@ -151,6 +147,7 @@ describe('emoji actions menu integration with picker outside-click', () => {
 
   afterEach(() => {
     resetEmojiActionsBusForTests();
+    resetEmojiMuteStoreForTests();
   });
 
   it('keeps the picker open and runs mute when a menu item is clicked', async () => {

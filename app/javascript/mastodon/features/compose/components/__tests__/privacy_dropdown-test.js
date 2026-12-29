@@ -77,6 +77,26 @@ describe('PrivacyDropdown', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
+  it('offers only boost visibilities when noDirect is set', () => {
+    const { onChange } = renderDropdown({ noDirect: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Adjust status privacy' }));
+
+    expect(optionValues()).toEqual(['public', 'unlisted', 'private', 'mutual']);
+
+    fireEvent.click(screen.getByRole('option', { name: /Mutuals-followers-only/ }));
+
+    expect(onChange).toHaveBeenCalledWith('mutual');
+  });
+
+  it('still honors prohibited visibilities for boosts', () => {
+    renderDropdown({ noDirect: true, prohibitedVisibilities: ImmutableSet(['public', 'mutual']) });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Adjust status privacy' }));
+
+    expect(optionValues()).toEqual(['unlisted', 'private']);
+  });
+
   it('does not change visibility when disabled', () => {
     const { onChange } = renderDropdown({ showLabel: true, disabled: true });
     const button = screen.getByRole('button', { name: 'Public' });
