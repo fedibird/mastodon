@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 source 'https://rubygems.org'
-ruby '>= 3.2.0', '< 4.1.0'
+ruby '>= 3.3.0', '< 4.1.0'
 
 gem 'pkg-config', '~> 1.4'
 
@@ -18,8 +18,8 @@ gem 'pghero'
 gem 'dotenv-rails', '~> 2.8'
 
 gem 'aws-sdk-s3', '~> 1.98', require: false
-gem 'fog-core', '<= 2.1.0'
-gem 'fog-openstack', '~> 0.3', require: false
+gem 'fog-core', '~> 2.7'
+gem 'fog-openstack', '~> 1.1', require: false
 gem 'kt-paperclip', '~> 7.1', github: 'fedibird/kt-paperclip', ref: '0442dbfbd3877a581e17621537831d88433dfe27'
 gem 'blurhash', '~> 0.1'
 gem "thumbhash", "~> 0.0.1"
@@ -60,7 +60,7 @@ gem 'fastimage'
 gem 'hiredis', '~> 0.6'
 gem 'redis-namespace', '~> 1.8'
 gem 'htmlentities', '~> 4.3'
-gem 'http', '~> 5.2.0'
+gem 'http', '~> 6.0', '>= 6.0.6'
 gem 'http_accept_language', '~> 2.1'
 gem 'benchmark', require: false
 gem 'httplog', '~> 1.7.0', require: false
@@ -104,7 +104,7 @@ gem 'tzinfo-data', '~> 1.2021'
 gem 'webpacker', '~> 5.4'
 gem 'webpush', git: 'https://github.com/ClearlyClaire/webpush.git', ref: 'f14a4d52e201128b1b00245d11b6de80d6cfdcd9'
 gem 'webauthn', '~> 3.0'
-gem 'rubyzip', '~> 2.3'
+gem 'rubyzip', '~> 3.9'
 
 gem 'json-ld'
 gem 'json-ld-preloaded', '~> 3.1'
@@ -167,7 +167,7 @@ gem 'xorcist', '~> 1.1'
 gem 'cocoon', '~> 1.2'
 gem 'mail', '~> 2.8.1'
 
-gem "net-http", "~> 0.4.1"
+gem "net-http", "~> 0.11.0"
 gem 'net-pop'
 gem 'net-imap'
 
