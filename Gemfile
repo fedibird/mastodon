@@ -18,8 +18,8 @@ gem 'pghero'
 gem 'dotenv-rails', '~> 2.8'
 
 gem 'aws-sdk-s3', '~> 1.98', require: false
-gem 'fog-core', '<= 2.1.0'
-gem 'fog-openstack', '~> 0.3', require: false
+gem 'fog-core', '~> 2.7'
+gem 'fog-openstack', '~> 1.1', require: false
 gem 'kt-paperclip', '~> 7.1', github: 'fedibird/kt-paperclip', ref: '0442dbfbd3877a581e17621537831d88433dfe27'
 gem 'blurhash', '~> 0.1'
 gem "thumbhash", "~> 0.0.1"
