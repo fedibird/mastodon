@@ -69,8 +69,9 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
 
       if @status.nil?
         process_status
-      elsif @options[:delivered_to_account_id].present?
-        postprocess_audience_and_deliver
+      else
+        postprocess_audience_and_deliver if @options[:delivered_to_account_id].present?
+        retry_conversation_recovery
       end
 
       # Record inbound mention/reply/quote contacts toward local accounts. Runs
@@ -192,6 +193,7 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     process_audience
 
     ApplicationRecord.transaction do
+      @params[:conversation] = remote_conversation_stub(@deferred_context) if @deferred_context
       @status = Status.create!(@params)
       attach_tags(@status)
       attach_mentions(@status)
@@ -206,6 +208,7 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     forward_for_conversation
     forward_for_reply
     expire_queue_action
+    schedule_conversation_recovery if @deferred_context
   end
 
   def update_status_index(status)
@@ -632,15 +635,27 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     context_conversation = ActivityPub::TagManager.instance.uri_to_resource(uri, Conversation)
     conversation       ||= context_conversation
 
-    return conversation if (conversation.present? && (conversation.local? || conversation.uri == uri)) || !uri.start_with?('https://')
+    return conversation unless uri.start_with?('https://')
+    return conversation if conversation&.local?
 
-    conversation_json = begin
-      if @object['context'].is_a?(Hash) && !non_matching_uri_hosts?(@account.uri, uri)
-        @object['context']
-      else
-        fetch_resource(uri, true)
+    # Empty string means a timed-out lookup. A verified document without
+    # an inbox uses NULL and must not cause a fetch on each new post.
+    if conversation&.uri == uri
+      return conversation unless conversation.inbox_url == ''
+
+      if deferrable_context?(uri)
+        @deferred_context = uri
+        return conversation
       end
+
+      return refresh_pending_conversation(conversation)
     end
+
+    conversation_json = if @object['context'].is_a?(Hash) && !non_matching_uri_hosts?(@account.uri, uri)
+                          @object['context']
+                        else
+                          fetch_conversation_document(uri)
+                        end
 
     return conversation if conversation_json.blank?
 
@@ -650,6 +665,55 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     conversation.inbox_url = conversation_json['inbox']
     conversation.save! if conversation.changed?
     conversation
+  end
+
+  def fetch_conversation_document(uri)
+    fetch_resource(uri, true)
+  rescue HTTP::TimeoutError, HTTP::ConnectionError
+    raise unless deferrable_context?(uri)
+
+    @deferred_context = uri
+    nil
+  end
+
+  def refresh_pending_conversation(conversation)
+    uri = conversation.uri
+    document = fetch_resource(uri, true)
+    ActivityPub::FetchConversationInboxWorker.fill_inbox(conversation, uri, document)
+    conversation
+  end
+
+  def retry_conversation_recovery
+    uri = @object['context']
+    return unless uri.is_a?(String) && @status.public_visibility? && @status.account_id == @account.id
+    return unless deferrable_context?(uri) && @status.conversation&.uri == uri
+
+    schedule_conversation_recovery
+  end
+
+  def schedule_conversation_recovery
+    conversation = @status.conversation
+    return unless conversation.inbox_url == ''
+
+    ActivityPub::FetchConversationInboxWorker.schedule(@status.id, conversation.id)
+  end
+
+  # Keep the supplied remote conversation identity. Returning nil here would
+  # create a locally owned conversation when the parent is still missing.
+  def deferrable_context?(uri)
+    return false unless @options[:delivery] && !dereferenced? && @json['actor'] == @account.uri
+    return false unless @object['type'] == 'Note' && @object['attributedTo'] == @account.uri
+    return false unless @object['context'] == uri && @object['conversation'] == uri
+    return false unless visibility_from_audience_with_correction == :public
+    return false if audience_to.include?(uri) || audience_cc.include?(uri) || ActivityPub::TagManager.instance.local_uri?(uri)
+
+    ActivityPub::FetchConversationInboxWorker.same_https_origin?(uri, @account.uri)
+  end
+
+  def remote_conversation_stub(uri)
+    Conversation.find_or_create_by!(uri: uri) { |row| row.inbox_url = '' }
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique
+    Conversation.find_by(uri: uri) || raise
   end
 
   def replied_to_status

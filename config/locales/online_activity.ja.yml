@@ -1,0 +1,20 @@
+---
+ja:
+  admin:
+    online_activity:
+      api: 認証済みAPI
+      description: 1分ごとの推定アカウント数です。指標間で重複があります。計測データの送信に失敗すると、人数が少なく表示されたり、0人になったりすることがあります。
+      empty: この期間の記録はありません。
+      hours: "%{count}時間"
+      inspect: 表示する時刻を1分ずつ変更
+      interaction: 投稿・リアクション
+      latest: 最新に更新
+      missing: 欠測
+      next: 次の期間
+      no_script: グラフの表示にはJavaScriptが必要です。数値は表示期間の最後の1分間です。
+      note: "%{total}分中%{observed}分を記録。欠測は空白で表示します。縦軸は指標ごとに異なります。"
+      period: 表示期間
+      previous: 前の期間
+      reading: 既読位置の前進
+      streaming: Streaming接続
+      title: オンライン人数
