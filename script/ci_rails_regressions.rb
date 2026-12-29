@@ -69,6 +69,7 @@ files = %w(
   spec/services/expiry_delete_ordering_spec.rb
   spec/services/expiry_delete_regression_spec.rb
   spec/services/expiry_serializer_followup_spec.rb
+  spec/services/fetch_link_card_twitter_spec.rb
   spec/services/follow_import/load_snapshot_spec.rb
   spec/services/remove_status_service_spec.rb
   spec/workers/digest_mailer_worker_spec.rb

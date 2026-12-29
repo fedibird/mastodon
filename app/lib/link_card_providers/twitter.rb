@@ -20,10 +20,23 @@ module LinkCardProviders
       @post_id = post_id
     end
 
-    # oEmbed does not supply a thumbnail. Retry legacy title-only cards,
-    # but don't refetch completed text cards on every share.
+    # A URL has one shared PreviewCard. Never convert an old media,
+    # redirected or article card in place: existing posts still use it.
+    def compatible_card?(card)
+      card.link? && card.width.zero? && card.height.zero? &&
+        card.redirected_url.nil? && !card.link_article? &&
+        card.attributes.values_at('html', 'embed_url', 'image_file_name', 'image_content_type',
+                                  'image_file_size', 'image_updated_at', 'image_description',
+                                  'blurhash', 'thumbhash', 'language', 'published_at').all?(&:blank?)
+    end
+
+    # Only complete plain X cards can be reused without a refresh. An
+    # older text-only card can contain other OGP-derived author details.
     def refresh?(card)
-      card.missing_image? && (card.author_name.blank? || card.description.blank?)
+      handle = card.author_url[%r{\Ahttps://x\.com/([a-zA-Z0-9_]{1,15})\z}, 1]
+      card.provider_name != 'X' || card.provider_url != 'https://x.com' ||
+        handle.blank? || card.author_name.blank? || card.description.blank? ||
+        card.title != "#{card.author_name} (@#{handle}) on X"
     end
 
     def attributes

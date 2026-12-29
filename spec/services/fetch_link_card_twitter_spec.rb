@@ -94,6 +94,49 @@ RSpec.describe FetchLinkCardService do
     expect(request).to have_been_requested.twice
   end
 
+  it 'refreshes an old plain text card even if it has an author and description' do
+    card = PreviewCard.create!(url: url, title: 'Old', description: 'Old text', author_name: 'Old author', author_url: 'https://example.org/old')
+    stub_post(payload)
+
+    fetch_card
+
+    expect(status.preview_cards.first).to eq(card)
+    expect(card.reload).to have_attributes(author_name: 'テスト', author_url: 'https://x.com/example', provider_name: 'X')
+  end
+
+  [
+    { image_file_name: 'legacy.webp', image_content_type: 'image/webp', image_file_size: 100, width: 640, height: 360 },
+    { type: :video, html: '<iframe src="https://example.org/video"></iframe>', embed_url: 'https://example.org/video', width: 640, height: 360 },
+    { type: :rich, html: '<blockquote>Legacy rich card</blockquote>' },
+    { redirected_url: 'https://example.org/redirect' },
+    { link_type: :article, published_at: 1.day.ago },
+    { blurhash: 'legacy-hash', thumbhash: 'legacy-hash', image_description: 'Old alt' },
+    { redirected_url: '' },
+  ].each do |legacy_attributes|
+    context "with legacy attributes #{legacy_attributes.keys.join(', ')}" do
+      [1.day, 3.weeks].each do |age|
+        it "preserves the shared legacy card and skips new shares (age: #{age.inspect})" do
+          card = PreviewCard.create!(url: url, title: 'Legacy', updated_at: age.ago)
+          # Exercise persisted metadata without downloading or writing a file.
+          card.update_columns(legacy_attributes)
+          old_status = Fabricate(:status, text: url)
+          old_status.preview_cards << card
+          snapshot = card.reload.attributes
+          request = stub_post(payload)
+
+          # Reprocessing an already-associated post must not detach its card.
+          described_class.new.call(old_status)
+          fetch_card
+
+          expect(old_status.reload.preview_cards).to contain_exactly(card)
+          expect(status.reload.preview_cards).to be_empty
+          expect(card.reload.attributes).to eq(snapshot)
+          expect(request).not_to have_been_requested
+        end
+      end
+    end
+  end
+
   it 'does not attach stale content or overwrite the old record when a post disappears' do
     card = PreviewCard.create!(url: url, title: 'Old', updated_at: 3.weeks.ago)
     stub_request(:get, endpoint).with(query: query).to_return(status: 404)

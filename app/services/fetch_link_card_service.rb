@@ -110,6 +110,13 @@ class FetchLinkCardService < BaseService
   private
 
   def process_provider(provider)
+    # PreviewCard.url is unique and the row may be shared by old posts.
+    # Do not rewrite a legacy media card or attach it to new posts.
+    if @card && !provider.compatible_card?(@card)
+      @card = nil
+      return
+    end
+
     return if @card && @card.updated_at > 2.weeks.ago && !provider.refresh?(@card)
 
     attributes = provider.attributes
