@@ -15,6 +15,7 @@ files = %w(
   spec/controllers/activitypub/statuses_controller_spec.rb
   spec/controllers/admin/custom_emojis_controller_spec.rb
   spec/controllers/admin/dashboard_controller_spec.rb
+  spec/controllers/admin/online_activity_spec.rb
   spec/controllers/admin/two_factor_authentications_controller_spec.rb
   spec/controllers/auth/sessions_controller_spec.rb
   spec/controllers/settings/preferences/appearance_controller_spec.rb
@@ -72,6 +73,7 @@ files = %w(
   spec/services/follow_import/load_snapshot_spec.rb
   spec/services/remove_status_service_spec.rb
   spec/workers/digest_mailer_worker_spec.rb
+  spec/workers/scheduler/online_activity_scheduler_spec.rb
 )
 
 def verify_regressions(files, settings = {})
