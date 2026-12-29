@@ -226,4 +226,23 @@ RSpec.describe ActivityPub::Activity::Create, 'remote conversation timeout' do
     worker.perform(status.id, status.conversation_id)
     expect(status.conversation.inbox_url).to eq('')
   end
+
+  it 'rechecks older eligible posts beyond a page of unrelated origins' do
+    receive_note
+    status = Status.find_by!(uri: note_uri)
+    conversation = status.conversation
+    foreign = Fabricate(:account, domain: 'other.example', uri: 'https://other.example/users/a')
+    replies = 16.times.map do |i|
+      Fabricate(:status, account: foreign, conversation: conversation, uri: "https://other.example/post/#{i}", visibility: :public)
+    end
+    worker = ActivityPub::FetchConversationInboxWorker
+    worker.new.perform(nil, conversation.id)
+    cursor = replies.map(&:id).min
+    expect(worker).to have_received(:perform_in).with(5.seconds, nil, conversation.id, cursor).once
+    expect(a_request(:get, context_uri)).to have_been_made.once
+    inbox = 'https://remote.example/inbox'
+    stub_request(:get, context_uri).to_return(body: { id: context_uri, inbox: inbox }.to_json, headers: { 'Content-Type' => 'application/activity+json' })
+    worker.new.perform(nil, conversation.id, cursor)
+    expect(conversation.reload.inbox_url).to eq(inbox)
+  end
 end

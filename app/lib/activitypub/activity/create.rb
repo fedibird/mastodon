@@ -695,19 +695,7 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     conversation = @status.conversation
     return unless conversation.inbox_url == ''
 
-    # Release only our own lease on enqueue failure. The same Create can
-    # then repair the missing job without repeating distribution.
-    key = "activitypub:context-recovery:#{conversation.id}"
-    token = SecureRandom.hex(16)
-    return unless redis.set(key, token, nx: true, ex: 300)
-
-    begin
-      queued = ActivityPub::FetchConversationInboxWorker.perform_in(1.minute, @status.id, conversation.id)
-      raise 'Conversation recovery not queued' unless queued
-    rescue StandardError
-      redis.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end", keys: [key], argv: [token])
-      raise
-    end
+    ActivityPub::FetchConversationInboxWorker.schedule(@status.id, conversation.id)
   end
 
   # Keep the supplied remote conversation identity. Returning nil here would

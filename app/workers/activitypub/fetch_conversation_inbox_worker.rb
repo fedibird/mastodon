@@ -27,13 +27,30 @@ class ActivityPub::FetchConversationInboxWorker
     end
   end
 
-  def perform(status_id, conversation_id)
+  def self.schedule(status_id, conversation_id)
+    # Share the lease between inbound posts and waiting outbound replies.
+    key = "activitypub:context-recovery:#{conversation_id}"
+    token = SecureRandom.hex(16)
+    return unless RedisConfiguration.with { |client| client.set(key, token, nx: true, ex: 300) }
+
+    begin
+      queued = perform_in(1.minute, status_id, conversation_id)
+      raise 'Conversation recovery not queued' unless queued
+    rescue StandardError
+      RedisConfiguration.with do |client|
+        client.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end", keys: [key], argv: [token])
+      end
+      raise
+    end
+  end
+
+  def perform(status_id, conversation_id, before_id = nil)
     conversation = Conversation.find_by(id: conversation_id)
     return unless conversation && !conversation.local? && conversation.inbox_url == ''
 
     uri = conversation.uri
     status = Status.find_by(id: status_id, conversation_id: conversation_id)
-    return unless eligible?(status, uri) || another_public_post?(conversation_id, uri)
+    return unless eligible?(status, uri) || another_public_post?(conversation_id, uri, before_id)
 
     # Keep redirects disabled and compare the document ID in fill_inbox.
     # Propagate temporary responses (including 429 and 503) to Sidekiq.
@@ -48,10 +65,15 @@ class ActivityPub::FetchConversationInboxWorker
       self.class.same_https_origin?(uri, status.account.uri)
   end
 
-  def another_public_post?(conversation_id, uri)
-    # A later reply may have shared the deleted post's lease. Bound the
-    # fallback scan and recheck origin and eligibility before any request.
-    Status.remote.public_visibility.where(conversation_id: conversation_id).recent.limit(16).preload(:account)
-          .any? { |candidate| eligible?(candidate, uri) }
+  def another_public_post?(conversation_id, uri, before_id)
+    # A later reply may have shared a deleted post's lease. Page by ID so
+    # an unrelated origin cannot crowd out an older eligible public reply.
+    scope = Status.remote.public_visibility.where(conversation_id: conversation_id)
+    scope = scope.where(id: ...before_id) if before_id
+    candidates = scope.recent.limit(17).preload(:account).to_a
+    return true if candidates.first(16).any? { |candidate| eligible?(candidate, uri) }
+
+    self.class.perform_in(5.seconds, nil, conversation_id, candidates[15].id) if candidates.size > 16
+    false
   end
 end

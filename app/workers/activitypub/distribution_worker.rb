@@ -52,7 +52,11 @@ class ActivityPub::DistributionWorker
   def deliver_to_parent!
     # Let Sidekiq retry the original limited reply before any delivery.
     # NULL means that no inbox is available, while '' is still pending.
-    raise PendingConversationInbox if @status.conversation.inbox_url == ''
+    if @status.conversation.inbox_url == ''
+      ActivityPub::FetchConversationInboxWorker.schedule(@status.in_reply_to_id, @status.conversation_id)
+      raise PendingConversationInbox
+    end
+
     return if @status.conversation.inbox_url.blank?
 
     ActivityPub::DeliveryWorker.perform_async(payload(node_software_name(@status.conversation.inbox_url)), @account.id, @status.conversation.inbox_url)
