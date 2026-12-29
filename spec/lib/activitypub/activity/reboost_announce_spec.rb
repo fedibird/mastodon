@@ -26,6 +26,47 @@ RSpec.describe ActivityPub::Activity::Announce do
     }.with_indifferent_access
   end
 
+  it 'does not replay a hold consumed while waiting for the pair lock' do
+    Fabricate(:user, account: status.account)
+    json = announce_json('https://example.com/announce/cached', Time.current.iso8601)
+    wrapper = described_class.new(json, sender, delivery: true).perform
+    notices = Notification.where(account: status.account, activity: wrapper, type: :reblog)
+    expect(notices.count).to eq 1
+
+    hold = RemoteReboostHold.create!(account: sender, reblog_of: status, activity_uri: json[:id],
+                                     payload: json, available_at: Time.current, published_at: Time.current,
+                                     delivery_options: { 'delivery' => true })
+    worker = Reboost::RemoteApplyWorker.new
+    allow(worker).to receive(:with_redis_lock).and_wrap_original do |method, key, &block|
+      # Model another connection committing DELETE after preview, without
+      # invalidating this worker's query cache or leaving the test transaction.
+      RemoteReboostHold.connection.raw_connection.exec_params('DELETE FROM remote_reboost_holds WHERE id = $1', [hold.id])
+      method.call(key, &block)
+    end
+
+    allow(described_class).to receive(:new).and_call_original
+    RemoteReboostHold.cache { worker.perform(hold.id) }
+    expect(notices.reload.size).to eq 1
+    expect(described_class).not_to have_received(:new)
+  end
+
+  it 'reuses the author notification if delivery failed before notified_at was recorded' do
+    Fabricate(:user, account: status.account)
+    json = announce_json('https://example.com/announce/recovery', Time.current.iso8601)
+    attempt = described_class.new(json, sender, delivery: true)
+    allow(attempt).to receive(:notify_about_mentions).and_raise(Redis::BaseConnectionError)
+    expect { attempt.perform }.to raise_error(Redis::BaseConnectionError)
+
+    wrapper = sender.statuses.find_by!(reblog_of_id: status.id)
+    notices = Notification.where(account: status.account, activity: wrapper, type: :reblog)
+    original = notices.sole.id
+    hold = RemoteReboostHold.find_by!(activity_uri: json[:id])
+    expect(hold.delivery_options['notified_at']).to be_nil
+    Reboost::RemoteApplyWorker.new.perform(hold.id)
+    expect(notices.reload.pluck(:id)).to eq [original]
+    expect(RemoteReboostHold.exists?(hold.id)).to be false
+  end
+
   it 'keeps one boost and ignores a redelivery of the same Announce id' do
     first = announce('https://example.com/announce/a', 10.minutes.ago.iso8601)
     created = first.created_at
@@ -967,8 +1008,53 @@ RSpec.describe ActivityPub::Activity::Announce do
       end
     end
 
+    def notice_for(wrapper)
+      Notification.find_or_create_by!(activity: wrapper, account: status.account, from_account: sender, type: 'reblog')
+    end
+
+    it 'retires the old notice before feed cleanup, even if removal has to retry' do
+      first = announce(first_uri, 1.minute.ago.iso8601)
+      notice = notice_for(first)
+      allow(StatusPin).to receive(:find_by).and_raise(Mastodon::RaceConditionError)
+
+      expect { undo(first_uri) }.to raise_error(Mastodon::RaceConditionError)
+      expect(Status.unscoped.find(first.id)).to be_discarded
+      expect(Notification.exists?(notice.id)).to be false
+
+      allow(StatusPin).to receive(:find_by).and_call_original
+      undo(first_uri)
+      expect(Status.unscoped.exists?(first.id)).to be false
+    end
+
+    it 'retires legacy notices on a preserved wrapper and keeps other activities intact' do
+      first = announce(first_uri, 1.minute.ago.iso8601)
+      notice = notice_for(first)
+      notice.update_column(:type, nil)
+      unrelated = Notification.create!(activity: first, account: sender, from_account: status.account, type: 'update')
+      Fabricate(:report, account: status.account, target_account: sender, status_ids: [first.id])
+
+      2.times { undo(first_uri) }
+
+      expect(Status.unscoped.find(first.id)).to be_discarded
+      expect(Notification.exists?(notice.id)).to be false
+      expect(Notification.exists?(unrelated.id)).to be true
+    end
+
+    it 'keeps a replacement notice through a late Undo for the retained old id' do
+      first = announce(first_uri, 10.minutes.ago.iso8601)
+      old_notice = notice_for(first)
+      Fabricate(:report, account: status.account, target_account: sender, status_ids: [first.id])
+      travel(301.seconds) { announce(next_uri, Time.current.iso8601) }
+      new_notice = notice_for(sender.statuses.find_by!(uri: next_uri))
+
+      expect(Notification.exists?(old_notice.id)).to be false
+      undo(first_uri)
+      expect(Notification.exists?(new_notice.id)).to be true
+    end
+
     it 'rolls back the discard when saving the replacement fails' do
       first = announce(first_uri, 10.minutes.ago.iso8601)
+      old_notice = notice_for(first)
       allow(Status).to receive(:create!).and_raise(ActiveRecord::RecordInvalid)
 
       travel 301.seconds do
@@ -976,6 +1062,7 @@ RSpec.describe ActivityPub::Activity::Announce do
       end
 
       expect(sender.statuses.find_by!(reblog: status)).to eq first
+      expect(Notification.exists?(old_notice.id)).to be true
       expect(ReboostAnnounceState.current_for(sender.id, status.id).uri).to eq first_uri
     end
 

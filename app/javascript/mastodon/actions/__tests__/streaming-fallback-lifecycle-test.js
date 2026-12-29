@@ -211,6 +211,20 @@ describe('streaming fallback lifecycle', () => {
     await flush();
   };
 
+  it('only triggers direct recovery once on reconnect, not on initial or repeated open', () => {
+    const { connectDirectStream, dispatch, WebSocketClient } = harness();
+    const recover = jest.spyOn(require('../conversations'), 'recoverConversations').mockReturnValue({ type: 'RECOVER' });
+    const close = dispatch(connectDirectStream());
+    const client = openSocket(WebSocketClient);
+    expect(recover).not.toHaveBeenCalled();
+    client.onclose();
+    client.onopen();
+    client.onopen();
+    expect(recover).toHaveBeenCalledTimes(1);
+    close();
+    recover.mockRestore();
+  });
+
   it('does not poll while the socket stays open', () => {
     const { connectUserStream, WebSocketClient, dispatch } = harness();
     const stop = dispatch(connectUserStream());

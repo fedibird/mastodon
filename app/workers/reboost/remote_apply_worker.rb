@@ -12,12 +12,13 @@ class Reboost::RemoteApplyWorker
     # on the same thread, or a frozen clock (travel) retries the lock forever.
     return if Thread.current[:reboost_remote_apply]
 
-    preview = RemoteReboostHold.find_by(id: hold_id)
+    # Only the lock identity is valid before waiting. Do not cache a hold
+    # or decide to reschedule while the inbox may still be consuming it.
+    preview = RemoteReboostHold.uncached { RemoteReboostHold.find_by(id: hold_id) }
     return if preview.nil?
-    return if reschedule_if_early(preview)
 
     with_redis_lock(Reboost::AnnounceLock.key(preview.account_id, preview.reblog_of_id)) do
-      hold = RemoteReboostHold.find_by(id: hold_id)
+      hold = RemoteReboostHold.uncached { RemoteReboostHold.find_by(id: hold_id) }
       return if hold.nil?
       return if reschedule_if_early(hold)
 
