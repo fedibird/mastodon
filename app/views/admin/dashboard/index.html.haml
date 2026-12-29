@@ -51,6 +51,8 @@
         = friendly_number_to_human @queue_backlog
       .dashboard__counters__label= t 'admin.dashboard.backlog'
 
+= render 'online_activity', chart: @online_chart if @online_chart
+
 .dashboard__widgets
   .dashboard__widgets__users
     %div

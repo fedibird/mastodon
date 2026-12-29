@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
-# One inbox, one job. Undo is delivered, then the new Announce, and a failure
-# raises so Sidekiq retries that same inbox from Undo. Other inboxes have
+# One inbox, one job. Wait for Undo to finish before Announce. DeliveryWorker
+# treats non-retryable HTTP responses as final, not necessarily accepted.
+# A transient failure retries this inbox from Undo. Other inboxes have
 # their own jobs. Announce is sent only when the replacement is still the
 # live local wrapper.
 class ActivityPub::OrderedReboostDeliveryWorker
@@ -11,17 +12,22 @@ class ActivityPub::OrderedReboostDeliveryWorker
   include Sidekiq::Worker
   include Payloadable
 
-  sidekiq_options queue: 'push', retry: 8
+  sidekiq_options queue: Reboost::ORDERED_DELIVERY_QUEUE, retry: 8
+
+  sidekiq_retry_in { |_count, error| :kill if error.is_a?(Mastodon::DeliveryAttempt::Expired) }
+  sidekiq_retries_exhausted { |msg| Mastodon::DeliveryAttempt.exhausted(msg) }
 
   def perform(operation_id, inbox_url)
     operation = ReboostOperation.find_by(id: operation_id)
     return if operation.nil? || operation.undo_payload.blank?
 
-    started = Time.current
-    delivered = ActivityPub::DeliveryWorker.new.perform(operation.undo_payload, operation.account_id, inbox_url)
-    raise UndoNotDelivered, inbox_url unless delivered
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    unless Mastodon::DeliveryAttempt.current&.resume_announce?
+      delivered = ActivityPub::DeliveryWorker.new.perform(operation.undo_payload, operation.account_id, inbox_url)
+      raise UndoNotDelivered, inbox_url unless delivered
 
-    Reboost::Log.emit('undo_attempt_ok', operation_id: operation.id, inbox: inbox_url)
+      Reboost::Log.emit('undo_attempt_ok', operation_id: operation.id, inbox: inbox_url, milliseconds: elapsed_ms(started))
+    end
 
     operation.reload
     status = Status.find_by(id: operation.new_status_id)
@@ -32,10 +38,14 @@ class ActivityPub::OrderedReboostDeliveryWorker
     announced = ActivityPub::DeliveryWorker.new.perform(announce_payload(status, inbox_url), status.account_id, inbox_url, options)
     raise AnnounceNotDelivered, inbox_url unless announced
 
-    Reboost::Log.emit('announce_after_undo', operation_id: operation.id, inbox: inbox_url, milliseconds: ((Time.current - started) * 1000).round)
+    Reboost::Log.emit('announce_after_undo', operation_id: operation.id, inbox: inbox_url, milliseconds: elapsed_ms(started))
   end
 
   private
+
+  def elapsed_ms(started)
+    ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
+  end
 
   def announce_payload(status, inbox_url)
     software = Node.find_domain(Addressable::URI.parse(inbox_url).normalized_host.to_s.downcase)&.software_name

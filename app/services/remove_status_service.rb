@@ -5,6 +5,16 @@ class RemoveStatusService < BaseService
   include Payloadable
   include Lockable
 
+  # A remote Undo hides the wrapper before feed cleanup can acquire its lock.
+  # Retire only that wrapper's boost notification in the same transaction.
+  # Older notifications have no type and infer :reblog from a Status activity.
+  def self.discard_remote_reblog!(wrapper)
+    Status.transaction do
+      wrapper.discard! unless wrapper.discarded?
+      Notification.where(activity: wrapper, type: ['reblog', nil]).find_each(&:destroy!)
+    end
+  end
+
   # Delete a status
   # @param   [Status] status
   # @param   [Hash] options
@@ -24,7 +34,7 @@ class RemoveStatusService < BaseService
 
     return if mark_expired? && already_expired?
 
-    @status.discard unless mark_expired? || reboost_replacement
+    discard_status unless mark_expired? || reboost_replacement
 
     with_redis_lock("distribute:#{@status.id}") do
       # A remote replacement discards the old wrapper and saves the new
@@ -74,6 +84,14 @@ class RemoveStatusService < BaseService
   end
 
   private
+
+  def discard_status
+    if @options[:skip_remote] && @status.reblog? && !@account.local?
+      self.class.discard_remote_reblog!(@status)
+    else
+      @status.discard
+    end
+  end
 
   def mark_expired?
     @options[:mark_expired]
