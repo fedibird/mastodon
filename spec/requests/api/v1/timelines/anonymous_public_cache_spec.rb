@@ -262,6 +262,46 @@ RSpec.describe 'Anonymous public timeline page cache' do
     end
   end
 
+  it 'loads quotes and their poll associations before preparing the page' do
+    2.times { Fabricate(:status, quote: Fabricate(:status)) }
+    allow_any_instance_of(PublicFeed::AnonymousPageCache).to receive(:prepare).and_wrap_original do |method, statuses|
+      quoting = statuses.select(&:quote_id)
+      expect(quoting.size).to eq(2)
+      expect(quoting.all? { |row| row.association(:quote).loaded? }).to be(true)
+      expect(quoting.all? { |row| row.quote.association(:preloadable_poll).loaded? }).to be(true)
+      method.call(statuses)
+    end
+
+    2.times { get page }
+    expect(TimelineLinkLookups).to have_received(:for_page).once
+  end
+
+  it 'rechecks a quoted poll deadline even without a status or poll timestamp change' do
+    poll = Fabricate(:poll)
+    poll.status.update_column(:poll_id, poll.id)
+    Fabricate(:status, quote: poll.status)
+    freeze_time do
+      poll.update_column(:expires_at, 1.hour.from_now)
+      2.times { get "#{path}?limit=20" }
+      expect(body_as_json.first.dig(:quote, :poll, :expired)).to be(false)
+      expect(TimelineLinkLookups).to have_received(:for_page).once
+      poll.update_column(:expires_at, 1.second.ago)
+      get path
+      expect(body_as_json.first.dig(:quote, :poll, :expired)).to be(true)
+      expect(TimelineLinkLookups).to have_received(:for_page).twice
+    end
+  end
+
+  it 'discards a page when poll totals become hidden' do
+    poll = Fabricate(:poll, expires_at: 1.hour.from_now, hide_totals: false)
+    poll.status.update_column(:poll_id, poll.id)
+    get page
+    poll.update_column(:hide_totals, true)
+    get page
+    expect(body_as_json.first.dig(:poll, :options).pluck(:votes_count)).to all(be_nil)
+    expect(TimelineLinkLookups).to have_received(:for_page).twice
+  end
+
   it 'leaves the existing behavior intact by default' do
     ENV.delete('FEDIBIRD_PUBLIC_TIMELINE_CACHE')
     Fabricate(:status)

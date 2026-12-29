@@ -25,8 +25,10 @@ class Api::V1::Timelines::PublicController < Api::BaseController
 
     @statuses = load_statuses
     @page_ids = @statuses.map(&:id)
-    cache&.prepare(@statuses)
-    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, preload_emojis: anonymous_federated_page?) { render_statuses }
+    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, preload_emojis: anonymous_federated_page?) do
+      cache&.prepare(@statuses)
+      render_statuses
+    end
 
     cache&.write(response.body) if response.status == 200
   end
