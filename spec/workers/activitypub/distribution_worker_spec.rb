@@ -76,6 +76,23 @@ describe ActivityPub::DistributionWorker do
           status.update(thread: parent, conversation: conversation)
         end
 
+        it 'retries a pending inbox before sending anything, then delivers once' do
+          conversation.update!(inbox_url: '')
+          expect { subject.perform(status.id) }.to raise_error(described_class::PendingConversationInbox)
+          expect(ActivityPub::DeliveryWorker).not_to have_received(:perform_async)
+          expect(ActivityPub::DeliveryWorker).not_to have_received(:push_bulk)
+          conversation.update!(inbox_url: 'https://example.com/123/inbox')
+          subject.perform(status.id)
+          expect(ActivityPub::DeliveryWorker).to have_received(:perform_async).once
+        end
+
+        it 'does not retry a verified conversation without an inbox' do
+          conversation.update!(inbox_url: nil)
+          subject.perform(status.id)
+          expect(ActivityPub::DeliveryWorker).not_to have_received(:perform_async)
+          expect(ActivityPub::DeliveryWorker).not_to have_received(:push_bulk)
+        end
+
         it 'delivers to inbox of conversation only' do
           subject.perform(status.id)
           expect(ActivityPub::DeliveryWorker).to have_received(:perform_async).once
