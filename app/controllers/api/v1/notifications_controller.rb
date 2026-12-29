@@ -12,7 +12,10 @@ class Api::V1::NotificationsController < Api::BaseController
 
   def index
     @notifications = load_notifications
-    render json: @notifications, each_serializer: REST::NotificationSerializer, relationships: StatusRelationshipsPresenter.new(target_statuses_from_notifications, current_user&.account_id), application_name: doorkeeper_token&.application&.name
+    statuses = target_statuses_from_notifications
+    return render_notifications(statuses) if statuses.empty?
+
+    TimelineLinkLookups.for_page(statuses, authenticated: true) { render_notifications(statuses) }
   end
 
   def show
@@ -43,6 +46,10 @@ class Api::V1::NotificationsController < Api::BaseController
   end
 
   private
+
+  def render_notifications(statuses)
+    render json: @notifications, each_serializer: REST::NotificationSerializer, relationships: StatusRelationshipsPresenter.new(statuses, current_user&.account_id), application_name: doorkeeper_token&.application&.name
+  end
 
   def load_notifications
     notifications = browserable_account_notifications.includes(from_account: :account_stat).to_a_paginated_by_id(

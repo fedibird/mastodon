@@ -15,16 +15,30 @@ RSpec.describe Reboost::DeliveryResume do
     )
   end
 
-  it 'requeues a lost scheduled job once when the lease expires' do
+  it 'preserves completion if the immediate worker wins the race with the enqueue stamp' do
+    worker = Reboost::FederationWorker.new
+    allow(worker).to receive(:announce_targets).and_return([inbox])
+    allow(ActivityPub::OrderedReboostDeliveryWorker).to receive(:push_bulk).and_return(['jid'])
+    allow(Reboost::FederationWorker).to receive(:new).and_return(worker)
+    allow(Reboost::FederationWorker).to receive(:perform_async).and_call_original
+
+    2.times { described_class.enqueue_federation!(operation) }
+
+    expect(operation.reload).to have_attributes(state: 'completed', completed_at: be_present, federation_enqueued_at: be_present)
+    expect(ActivityPub::OrderedReboostDeliveryWorker).to have_received(:push_bulk).with([inbox]).once
+    expect(Reboost::FederationWorker).to have_received(:perform_async).with(operation.id).once
+  end
+
+  it 'requeues a lost job once when the lease expires' do
     operation.update!(federation_enqueued_at: 6.minutes.ago)
-    allow(Reboost::FederationWorker).to receive(:perform_in).and_return('jid')
+    allow(Reboost::FederationWorker).to receive(:perform_async).and_return('jid')
     2.times { described_class.resume_outstanding! }
-    expect(Reboost::FederationWorker).to have_received(:perform_in).with(10.seconds, operation.id).once
+    expect(Reboost::FederationWorker).to have_received(:perform_async).with(operation.id).once
     expect(operation.reload.federation_enqueued_at).to be > 1.minute.ago
   end
 
   it 'leaves a nil jid unmarked and retries on the next pass' do
-    allow(Reboost::FederationWorker).to receive(:perform_in).and_return(nil, 'jid')
+    allow(Reboost::FederationWorker).to receive(:perform_async).and_return(nil, 'jid')
     expect { described_class.enqueue_federation!(operation) }.to raise_error(described_class::EnqueueRejected)
     expect(operation.reload.federation_enqueued_at).to be_nil
     described_class.resume_outstanding!

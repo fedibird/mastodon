@@ -76,6 +76,29 @@ describe ActivityPub::DistributionWorker do
           status.update(thread: parent, conversation: conversation)
         end
 
+        it 'retries a pending inbox before sending anything, then delivers once' do
+          conversation.update!(inbox_url: '')
+          worker = ActivityPub::FetchConversationInboxWorker
+          allow(worker).to receive(:perform_in).and_return('queued')
+          2.times { expect { subject.perform(status.id) }.to raise_error(described_class::PendingConversationInbox) }
+          expect(worker).to have_received(:perform_in).with(1.minute, parent.id, conversation.id).once
+          RedisConfiguration.with { |client| client.del("activitypub:context-recovery:#{conversation.id}") }
+          expect { subject.perform(status.id) }.to raise_error(described_class::PendingConversationInbox)
+          expect(worker).to have_received(:perform_in).twice
+          expect(ActivityPub::DeliveryWorker).not_to have_received(:perform_async)
+          expect(ActivityPub::DeliveryWorker).not_to have_received(:push_bulk)
+          conversation.update!(inbox_url: 'https://example.com/123/inbox')
+          subject.perform(status.id)
+          expect(ActivityPub::DeliveryWorker).to have_received(:perform_async).once
+        end
+
+        it 'does not retry a verified conversation without an inbox' do
+          conversation.update!(inbox_url: nil)
+          subject.perform(status.id)
+          expect(ActivityPub::DeliveryWorker).not_to have_received(:perform_async)
+          expect(ActivityPub::DeliveryWorker).not_to have_received(:push_bulk)
+        end
+
         it 'delivers to inbox of conversation only' do
           subject.perform(status.id)
           expect(ActivityPub::DeliveryWorker).to have_received(:perform_async).once
