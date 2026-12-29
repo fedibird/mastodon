@@ -51,9 +51,8 @@ export function buildEmojiActionsPreview(reference, resolved, anchor) {
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
-// The preview is absolutely positioned relative to the existing Popper menu.
-// It never participates in Popper size calculation or the menu hit-test.
-// If the viewport cannot fit both, return null: actions take priority.
+// Keep the original full-size priority. If none fits, use the largest
+// available square for the glyph, breaking ties by available area.
 export function positionEmojiActionsPreview(menu, preview, viewport) {
   if (!menu || !preview || !viewport || !preview.width || !preview.height) {
     return null;
@@ -61,30 +60,39 @@ export function positionEmojiActionsPreview(menu, preview, viewport) {
 
   const edge = 8;
   const gap = 8;
-  // Hidden measurement must never create a horizontal/vertical scroll area.
-  if (preview.width > viewport.width - edge * 2 || preview.height > viewport.height - edge * 2) {
-    return null;
-  }
-  const left = clamp(menu.left + (menu.width - preview.width) / 2, edge, viewport.width - preview.width - edge);
-  const top = clamp(menu.top, edge, viewport.height - preview.height - edge);
+  const maxWidth = Math.min(preview.width, viewport.width - 2 * edge);
+  const maxHeight = Math.min(preview.height, viewport.height - 2 * edge);
+  // Extremely short windows still need one 40px action plus menu borders.
+  const minSize = clamp(Math.floor((viewport.height - 50) / 2) - edge - gap, 32, 64);
+  const candidates = [
+    ['above', maxWidth, menu.top - edge - gap],
+    ['right', viewport.width - menu.right - edge - gap, maxHeight],
+    ['left', menu.left - edge - gap, maxHeight],
+    ['below', maxWidth, viewport.height - menu.bottom - edge - gap],
+  ];
 
-  if (menu.top - edge >= preview.height + gap) {
-    return { left: left - menu.left, top: -preview.height - gap };
+  let best = null;
+  for (const [side, spaceX, spaceY] of candidates) {
+    const width = Math.min(maxWidth, spaceX);
+    const height = Math.min(maxHeight, spaceY);
+    const size = Math.min(width, height);
+    if (size < minSize) continue;
+
+    const position = {
+      left: clamp(menu.left + (menu.width - width) / 2, edge, viewport.width - width - edge) - menu.left,
+      top: clamp(menu.top, edge, viewport.height - height - edge) - menu.top,
+    };
+
+    if (side === 'above') position.top = -height - gap;
+    if (side === 'below') position.top = menu.height + gap;
+    if (side === 'left') position.left = -width - gap;
+    if (side === 'right') position.left = menu.width + gap;
+
+    if (width === preview.width && height === preview.height) return position;
+    if (!best || size > best.size || (size === best.size && width * height > best.area)) {
+      best = { size, area: width * height, position: { ...position, width, height } };
+    }
   }
 
-  // At the top edge, keep menu items next to the activation point and put
-  // the preview beside the menu when the screen has horizontal room.
-  if (viewport.width - menu.right - edge >= preview.width + gap) {
-    return { left: menu.width + gap, top: top - menu.top };
-  }
-
-  if (menu.left - edge >= preview.width + gap) {
-    return { left: -preview.width - gap, top: top - menu.top };
-  }
-
-  if (viewport.height - menu.bottom - edge >= preview.height + gap) {
-    return { left: left - menu.left, top: menu.height + gap };
-  }
-
-  return null;
+  return best?.position || null;
 }

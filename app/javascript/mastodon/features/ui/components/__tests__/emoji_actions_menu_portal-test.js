@@ -421,6 +421,31 @@ describe('emoji actions menu portal host', () => {
     document.body.removeChild(anchor);
   });
 
+  it('does not select an action when the list shifts over the long-press target', async () => {
+    render(<EmojiActionsMenuController intl={intl} signedIn onSyncMutes={jest.fn()} />);
+    const anchor = document.createElement('button');
+    anchor.getBoundingClientRect = () => ({ left: 30, right: 50, top: 30, bottom: 50 });
+    document.body.appendChild(anchor);
+    const original = document.elementFromPoint;
+    try {
+      let gestureId;
+      act(() => {
+        gestureId = openWithSlideGesture({ kind: 'unicode', native: '😀' }, { anchor, source: 'inline_status' });
+      });
+      const muteItem = await screen.findByRole('button', { name: 'Mute emoji' });
+      document.elementFromPoint = () => muteItem;
+      act(() => {
+        slideMove(gestureId, anchor, 40, 40);
+        expect(slideRelease(gestureId, anchor, 40, 40)).toBe(false);
+      });
+      expect(createEmojiMute).not.toHaveBeenCalled();
+      expect(muteItem.classList.contains('emoji-actions-menu__slide-target')).toBe(false);
+    } finally {
+      document.elementFromPoint = original;
+      anchor.remove();
+    }
+  });
+
   it('leaves the menu open when slide release is outside any item', async () => {
     render(
       <EmojiActionsMenuController
@@ -1235,7 +1260,7 @@ describe('emoji actions menu portal host', () => {
     });
     const cancelRaf = jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
     const rect = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
-      if (this.classList.contains('dropdown-animation')) {
+      if (this.classList.contains('emoji-actions-menu-portal')) {
         return { left: 100, right: 300, top: 350, bottom: 550, width: 200, height: 200 };
       }
       if (this.classList.contains('emoji-actions-menu__preview')) {
@@ -1283,6 +1308,42 @@ describe('emoji actions menu portal host', () => {
       anchor.remove();
       raf.mockRestore();
       cancelRaf.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
+  it('reserves space only when necessary and restores full size on resize', async () => {
+    let crowded = true;
+    const rect = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+      if (this.classList.contains('emoji-actions-menu-portal')) {
+        const top = crowded ? 8 : 300;
+        const bottom = this.classList.contains('emoji-actions-menu-portal--compact') ? window.innerHeight - 100 : window.innerHeight - 8;
+        return { left: 8, right: window.innerWidth - 8, top, bottom, width: window.innerWidth - 16, height: bottom - top };
+      }
+      return { left: 0, top: 0, width: 304, height: 230 };
+    });
+
+    const view = render(<EmojiActionsMenuController intl={intl} signedIn onSyncMutes={jest.fn()} />);
+    const anchor = document.createElement('button');
+    document.body.appendChild(anchor);
+    try {
+      act(() => {
+        openEmojiActions({ kind: 'unicode', native: '😀' }, { anchor, source: 'inline_status' });
+      });
+      await screen.findByRole('button', { name: 'Mute emoji' });
+      const preview = document.querySelector('.emoji-actions-menu__preview');
+      await waitFor(() => expect(preview.style.height).toBe('84px'));
+      expect(preview.style.top).toBe(`${window.innerHeight - 92}px`);
+      expect(preview.classList.contains('emoji-actions-menu__preview--compact')).toBe(true);
+
+      crowded = false;
+      fireEvent(window, new Event('resize'));
+      await waitFor(() => expect(preview.style.top).toBe('62px'));
+      expect(preview.style.height).toBe('');
+      expect(document.querySelector('.emoji-actions-menu-portal--compact')).toBeNull();
+    } finally {
+      view.unmount();
+      anchor.remove();
       rect.mockRestore();
     }
   });

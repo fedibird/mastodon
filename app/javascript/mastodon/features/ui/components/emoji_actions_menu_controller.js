@@ -449,6 +449,7 @@ function renderEmojiActionMenuItem(option, index, { onClick, onKeyPress, setRef 
 }
 const popperConfig = {
   strategy: 'fixed',
+  modifiers: [{ name: 'preventOverflow', options: { altAxis: true, padding: 8 } }],
 };
 
 // Action-menu suppression is a gesture policy, not a picker availability policy.
@@ -516,6 +517,7 @@ class EmojiActionsMenuController extends React.PureComponent {
     source: null,
     reaction: null,
     previewPosition: null,
+    reservePreviewSpace: false,
   };
 
   componentDidMount() {
@@ -560,8 +562,9 @@ class EmojiActionsMenuController extends React.PureComponent {
     }
   }
 
-  setMenuNode = node => {
+  setMenuNode = update => node => {
     this.menuNode = node;
+    this.updateMenu = update;
   };
 
   setPreviewNode = node => {
@@ -583,6 +586,8 @@ class EmojiActionsMenuController extends React.PureComponent {
 
     const generation = this.loadGeneration;
     const element = this.state.element;
+    // Popper does not observe changes to the async list's dimensions.
+    this.updateMenu?.();
     this.previewPlacementScheduled = true;
     this.previewPlacementFrame = requestAnimationFrame(() => {
       // Wait for Popper's placement/flip calculations to settle after the
@@ -595,7 +600,8 @@ class EmojiActionsMenuController extends React.PureComponent {
           return;
         }
 
-        const menuRect = this.menuNode?.getBoundingClientRect();
+        // Measure the Popper host, not the child scaling in during animation.
+        const menuRect = this.menuNode?.parentElement?.getBoundingClientRect();
         const previewRect = this.previewNode?.getBoundingClientRect();
         if (!menuRect?.height || !previewRect?.height) {
           // A detached privacy portal or unlaid-out menu must not trigger a
@@ -607,9 +613,17 @@ class EmojiActionsMenuController extends React.PureComponent {
         const position = positionEmojiActionsPreview(menuRect, previewRect, {
           width: window.innerWidth, height: window.innerHeight,
         });
+        if (!position && !this.state.reservePreviewSpace) {
+          // Only constrain the action list if even a compact glyph cannot fit.
+          // Re-measure once after the scrollable list and Popper have settled.
+          this.setState({ reservePreviewSpace: true });
+          return;
+        }
+
         // Snapshot the location exactly once. Subsequent state updates and
         // image loads must not re-anchor a preview in front of the user.
         this.setState({ previewPosition: position ? {
+          ...position,
           left: menuRect.left + position.left,
           top: menuRect.top + position.top,
         } : false });
@@ -624,7 +638,7 @@ class EmojiActionsMenuController extends React.PureComponent {
 
     this.cancelPreviewPlacement();
     // Hide first; then measure and reveal at the new viewport position.
-    this.setState({ previewPosition: null });
+    this.setState({ previewPosition: null, reservePreviewSpace: false });
   };
   clearSlideHighlight = () => {
     clearEmojiActionsSlideHighlight(this.slideHighlightEl);
@@ -747,6 +761,7 @@ class EmojiActionsMenuController extends React.PureComponent {
       source: detail.source || null,
       reaction: detail.source === 'reaction' ? (detail.reaction || null) : null,
       previewPosition: null,
+      reservePreviewSpace: false,
     }, () => {
       this.loadMenuData(generation);
 
@@ -790,6 +805,7 @@ class EmojiActionsMenuController extends React.PureComponent {
       source: null,
       reaction: null,
       previewPosition: null,
+      reservePreviewSpace: false,
     });
   };
 
@@ -818,6 +834,14 @@ class EmojiActionsMenuController extends React.PureComponent {
 
     // Anchor must still be the open menu's host when provided.
     if (payload.anchor && payload.anchor !== this.state.element) {
+      return false;
+    }
+
+    // Popper can shift a tall list over the long-press target. Lifting
+    // without leaving the emoji must never activate the item now above it.
+    const anchor = this.state.element.getBoundingClientRect();
+    if (payload.clientX >= anchor.left && payload.clientX < anchor.right &&
+        payload.clientY >= anchor.top && payload.clientY < anchor.bottom) {
       return false;
     }
 
@@ -1099,7 +1123,7 @@ class EmojiActionsMenuController extends React.PureComponent {
     this.loadGeneration = (this.loadGeneration || 0) + 1;
     const generation = this.loadGeneration;
 
-    this.setState({ status: 'loading', error: null, notice: null, resolved: null, previewPosition: null }, () => {
+    this.setState({ status: 'loading', error: null, notice: null, resolved: null, previewPosition: null, reservePreviewSpace: false }, () => {
       this.loadMenuData(generation);
     });
   };
@@ -1777,14 +1801,14 @@ class EmojiActionsMenuController extends React.PureComponent {
           container={getEmojiActionsOverlayRoot}
           popperConfig={popperConfig}
         >
-          {({ props, arrowProps, placement }) => (
+          {({ props, arrowProps, placement, update }) => (
             <div
               {...props}
               data-emoji-actions-menu='1'
-              className='emoji-actions-menu-portal'
+              className={classNames('emoji-actions-menu-portal', { 'emoji-actions-menu-portal--compact': this.state.reservePreviewSpace })}
               style={{ ...(props.style || {}), pointerEvents: 'auto' }}
             >
-              <div className={`dropdown-animation dropdown-menu ${placement}`} ref={this.setMenuNode}>
+              <div className={`dropdown-animation dropdown-menu ${placement}`} ref={this.setMenuNode(update)}>
                 <div className={`dropdown-menu__arrow ${placement}`} {...arrowProps} />
                 <DropdownMenu
                   items={this.menuItems()}
@@ -1799,7 +1823,7 @@ class EmojiActionsMenuController extends React.PureComponent {
         </Overlay>
         {preview && createPortal(
           <div
-            className='emoji-actions-menu__preview'
+            className={classNames('emoji-actions-menu__preview', { 'emoji-actions-menu__preview--compact': this.state.previewPosition?.width })}
             aria-hidden='true'
             ref={this.setPreviewNode}
             onMouseDown={this.stopPreviewPointer}
