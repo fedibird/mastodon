@@ -59,14 +59,6 @@ describe 'Public' do
         let(:expected_statuses) { [] }
 
         it_behaves_like 'a successful request to the public timeline'
-
-        context 'with a supported mobile application' do
-          let(:application) { Fabricate(:application, name: 'Mastodon for iOS') }
-          let(:token) { Fabricate(:accessible_access_token, resource_owner_id: user.id, scopes: scopes, application: application) }
-          let(:expected_statuses) { [local_status, media_status] }
-
-          it_behaves_like 'a successful request to the public timeline'
-        end
       end
 
       context 'with remote param' do

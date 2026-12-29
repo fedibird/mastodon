@@ -181,9 +181,53 @@ RSpec.describe 'Anonymous public timeline page cache' do
     status = Fabricate(:status)
     freeze_time do
       store = PublicFeed::AnonymousPageCache.new(PublicFeed.new(nil), 'https://example.org', '', :json, 40)
+      store.prepare([status])
       travel 5.seconds
-      store.write([status], '[]')
+      store.write('[]')
       expect(store.read).to be_nil
+    end
+  end
+
+  it 'rechecks local author preferences without an account touch' do
+    author = Fabricate(:user)
+    author.settings.show_application = true
+    author.settings.hide_followers_count = false
+    Fabricate(:status, account: author.account, application: Fabricate(:application, name: 'Demo client'))
+    2.times { get page }
+    expect(TimelineLinkLookups).to have_received(:for_page).once
+    expect(body_as_json.first.dig(:application, :name)).to eq('Demo client')
+    author.settings.show_application = false
+    get page
+    expect(body_as_json.first[:application]).to be_nil
+    author.settings.hide_followers_count = true
+    get page
+    expect(body_as_json.first.dig(:account, :followers_count)).to eq(0)
+    expect(TimelineLinkLookups).to have_received(:for_page).exactly(3).times
+  end
+
+  it 'does not cache a moved profile or replay a suspended destination' do
+    destination = Fabricate(:account, display_name: 'Old destination')
+    status = Fabricate(:status)
+    get page
+    status.account.update_column(:moved_to_account_id, destination.id)
+    get page
+    expect(body_as_json.first.dig(:account, :moved, :display_name)).to eq('Old destination')
+    destination.update_column(:suspended_at, Time.current)
+    get page
+    expect(body_as_json.first.dig(:account, :moved, :display_name)).not_to eq('Old destination')
+    expect(TimelineLinkLookups).to have_received(:for_page).exactly(3).times
+  end
+
+  it 'does not reuse an open poll across its closing time' do
+    poll = Fabricate(:poll)
+    poll.status.update_column(:poll_id, poll.id)
+    freeze_time do
+      poll.update_column(:expires_at, 2.seconds.from_now)
+      get page
+      expect(body_as_json.first.dig(:poll, :expired)).to be(false)
+      travel 3.seconds
+      get page
+      expect(body_as_json.first.dig(:poll, :expired)).to be(true)
     end
   end
 

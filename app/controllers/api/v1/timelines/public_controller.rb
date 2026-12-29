@@ -14,7 +14,10 @@ class Api::V1::Timelines::PublicController < Api::BaseController
       cache_if_unauthenticated!
     end
 
-    if (page = cache&.read)
+    page = cache&.read
+    ActiveSupport::Notifications.instrument('anonymous_page.public_feed', hit: page.present?) if cache
+
+    if page
       @page_ids = page.fetch(:ids)
       render body: page.fetch(:body), content_type: 'application/json'
       return
@@ -22,9 +25,10 @@ class Api::V1::Timelines::PublicController < Api::BaseController
 
     @statuses = load_statuses
     @page_ids = @statuses.map(&:id)
+    cache&.prepare(@statuses)
     TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, preload_emojis: anonymous_federated_page?) { render_statuses }
 
-    cache&.write(@statuses, response.body) if response.status == 200
+    cache&.write(response.body) if response.status == 200
   end
 
   private
