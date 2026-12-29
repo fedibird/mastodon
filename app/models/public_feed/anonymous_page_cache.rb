@@ -52,7 +52,7 @@ class PublicFeed::AnonymousPageCache
     return false if status.reblog_of_id || status.expires? || status.expired? || !status.public_visibility? || status.account.moved?
 
     closes = status.preloadable_poll&.expires_at
-    closes.nil? || closes > @deadline || closes <= Time.current
+    closes.nil? || closes > @deadline || closes < Time.current
   end
 
   # Only local authors have separate user settings. A visibility preference

@@ -279,16 +279,31 @@ RSpec.describe 'Anonymous public timeline page cache' do
   it 'rechecks a quoted poll deadline even without a status or poll timestamp change' do
     poll = Fabricate(:poll)
     poll.status.update_column(:poll_id, poll.id)
+    19.times { Fabricate(:status, account: poll.status.account) }
     Fabricate(:status, quote: poll.status)
     freeze_time do
       poll.update_column(:expires_at, 1.hour.from_now)
       2.times { get "#{path}?limit=20" }
+      expect(body_as_json.pluck(:id)).not_to include(poll.status.id.to_s)
       expect(body_as_json.first.dig(:quote, :poll, :expired)).to be(false)
       expect(TimelineLinkLookups).to have_received(:for_page).once
       poll.update_column(:expires_at, 1.second.ago)
       get path
       expect(body_as_json.first.dig(:quote, :poll, :expired)).to be(true)
       expect(TimelineLinkLookups).to have_received(:for_page).twice
+    end
+  end
+
+  it 'does not store an open poll exactly at its deadline' do
+    poll = Fabricate(:poll)
+    poll.status.update_column(:poll_id, poll.id)
+    freeze_time do
+      poll.update_column(:expires_at, Time.current)
+      get page
+      expect(body_as_json.first.dig(:poll, :expired)).to be(false)
+      travel 1.second
+      get page
+      expect(body_as_json.first.dig(:poll, :expired)).to be(true)
     end
   end
 
