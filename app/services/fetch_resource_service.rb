@@ -5,13 +5,24 @@ class FetchResourceService < BaseService
 
   ACCEPT_HEADER = 'application/activity+json, application/ld+json; profile="https://www.w3.org/ns/activitystreams", text/html;q=0.1'
 
+  class TemporaryError < StandardError; end
+
+  def self.check_temporary_failure!(code)
+    raise TemporaryError, "HTTP #{code}", cause: nil if [408, 429].include?(code) || ((500..599).cover?(code) && code != 501)
+  end
+
   attr_reader :response_code
 
-  def call(url)
+  def call(url, raise_on_temporary_error: false)
+    @raise_on_temporary_error = raise_on_temporary_error
     return if url.blank?
 
     process(url)
   rescue HTTP::Error, OpenSSL::SSL::SSLError, Addressable::URI::InvalidURIError, Mastodon::HostValidationError, Mastodon::LengthValidationError => e
+    if @raise_on_temporary_error && (e.is_a?(HTTP::TimeoutError) || e.is_a?(HTTP::ConnectionError))
+      raise TemporaryError, e.class.name, cause: nil
+    end
+
     Rails.logger.debug "Error fetching resource #{@url}: #{e}"
     nil
   end
@@ -41,6 +52,8 @@ class FetchResourceService < BaseService
 
   def process_response(response, terminal = false)
     @response_code = response.code
+    self.class.check_temporary_failure!(response.code) if @raise_on_temporary_error
+
     return nil if response.code != 200
 
     if valid_activitypub_content_type?(response)
