@@ -92,6 +92,8 @@ module EmojiMutes
     def excluded_ids(account_ids)
       if @account.present?
         (@account.excluded_from_timeline_account_ids + (account_ids & @blocked_domain_ids) + (Account.excluded_silenced_account_ids - [@account.id])).uniq.map(&:to_s)
+      elsif TimelineLinkLookups.page_emojis
+        TimelineLinkLookups.page_emojis.silenced_account_ids
       else
         Account.excluded_silenced_account_ids.map(&:to_s)
       end

@@ -15,6 +15,7 @@ files = %w(
   spec/controllers/activitypub/statuses_controller_spec.rb
   spec/controllers/admin/custom_emojis_controller_spec.rb
   spec/controllers/admin/dashboard_controller_spec.rb
+  spec/controllers/admin/online_activity_spec.rb
   spec/controllers/admin/two_factor_authentications_controller_spec.rb
   spec/controllers/auth/sessions_controller_spec.rb
   spec/controllers/settings/preferences/appearance_controller_spec.rb
@@ -39,6 +40,7 @@ files = %w(
   spec/lib/filter_matches_body_limit_spec.rb
   spec/lib/language_detector_spec.rb
   spec/lib/private_address_check_spec.rb
+  spec/lib/request_pool_spec.rb
   spec/lib/request_spec.rb
   spec/lib/request_transport_spec.rb
   spec/lib/connection_pool/shared_connection_pool_spec.rb
@@ -74,10 +76,12 @@ files = %w(
   spec/services/external_bridge/rss_fetch_spec.rb
   spec/services/external_bridge/rss_receive_limit_spec.rb
   spec/services/expiry_serializer_followup_spec.rb
+  spec/services/fetch_link_card_twitter_spec.rb
   spec/services/follow_import/load_snapshot_spec.rb
   spec/services/remove_status_service_spec.rb
   spec/workers/digest_mailer_worker_spec.rb
   spec/workers/media_cache_purge_worker_spec.rb
+  spec/workers/scheduler/online_activity_scheduler_spec.rb
 )
 
 def verify_regressions(files, settings = {})

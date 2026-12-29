@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Idempotent repository bootstrap for the Fedibird/Mastodon Cloud Agent.
-# Runs after the source tree is checked out. Toolchains (Ruby 3.2.8, Node 20,
+# Runs after the source tree is checked out. Toolchains (supported Ruby, Node 20,
 # system packages, PostgreSQL, Redis) are already baked into the base snapshot;
 # this script only refreshes source-derived state.
 set -euo pipefail

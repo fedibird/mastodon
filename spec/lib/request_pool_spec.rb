@@ -6,9 +6,10 @@ describe RequestPool do
   subject { described_class.new }
 
   describe '#with' do
-    it 'returns a HTTP client for a host' do
+    it 'returns a persistent HTTP client for a host' do
       subject.with('http://example.com') do |http_client|
-        expect(http_client).to be_a HTTP::Client
+        expect(http_client).to respond_to(:request, :close)
+        expect(http_client).to be_persistent
       end
     end
 
