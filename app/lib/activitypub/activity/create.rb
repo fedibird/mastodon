@@ -206,6 +206,7 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     forward_for_conversation
     forward_for_reply
     expire_queue_action
+    ActivityPub::FetchConversationInboxWorker.perform_in(1.minute, @status.id, @status.conversation_id) if @deferred_context
   end
 
   def update_status_index(status)
@@ -638,7 +639,14 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
       if @object['context'].is_a?(Hash) && !non_matching_uri_hosts?(@account.uri, uri)
         @object['context']
       else
-        fetch_resource(uri, true)
+        begin
+          fetch_resource(uri, true)
+        rescue HTTP::TimeoutError, HTTP::ConnectionError
+          raise unless deferrable_context?(uri)
+
+          @deferred_context = true
+          return remote_conversation_stub(uri)
+        end
       end
     end
 
@@ -650,6 +658,24 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     conversation.inbox_url = conversation_json['inbox']
     conversation.save! if conversation.changed?
     conversation
+  end
+
+  # Keep the supplied remote conversation identity. Returning nil here would
+  # create a locally owned conversation when the parent is still missing.
+  def deferrable_context?(uri)
+    return false unless @options[:delivery] && !dereferenced? && @json['actor'] == @account.uri
+    return false unless @object['type'] == 'Note' && @object['attributedTo'] == @account.uri
+    return false unless @object['context'] == uri && @object['conversation'] == uri
+    return false unless visibility_from_audience_with_correction == :public
+    return false if audience_to.include?(uri) || audience_cc.include?(uri) || ActivityPub::TagManager.instance.local_uri?(uri)
+
+    ActivityPub::FetchConversationInboxWorker.same_https_origin?(uri, @account.uri)
+  end
+
+  def remote_conversation_stub(uri)
+    Conversation.find_or_create_by!(uri: uri)
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique
+    Conversation.find_by(uri: uri) || raise
   end
 
   def replied_to_status

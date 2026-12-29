@@ -1,0 +1,145 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe ActivityPub::Activity::Create, 'remote conversation timeout' do
+  let(:sender) { Fabricate(:account, domain: 'remote.example', uri: 'https://remote.example/users/a', followers_url: 'https://remote.example/users/a/followers') }
+  let(:follower) { Fabricate(:account) }
+  let(:context_uri) { 'https://remote.example/contexts/c' }
+  let(:note_uri) { 'https://remote.example/posts/n' }
+  let(:parent_uri) { 'https://remote.example/posts/p' }
+  let(:note) do
+    {
+      'type' => 'Note', 'id' => note_uri, 'attributedTo' => sender.uri,
+      'content' => 'A public reply', 'inReplyTo' => parent_uri,
+      'to' => ['https://www.w3.org/ns/activitystreams#Public'],
+      'cc' => [sender.followers_url], 'context' => context_uri, 'conversation' => context_uri,
+    }
+  end
+  let(:activity) do
+    {
+      '@context' => 'https://www.w3.org/ns/activitystreams', 'id' => "#{note_uri}/activity",
+      'type' => 'Create', 'actor' => sender.uri, 'object' => note,
+    }
+  end
+
+  before do
+    # The test suite runs Sidekiq inline. Exercise the follow-up worker
+    # separately so the simulated outage cannot run inside the receiver.
+    allow(ThreadResolveWorker).to receive(:perform_async)
+    allow(ActivityPub::FetchConversationInboxWorker).to receive(:perform_in)
+    allow(DistributionWorker).to receive(:perform_async)
+    Fabricate(:follow, account: follower, target_account: sender)
+    stub_request(:get, context_uri).to_raise(HTTP::TimeoutError.new('Connect timed out after 5 seconds'))
+  end
+
+  def receive_note
+    ActivityPub::ProcessingWorker.new.perform(sender.id, JSON.generate(activity))
+  end
+
+  it 'stores one public reply despite context timeout and queues parent resolution' do
+    expect { receive_note }.to change { Status.where(uri: note_uri).count }.by(1)
+    status = Status.find_by!(uri: note_uri)
+    expect(status.text).to eq 'A public reply'
+    expect(status).to be_public_visibility
+    expect(status).to be_reply
+    expect(status.conversation.uri).to eq context_uri
+    expect(status.conversation.inbox_url).to be_nil
+    expect(ThreadResolveWorker).to have_received(:perform_async).with(status.id, parent_uri).once
+    expect { receive_note }.not_to change(Status, :count)
+    expect(a_request(:get, context_uri)).to have_been_made.once
+  end
+
+  it 'retries only the inbox lookup and ignores duplicate completions' do
+    receive_note
+    status = Status.find_by!(uri: note_uri)
+    conversation = status.conversation
+    expect(ActivityPub::FetchConversationInboxWorker).to have_received(:perform_in).with(1.minute, status.id, conversation.id).once
+    inbox = 'https://remote.example/inbox'
+    stub_request(:get, context_uri).to_return(body: { id: context_uri, inbox: inbox }.to_json, headers: { 'Content-Type' => 'application/activity+json' })
+    2.times { ActivityPub::FetchConversationInboxWorker.new.perform(status.id, conversation.id) }
+    expect(conversation.reload.inbox_url).to eq inbox
+    expect(a_request(:get, context_uri)).to have_been_made.twice
+  end
+
+  it 'does not infer an inbox from a mismatched ID or foreign URL' do
+    receive_note
+    status = Status.find_by!(uri: note_uri)
+    conversation = status.conversation
+    [{ id: "#{context_uri}/other", inbox: 'https://remote.example/inbox' },
+     { id: context_uri, inbox: 'https://elsewhere.example/inbox' }].each do |document|
+      stub_request(:get, context_uri).to_return(body: document.to_json, headers: { 'Content-Type' => 'application/activity+json' })
+      ActivityPub::FetchConversationInboxWorker.new.perform(status.id, conversation.id)
+      expect(conversation.reload.inbox_url).to be_nil
+    end
+  end
+
+  it 'does not fetch an inbox for a missing status' do
+    receive_note
+    status = Status.find_by!(uri: note_uri)
+    ActivityPub::FetchConversationInboxWorker.new.perform(-1, status.conversation_id)
+    expect(a_request(:get, context_uri)).to have_been_made.once
+  end
+
+  it 'uses the original verified inbox if the lookup succeeds' do
+    inbox = 'https://remote.example/inbox'
+    stub_request(:get, context_uri).to_return(body: { id: context_uri, inbox: inbox }.to_json, headers: { 'Content-Type' => 'application/activity+json' })
+    receive_note
+    expect(Status.find_by!(uri: note_uri).conversation.inbox_url).to eq inbox
+    expect(ActivityPub::FetchConversationInboxWorker).not_to have_received(:perform_in)
+  end
+
+  it 'keeps retrying a restricted delivery' do
+    note['to'] = [sender.followers_url]
+    expect { receive_note }.to raise_error(HTTP::TimeoutError)
+    expect(Status.exists?(uri: note_uri)).to be false
+  end
+
+  it 'keeps retrying a conversation addressed as a recipient' do
+    note['cc'] << context_uri
+    expect { receive_note }.to raise_error(HTTP::TimeoutError)
+  end
+
+  it 'keeps retrying a cross-origin context' do
+    note['context'] = note['conversation'] = 'https://remote.example:8443/contexts/c'
+    stub_request(:get, note['context']).to_raise(HTTP::TimeoutError)
+    expect { receive_note }.to raise_error(HTTP::TimeoutError)
+  end
+
+  it 'keeps retrying a missing primary object' do
+    activity['object'] = note_uri
+    stub_request(:get, note_uri).to_raise(HTTP::TimeoutError)
+    expect { receive_note }.to raise_error(HTTP::TimeoutError)
+    expect(Status.exists?(uri: note_uri)).to be false
+  end
+
+  it 'rejects an unauthenticated actor before attempting context fetch' do
+    activity['actor'] = 'https://elsewhere.example/users/b'
+    receive_note
+    expect(Status.exists?(uri: note_uri)).to be false
+    expect(a_request(:get, context_uri)).not_to have_been_made
+  end
+
+  it 'queues distribution once even when quote lookup also fails' do
+    note['quoteUri'] = 'https://quotes.example/posts/q'
+    allow(ResolveURLService).to receive(:new).and_return(instance_double(ResolveURLService, call: nil))
+    2.times { receive_note }
+    expect(DistributionWorker).to have_received(:perform_async).with(Status.find_by!(uri: note_uri).id).once
+  end
+
+  it 'keeps the status if inbox enrichment times out again' do
+    receive_note
+    status = Status.find_by!(uri: note_uri)
+    expect { ActivityPub::FetchConversationInboxWorker.new.perform(status.id, status.conversation_id) }.to raise_error(HTTP::TimeoutError)
+    expect(status.reload.text).to eq 'A public reply'
+    expect(status.conversation.inbox_url).to be_nil
+  end
+
+  it 'leaves a previously verified conversation inbox intact' do
+    inbox = 'https://remote.example/known'
+    Conversation.create!(uri: context_uri, inbox_url: inbox)
+    receive_note
+    expect(Status.find_by!(uri: note_uri).conversation.inbox_url).to eq inbox
+    expect(a_request(:get, context_uri)).not_to have_been_made
+  end
+end
