@@ -31,6 +31,26 @@ RSpec.describe EmojiMutes::ReactionProjection do
     EmojiMutes::Repository.new(user).create(body)
   end
 
+  it 'loads silenced ids lazily for anonymous groups and refreshes them on the next page' do
+    cache!([{ 'name' => 'a', 'account_ids' => [1, 2] }, { 'name' => 'b', 'account_ids' => [1] }])
+    allow(Account).to receive(:excluded_silenced_account_ids).and_return([1], [2])
+
+    TimelineLinkLookups.for_page([], preload_emojis: true) do
+      expect(Account).not_to have_received(:excluded_silenced_account_ids)
+      2.times do
+        result = described_class.for(status)
+        expect(result.groups.pluck('account_ids')).to eq([['2']])
+        expect(result.count).to eq(1)
+      end
+      expect(Account).to have_received(:excluded_silenced_account_ids).once
+    end
+
+    TimelineLinkLookups.for_page([], preload_emojis: true) do
+      expect(described_class.for(status).groups.pluck('account_ids')).to eq([['1'], ['1']])
+    end
+    expect(Account).to have_received(:excluded_silenced_account_ids).twice
+  end
+
   it 'keeps a legacy custom cache until a hide exists, then removes only that identity' do
     alice = Fabricate(:account)
     bob = Fabricate(:account, domain: 'other.example')
