@@ -27,7 +27,7 @@ RSpec.describe ActivityPub::Activity::Create, 'remote conversation timeout' do
     # The test suite runs Sidekiq inline. Exercise the follow-up worker
     # separately so the simulated outage cannot run inside the receiver.
     allow(ThreadResolveWorker).to receive(:perform_async)
-    allow(ActivityPub::FetchConversationInboxWorker).to receive(:perform_in)
+    allow(ActivityPub::FetchConversationInboxWorker).to receive(:perform_in).and_return('scheduled')
     allow(DistributionWorker).to receive(:perform_async)
     Fabricate(:follow, account: follower, target_account: sender)
     stub_request(:get, context_uri).to_raise(HTTP::TimeoutError.new('Connect timed out after 5 seconds'))
@@ -77,7 +77,8 @@ RSpec.describe ActivityPub::Activity::Create, 'remote conversation timeout' do
   it 'does not fetch an inbox for a missing status' do
     receive_note
     status = Status.find_by!(uri: note_uri)
-    ActivityPub::FetchConversationInboxWorker.new.perform(-1, status.conversation_id)
+    status.destroy!
+    ActivityPub::FetchConversationInboxWorker.new.perform(status.id, status.conversation_id)
     expect(a_request(:get, context_uri)).to have_been_made.once
   end
 
@@ -187,5 +188,42 @@ RSpec.describe ActivityPub::Activity::Create, 'remote conversation timeout' do
     stub_request(:get, context_uri).to_return(body: { id: context_uri }.to_json, headers: { 'Content-Type' => 'application/activity+json' })
     ActivityPub::FetchConversationInboxWorker.new.perform(status.id, status.conversation_id)
     expect(status.conversation.inbox_url).to be_nil
+  end
+
+  it 'recovers a failed enqueue on duplicate Create without distributing twice' do
+    worker = ActivityPub::FetchConversationInboxWorker
+    allow(worker).to receive(:perform_in).and_raise('queue unavailable')
+    expect { receive_note }.to raise_error(RuntimeError, 'queue unavailable')
+    status = Status.find_by!(uri: note_uri)
+    allow(worker).to receive(:perform_in).and_return('scheduled')
+    expect { receive_note }.not_to change(Status, :count)
+    expect(worker).to have_received(:perform_in).twice
+    expect(DistributionWorker).to have_received(:perform_async).with(status.id).once
+  end
+
+  it 'recovers from the surviving public reply when the first was deleted' do
+    receive_note
+    first = Status.find_by!(uri: note_uri)
+    conversation = first.conversation
+    note['id'] = 'https://remote.example/posts/second'
+    receive_note
+    first.destroy!
+    inbox = 'https://remote.example/inbox'
+    stub_request(:get, context_uri).to_return(body: { id: context_uri, inbox: inbox }.to_json, headers: { 'Content-Type' => 'application/activity+json' })
+    ActivityPub::FetchConversationInboxWorker.new.perform(first.id, conversation.id)
+    expect(conversation.reload.inbox_url).to eq inbox
+  end
+
+  it 'retries temporary HTTP failures but keeps the post on a permanent error' do
+    receive_note
+    status = Status.find_by!(uri: note_uri)
+    worker = ActivityPub::FetchConversationInboxWorker.new
+    [429, 503].each do |code|
+      stub_request(:get, context_uri).to_return(status: code)
+      expect { worker.perform(status.id, status.conversation_id) }.to raise_error(Mastodon::UnexpectedResponseError)
+    end
+    stub_request(:get, context_uri).to_return(status: 404)
+    worker.perform(status.id, status.conversation_id)
+    expect(status.conversation.inbox_url).to eq('')
   end
 end

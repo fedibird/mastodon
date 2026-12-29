@@ -69,8 +69,9 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
 
       if @status.nil?
         process_status
-      elsif @options[:delivered_to_account_id].present?
-        postprocess_audience_and_deliver
+      else
+        postprocess_audience_and_deliver if @options[:delivered_to_account_id].present?
+        retry_conversation_recovery
       end
 
       # Record inbound mention/reply/quote contacts toward local accounts. Runs
@@ -682,15 +683,31 @@ class ActivityPub::Activity::Create < ActivityPub::Activity
     conversation
   end
 
+  def retry_conversation_recovery
+    uri = @object['context']
+    return unless uri.is_a?(String) && @status.public_visibility? && @status.account_id == @account.id
+    return unless deferrable_context?(uri) && @status.conversation&.uri == uri
+
+    schedule_conversation_recovery
+  end
+
   def schedule_conversation_recovery
     conversation = @status.conversation
     return unless conversation.inbox_url == ''
 
-    # Lease only after commit. A later delivery can recover an abandoned
-    # lookup without queuing a job per reply in a busy conversation.
-    return unless redis.set("activitypub:context-recovery:#{conversation.id}", '1', nx: true, ex: 300)
+    # Release only our own lease on enqueue failure. The same Create can
+    # then repair the missing job without repeating distribution.
+    key = "activitypub:context-recovery:#{conversation.id}"
+    token = SecureRandom.hex(16)
+    return unless redis.set(key, token, nx: true, ex: 300)
 
-    ActivityPub::FetchConversationInboxWorker.perform_in(1.minute, @status.id, conversation.id)
+    begin
+      queued = ActivityPub::FetchConversationInboxWorker.perform_in(1.minute, @status.id, conversation.id)
+      raise 'Conversation recovery not queued' unless queued
+    rescue StandardError
+      redis.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end", keys: [key], argv: [token])
+      raise
+    end
   end
 
   # Keep the supplied remote conversation identity. Returning nil here would
