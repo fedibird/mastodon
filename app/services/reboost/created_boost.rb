@@ -25,7 +25,6 @@ module Reboost::CreatedBoost
     return if operation.nil?
 
     enqueue_federation!(operation)
-    Reboost::Log.emit('federation_scheduled', operation_id: operation.id, gap_seconds: Reboost::FEDERATION_GAP.to_i)
   end
 
   def federation_record_for(created)

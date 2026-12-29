@@ -11,7 +11,7 @@ RSpec.describe ReblogService do
     allow(DistributionWorker).to receive(:perform_async).and_return('jid')
     allow(ActivityPub::DistributionWorker).to receive(:perform_async)
     allow(LocalNotificationWorker).to receive(:perform_async).and_return('jid')
-    allow(Reboost::FederationWorker).to receive(:perform_in).and_return('jid')
+    allow(Reboost::FederationWorker).to receive(:perform_async).and_return('jid')
   end
 
   it 'binds the request key to the original even after losing the Redis cache' do
@@ -43,7 +43,7 @@ RSpec.describe ReblogService do
       expect(original.reblogs.count).to eq 1
       expect(ReboostCooldown.remaining_seconds(account.id, original.id)).to be_positive
       expect(ActivityPub::DistributionWorker).to have_received(:perform_async).with(boost.id)
-      expect(Reboost::FederationWorker).not_to have_received(:perform_in)
+      expect(Reboost::FederationWorker).not_to have_received(:perform_async)
     end
 
     it 'returns the same boost when repeated' do
@@ -67,7 +67,7 @@ RSpec.describe ReblogService do
         expect(account.statuses.where(reblog_of_id: original.id).count).to eq 1
         expect(original.reload.reblogs_count).to eq 1
         expect(replacement.visibility).to eq 'private'
-        expect(Reboost::FederationWorker).to have_received(:perform_in)
+        expect(Reboost::FederationWorker).to have_received(:perform_async)
         expect(ActivityPub::DistributionWorker).to have_received(:perform_async).with(first.id)
         expect(ActivityPub::DistributionWorker).not_to have_received(:perform_async).with(replacement.id)
       end
@@ -219,7 +219,7 @@ RSpec.describe ReblogService do
 
         expect(retried.id).to eq created_id
         expect(account.statuses.where(reblog_of_id: original.id).count).to eq 1
-        expect(Reboost::FederationWorker).to have_received(:perform_in).with(Reboost::FEDERATION_GAP, operation.id)
+        expect(Reboost::FederationWorker).to have_received(:perform_async).with(operation.id)
       end
     end
 
@@ -331,7 +331,7 @@ RSpec.describe ReblogService do
         operation = ReboostOperation.find_by!(new_status_id: replacement.id)
         expect(operation.removal_finished_at).to be_present
         expect(operation.state).to eq 'federating'
-        expect(Reboost::FederationWorker).to have_received(:perform_in).with(Reboost::FEDERATION_GAP, operation.id)
+        expect(Reboost::FederationWorker).to have_received(:perform_async).with(operation.id)
       end
     end
 
@@ -614,6 +614,7 @@ RSpec.describe ReblogService do
     end
 
     it 'sends the saved Undo when recovery is cancelled after the old boost was removed' do
+      allow(Reboost::FederationWorker).to receive(:perform_async).and_call_original
       Fabricate(:account, domain: 'remote.example', inbox_url: 'https://remote.example/inbox', protocol: :activitypub).follow!(account)
       allow(ActivityPub::DeliveryWorker).to receive(:push_bulk)
       stop_after_removing!(first)
@@ -720,6 +721,7 @@ RSpec.describe ReblogService do
     end
 
     it 'sends the saved Undo when the removed boost was kept for a report' do
+      allow(Reboost::FederationWorker).to receive(:perform_async).and_call_original
       allow(ActivityPub::DeliveryWorker).to receive(:push_bulk)
       first.discard
       operation = stranded_operation
@@ -785,7 +787,7 @@ RSpec.describe ReblogService do
 
     it 'resumes an unenqueued replacement without the same idempotency key' do
       calls = 0
-      allow(Reboost::FederationWorker).to receive(:perform_in) do
+      allow(Reboost::FederationWorker).to receive(:perform_async) do
         calls += 1
         raise Redis::BaseConnectionError if calls == 1
 
@@ -808,7 +810,7 @@ RSpec.describe ReblogService do
 
     it 'schedules federation on a retry when the first enqueue failed' do
       calls = 0
-      allow(Reboost::FederationWorker).to receive(:perform_in) do
+      allow(Reboost::FederationWorker).to receive(:perform_async) do
         calls += 1
         raise Redis::BaseConnectionError if calls == 1
 
@@ -827,6 +829,7 @@ RSpec.describe ReblogService do
     end
 
     it 'delivers a saved Undo when a pending operation can no longer finish' do
+      allow(Reboost::FederationWorker).to receive(:perform_async).and_call_original
       allow(ActivityPub::DeliveryWorker).to receive(:push_bulk)
       first.discard
       operation = ReboostOperation.create!(
@@ -858,7 +861,6 @@ RSpec.describe ReblogService do
     end
 
     it 'resumes a keyed pending operation instead of treating it as a duplicate' do
-      allow(Reboost::FederationWorker).to receive(:perform_async).and_return('jid')
       boost = described_class.new.call(account, original)
       boost.discard
       operation = ReboostOperation.create!(
@@ -883,7 +885,7 @@ RSpec.describe ReblogService do
         expect(operation.reload.state).to eq 'federating'
         expect(operation.new_status_id).to eq result.id
         expect(operation.undo_payload).to be_present
-        expect(Reboost::FederationWorker).to have_received(:perform_in).with(Reboost::FEDERATION_GAP, operation.id)
+        expect(Reboost::FederationWorker).to have_received(:perform_async).with(operation.id)
         expect(ActivityPub::DistributionWorker).not_to have_received(:perform_async).with(result.id)
       end
     end
@@ -906,7 +908,6 @@ RSpec.describe ReblogService do
     end
 
     it 'removes an unannounced replacement when mention processing fails' do
-      allow(Reboost::FederationWorker).to receive(:perform_async).and_return('jid')
       allow_any_instance_of(Reboost::Placement).to receive(:before_operation_link!).and_wrap_original do |method, created|
         raise Mastodon::ValidationError, 'mentions failed' if created.reblog_of_id == original.id && created.id != first.id
 
@@ -923,6 +924,7 @@ RSpec.describe ReblogService do
     end
 
     it 'does not commit a replacement after cancellation takes the placement lock' do
+      allow(Reboost::FederationWorker).to receive(:perform_async).and_call_original
       first.discard
       operation = ReboostOperation.create!(
         account: account,
@@ -952,7 +954,6 @@ RSpec.describe ReblogService do
     end
 
     it 'keeps the saved Undo when the replacement cannot be created' do
-      allow(Reboost::FederationWorker).to receive(:perform_async).and_return('jid')
       described_class.new.call(account, original)
       allow_any_instance_of(Reboost::Placement).to receive(:create_reblog!).and_raise(Mastodon::ValidationError, 'nope')
 
@@ -999,7 +1000,6 @@ RSpec.describe ReblogService do
     end
 
     it 'fails the same pending operation when the replacement cannot be created' do
-      allow(Reboost::FederationWorker).to receive(:perform_async).and_return('jid')
       boost = described_class.new.call(account, original)
       boost.discard
       operation = ReboostOperation.create!(
@@ -1058,7 +1058,7 @@ RSpec.describe ReblogService do
         expect(operation.reload).to have_attributes(state: 'federating', new_status_id: created.id)
         expect(DistributionWorker).to have_received(:perform_async).with(created.id)
         expect(LocalNotificationWorker).to have_received(:perform_async).with(account.id, created.id, 'Status', 'reblog')
-        expect(Reboost::FederationWorker).to have_received(:perform_in).with(Reboost::FEDERATION_GAP, operation.id).once
+        expect(Reboost::FederationWorker).to have_received(:perform_async).with(operation.id).once
         @limited_member_ids = [member_a.id, member_b.id]
         created.mentions
       end
@@ -1089,7 +1089,7 @@ RSpec.describe ReblogService do
         expect(operation.reload).to have_attributes(state: 'federating', new_status_id: created.id)
         expect(DistributionWorker).to have_received(:perform_async).with(created.id)
         expect(LocalNotificationWorker).to have_received(:perform_async).with(account.id, created.id, 'Status', 'reblog')
-        expect(Reboost::FederationWorker).to have_received(:perform_in).with(Reboost::FEDERATION_GAP, operation.id).once
+        expect(Reboost::FederationWorker).to have_received(:perform_async).with(operation.id).once
         operation
       end
     end
@@ -1116,7 +1116,7 @@ RSpec.describe ReblogService do
 
         expect(operation.reload).to have_attributes(state: 'federating', new_status_id: created_id)
         expect(account.statuses.where(reblog_of_id: original.id).pluck(:id)).to eq [created_id]
-        expect(Reboost::FederationWorker).to have_received(:perform_in).with(Reboost::FEDERATION_GAP, operation.id).once
+        expect(Reboost::FederationWorker).to have_received(:perform_async).with(operation.id).once
         operation
       end
     end

@@ -1,9 +1,17 @@
 # frozen_string_literal: true
 
+require_relative 'delivery_attempt'
+
 class Mastodon::SidekiqMiddleware
   BACKTRACE_LIMIT = 3
 
-  def call(*, &block)
+  def call(*args, &block)
+    Mastodon::DeliveryAttempt.wrap(args[1]) { process_job(&block) }
+  end
+
+  private
+
+  def process_job(&block)
     UserPreferences::RevisionMemo.scope do
       Chewy.strategy(:custom_sidekiq, &block)
     rescue Mastodon::HostValidationError
@@ -15,8 +23,6 @@ class Mastodon::SidekiqMiddleware
   ensure
     clean_up_sockets!
   end
-
-  private
 
   def limit_backtrace_and_raise(exception)
     exception.set_backtrace(exception.backtrace.first(BACKTRACE_LIMIT)) unless ENV['BACKTRACE']
@@ -62,5 +68,13 @@ class Mastodon::SidekiqMiddleware
   def clean_up_statsd_socket!
     Thread.current[:statsd_socket]&.close
     Thread.current[:statsd_socket] = nil
+  end
+end
+
+# Loaded before the CLI constructs the server capsules.
+if ENV['SIDEKIQ_INGRESS_STARTUP_LIMIT'] == 'true'
+  Sidekiq.configure_server do |config|
+    require_relative 'ingress_startup_fetch'
+    Mastodon::IngressStartupFetch.install!(config)
   end
 end
