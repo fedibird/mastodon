@@ -72,6 +72,8 @@ files = %w(
   spec/services/expiry_serializer_followup_spec.rb
   spec/services/fetch_link_card_twitter_spec.rb
   spec/services/follow_import/load_snapshot_spec.rb
+  spec/services/group_creation_icons/storage_spec.rb
+  spec/services/group_creation_icons/swift_integration_spec.rb
   spec/services/remove_status_service_spec.rb
   spec/workers/digest_mailer_worker_spec.rb
   spec/workers/scheduler/online_activity_scheduler_spec.rb
