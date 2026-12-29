@@ -18,6 +18,46 @@ RSpec.describe 'WebUI token binding', type: :request do
     get path, headers: { 'Authorization' => "Bearer #{credential}" }, env: { WebUiDomains::Middleware::CONTEXT_KEY => context }
   end
 
+  it 'preserves entrance and activation checks when enabling draft sync on an existing session' do
+    previous = token
+    Setting.post_draft_sync = true
+    Setting.post_draft_sync_testers = user.id.to_s
+
+    expect(PostDrafts::WebSession.prepare(activation).enabled).to be true
+    replacement = activation.reload.access_token
+    expect(replacement.scopes.to_s.split).to include('read:post_drafts', 'write:post_drafts')
+    expect(replacement.requires_session).to be true
+    expect(replacement.refresh_token).to be_nil
+    api_request('one.web.example.org', replacement.token)
+    expect(response).to have_http_status(200)
+    api_request('one.web.example.org', previous.token)
+    expect(response).to have_http_status(401)
+    %w(two.web.example.org web.example.org).each do |host|
+      api_request(host, replacement.token)
+      expect(response).to have_http_status(401)
+    end
+    activation.delete
+    api_request('one.web.example.org', replacement.token)
+    expect(response).to have_http_status(401)
+  end
+
+  it 'removes the replacement on logout even when the legacy session was loaded before rotation' do
+    legacy = Fabricate(:session_activation, user: user, session_id: 'legacy')
+    logout = SessionActivation.find(legacy.id)
+    expect(logout.access_token.id).to eq legacy.access_token_id
+    Setting.post_draft_sync = true
+    Setting.post_draft_sync_testers = user.id.to_s
+
+    expect(PostDrafts::WebSession.prepare(legacy).enabled).to be true
+    replacement = legacy.reload.access_token
+    api_request('web.example.org', replacement.token)
+    expect(response).to have_http_status(200)
+    logout.destroy!
+    api_request('web.example.org', replacement.token)
+    expect(response).to have_http_status(401)
+    expect(Doorkeeper::AccessToken.exists?(replacement.id)).to be false
+  end
+
   it 'accepts only the issuing entrance, including after the gate closes' do
     expect(token.requires_session).to be true
     expect(token.refresh_token).to be_nil

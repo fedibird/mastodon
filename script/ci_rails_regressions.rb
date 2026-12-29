@@ -58,6 +58,7 @@ files = %w(
   spec/models/custom_emoji_size_spec.rb
   spec/models/enum_compatibility_spec.rb
   spec/models/media_attachment_cache_buster_spec.rb
+  spec/models/session_activation_spec.rb
   spec/models/user_otp_spec.rb
   spec/models/webauthn_credentials_spec.rb
   spec/policies/status_policy_spec.rb
@@ -67,6 +68,9 @@ files = %w(
   spec/requests/api/v1/fedibird/emoji_mutes_spec.rb
   spec/requests/api/v1/timelines/page_link_lookups_spec.rb
   spec/requests/statsd_instrumentation_spec.rb
+  spec/requests/web_ui_domains_session_spec.rb
+  spec/requests/web_ui_domains_token_spec.rb
+  spec/serializers/initial_state_serializer_spec.rb
   spec/serializers/rss/tag_serializer_spec.rb
   spec/serializers/web/admin_notification_title_spec.rb
   spec/serializers/web/notification_serializer_spec.rb
@@ -82,6 +86,8 @@ files = %w(
   spec/services/expiry_serializer_followup_spec.rb
   spec/services/fetch_link_card_twitter_spec.rb
   spec/services/follow_import/load_snapshot_spec.rb
+  spec/services/post_drafts/feature_spec.rb
+  spec/services/post_drafts/web_session_spec.rb
   spec/services/group_creation_icons/storage_spec.rb
   spec/services/group_creation_icons/swift_integration_spec.rb
   spec/services/remove_status_service_spec.rb

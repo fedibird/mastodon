@@ -73,6 +73,66 @@ RSpec.describe 'WebUI isolated entrances', type: :request do
     [Web::PushSubscription.find(JSON.parse(response.body).fetch('id')), headers]
   end
 
+  it 'restores the entrance if another tab rotates immediately after the session SELECT' do
+    log_in(alice, first)
+    other_tab = alice.session_activations.reload.sole
+    old_id = other_tab.access_token_id
+    Setting.post_draft_sync = true
+    Setting.post_draft_sync_testers = alice.id.to_s
+    rotated = false
+    rotate = lambda do |*args|
+      query = args.last.fetch(:sql)
+      next if rotated || !query.match?(/SELECT .* FROM "session_activations" .*"session_id" .*"issued_origin"/i)
+
+      rotated = true
+      expect(PostDrafts::WebSession.prepare(other_tab).enabled).to be true
+    end
+
+    meta = ActiveSupport::Notifications.subscribed(rotate, 'sql.active_record') { state }
+    expect(rotated).to be true
+    expect(other_tab.reload.access_token_id).not_to eq old_id
+    expect(meta.fetch('access_token')).to eq other_tab.token
+  end
+
+  it 'keeps the linked web push subscription usable after a draft scope rotation' do
+    allow(Rails.configuration.x).to receive(:vapid_public_key).and_return('shared-key')
+    subscription, headers = subscribe(first)
+    previous_id = subscription.access_token_id
+    Setting.post_draft_sync = true
+    Setting.post_draft_sync_testers = alice.id.to_s
+
+    credential = state.fetch('access_token')
+    expect(subscription.reload.access_token_id).not_to eq previous_id
+    expect(subscription.access_token_id).to eq alice.session_activations.reload.sole.access_token_id
+    put "/api/web/push_subscriptions/#{subscription.id}", params: { data: { policy: 'none' } },
+        headers: headers.merge('Authorization' => "Bearer #{credential}"), as: :json
+    expect(response).to have_http_status(:ok)
+    expect(subscription.reload.data['policy']).to eq 'none'
+  end
+
+  it 'rejects a stale push registration if the grant rotated just after authentication' do
+    allow(Rails.configuration.x).to receive(:vapid_public_key).and_return('shared-key')
+    subscription, headers = subscribe(first)
+    other_tab = alice.session_activations.reload.sole
+    Setting.post_draft_sync = true
+    Setting.post_draft_sync_testers = alice.id.to_s
+
+    allow(Api::Web::PushSubscriptionsController).to receive(:new).and_wrap_original do |build, *args|
+      build.call(*args).tap do |controller|
+        allow(controller).to receive(:require_active_session).and_wrap_original do |check|
+          check.call
+          expect(PostDrafts::WebSession.prepare(other_tab).enabled).to be true
+        end
+      end
+    end
+
+    params = { subscription: { endpoint: "https://push.example.org/new", keys: { auth: 'auth', p256dh: 'key' } } }
+    post '/api/web/push_subscriptions', params: params, headers: headers, as: :json
+    expect(response).to have_http_status(:unauthorized)
+    expect(subscription.reload.access_token_id).to eq other_tab.reload.access_token_id
+    expect(other_tab.web_push_subscription_id).to eq subscription.id
+  end
+
   it 'shares a VAPID public key but isolates subscriptions, bearer credentials and updates' do
     allow(Rails.configuration.x).to receive(:vapid_public_key).and_return('shared-key')
     a, = subscribe(first)

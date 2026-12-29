@@ -15,8 +15,12 @@ module WebUiDomains
       id ||= @warden.raw_session['auth_id'] unless @origin
       return unless id.is_a?(String) && id.present?
 
-      activation = user.session_activations.find_by(session_id: id, issued_origin: @origin)
-      return activation unless @origin
+      sessions = user.session_activations
+      return sessions.find_by(session_id: id, issued_origin: nil) unless @origin
+
+      # Read the activation and grant in one snapshot. A second SELECT could
+      # see the old grant revoked after another tab rotated the session.
+      activation = sessions.eager_load(:access_token).find_by(session_id: id, issued_origin: @origin)
       return unless activation&.access_token&.requires_session?
       return unless activation.access_token.resource_owner_id == user.id && activation.access_token.accessible?
 

@@ -6,8 +6,26 @@ class Api::Web::PushSubscriptionsController < Api::Web::BaseController
   before_action :set_push_subscription, only: :update
 
   def create
-    active_session = current_session
+    # Serialize with grant rotation. A request authenticated before the
+    # rotation must not install a subscription tied to a stale grant.
+    session = current_session
+    push_subscription = SessionActivation.transaction do
+      active_session = current_user.session_activations.lock.find_by(id: session.id, issued_origin: session.issued_origin, access_token_id: session.access_token_id)
+      replace_subscription(active_session) if active_session
+    end
+    return head :unauthorized unless push_subscription
 
+    render json: push_subscription, serializer: REST::WebPushSubscriptionSerializer
+  end
+
+  def update
+    @push_subscription.update!(data: data_params)
+    render json: @push_subscription, serializer: REST::WebPushSubscriptionSerializer
+  end
+
+  private
+
+  def replace_subscription(active_session)
     unless active_session.web_push_subscription.nil?
       active_session.web_push_subscription.destroy!
       active_session.update!(web_push_subscription: nil)
@@ -34,16 +52,8 @@ class Api::Web::PushSubscriptionsController < Api::Web::BaseController
     )
 
     active_session.update!(web_push_subscription: push_subscription)
-
-    render json: push_subscription, serializer: REST::WebPushSubscriptionSerializer
+    push_subscription
   end
-
-  def update
-    @push_subscription.update!(data: data_params)
-    render json: @push_subscription, serializer: REST::WebPushSubscriptionSerializer
-  end
-
-  private
 
   def require_active_session
     head :unauthorized unless current_session

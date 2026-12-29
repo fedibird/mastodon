@@ -15,11 +15,11 @@ class CheckSettingsServiceCatalogTest < Minitest::Test
   def test_real_catalog_passes_without_booting_rails
     output, status = run_check(CATALOG)
     assert status.success?, output
-    assert_match(/entries: 280/, output)
+    assert_match(/entries: 282\b/, output)
     assert_match(/duplicate keys: 0/, output)
-    assert_match(/"site"\s*=>\s*54\b/, output)
+    assert_match(/"site"\s*=>\s*56\b/, output)
     assert_match(/"inferred"\s*=>\s*23\b/, output)
-    assert_match(/"verified"\s*=>\s*254\b/, output)
+    assert_match(/"verified"\s*=>\s*256\b/, output)
     assert_match(/unresolved_entries: 3/, output)
     assert_match(/unresolved_questions: 6/, output)
     assert_match(/not treated as successes|unresolved/, output)
@@ -145,6 +145,21 @@ class CheckSettingsServiceCatalogTest < Minitest::Test
     output, status = run_check(write_catalog(catalog))
     refute status.success?, output
     assert_match(/catalog drift user\.default_privacy/, output)
+  end
+
+  def test_draft_sync_is_opt_in_and_not_a_user_preference
+    catalog = YAML.safe_load(File.read(CATALOG), aliases: true)
+    defaults = YAML.safe_load(File.read(File.join(ROOT, 'config/settings.yml')), aliases: true).fetch('defaults')
+
+    { 'post_draft_sync' => false, 'post_draft_sync_testers' => '' }.each do |key, default|
+      setting = entry(catalog, "site.#{key}")
+      assert_equal default, defaults.fetch(key)
+      assert_equal 'site', setting['disposition']
+      assert_equal 'verified', setting['audit_status']
+      assert_equal 'admin', setting['read_policy']
+      assert_equal 'not_writable', setting['write_policy']
+      assert_includes setting['read_sources'], 'app/services/post_drafts/feature.rb'
+    end
   end
 
   def test_reviewed_rss_and_group_site_settings
