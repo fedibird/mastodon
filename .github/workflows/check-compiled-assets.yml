@@ -32,12 +32,6 @@ jobs:
           - rails: production
             without: development:test
             ruby: '3.4.13'
-          - rails: test
-            without: development:production
-            ruby: '3.2.8'
-          - rails: production
-            without: development:test
-            ruby: '3.2.8'
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:18

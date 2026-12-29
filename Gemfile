@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 source 'https://rubygems.org'
-ruby '>= 3.2.0', '< 4.1.0'
+ruby '>= 3.3.0', '< 4.1.0'
 
 gem 'pkg-config', '~> 1.4'
 

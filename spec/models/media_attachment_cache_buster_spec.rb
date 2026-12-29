@@ -66,6 +66,20 @@ RSpec.describe MediaAttachment do
     expect(described_class.exists?(id)).to be true
   end
 
+  it 'does not enqueue an attachment ID when the deletion is rolled back' do
+    allow(CacheBuster).to receive(:media_endpoint).and_return('https://media.example.org/evict')
+    id = media.id
+    expect(MediaCachePurgeWorker).not_to receive(:perform_async)
+    expect(CacheBusterWorker).not_to receive(:push_bulk)
+
+    described_class.transaction(requires_new: true) do
+      media.destroy!
+      raise ActiveRecord::Rollback
+    end
+
+    expect(described_class.exists?(id)).to be true
+  end
+
   it 'keeps existing deployments opt-in' do
     allow(CacheBuster).to receive(:media_enabled?).and_return(false)
     expect(CacheBusterWorker).not_to receive(:push_bulk)
