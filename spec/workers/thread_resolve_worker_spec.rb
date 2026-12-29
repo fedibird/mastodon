@@ -85,7 +85,7 @@ RSpec.describe ThreadResolveWorker do
       stub_request(:get, actor).to_return(body: document.to_json, headers: { 'Content-Type' => 'application/activity+json' })
       stub_request(:get, %r{https://remote.example/.well-known/webfinger}).to_return(status: 429)
       expect(ActivityPub::FetchRemoteAccountService.new.call(actor)).to be_nil
-      expect { resolve }.to raise_error(FetchResourceService::TemporaryError, 'HTTP 429')
+      expect { resolve }.to raise_error(FetchResourceService::TemporaryError, 'HTTP 429') { |error| expect(error.cause).to be_nil }
     end
   end
 end

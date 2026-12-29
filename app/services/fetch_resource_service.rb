@@ -8,7 +8,7 @@ class FetchResourceService < BaseService
   class TemporaryError < StandardError; end
 
   def self.check_temporary_failure!(code)
-    raise TemporaryError, "HTTP #{code}" if [408, 429].include?(code) || ((500..599).cover?(code) && code != 501)
+    raise TemporaryError, "HTTP #{code}", cause: nil if [408, 429].include?(code) || ((500..599).cover?(code) && code != 501)
   end
 
   attr_reader :response_code
