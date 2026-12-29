@@ -47,7 +47,8 @@ RSpec.describe 'Anonymous tag timeline page cache' do
     expect(body_as_json.pluck(:id)).to eq([hidden.id.to_s])
     get path
     expect(TimelineLinkLookups).to have_received(:for_page).twice
-    TagAccountMute.create!(tag: tag, account: hidden.account)
+    TagAccountMute.create!(tag_id: tag.id, account_id: hidden.account_id)
+    expect(tag.mute_accounts.exists?(hidden.account_id)).to be(true)
     get path
     expect(body_as_json).to eq([])
     expect(response.headers['Link']).to be_nil
