@@ -56,9 +56,17 @@ describe 'Public' do
 
       context 'with local param' do
         let(:params) { { local: true } }
-        let(:expected_statuses) { [local_status, media_status] }
+        let(:expected_statuses) { [] }
 
         it_behaves_like 'a successful request to the public timeline'
+
+        context 'with a supported mobile application' do
+          let(:application) { Fabricate(:application, name: 'Mastodon for iOS') }
+          let(:token) { Fabricate(:accessible_access_token, resource_owner_id: user.id, scopes: scopes, application: application) }
+          let(:expected_statuses) { [local_status, media_status] }
+
+          it_behaves_like 'a successful request to the public timeline'
+        end
       end
 
       context 'with remote param' do
@@ -98,7 +106,7 @@ describe 'Public' do
 
     context 'when the instance does not allow public preview' do
       before do
-        Form::AdminSettings.new(timeline_preview: false).save
+        Setting.timeline_preview = false
       end
 
       it_behaves_like 'forbidden for wrong scope', 'profile'

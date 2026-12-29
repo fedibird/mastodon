@@ -81,7 +81,13 @@ RSpec.describe PublicFeed, type: :model do
       let!(:local_status)   { Fabricate(:status, account: local_account) }
       let!(:remote_status)  { Fabricate(:status, account: remote_account) }
 
-      subject { described_class.new(viewer, local: true).get(20).map(&:id) }
+      let(:application) { Fabricate.build(:application, name: 'Mastodon for iOS') }
+
+      subject { described_class.new(viewer, local: true, application: application).get(20).map(&:id) }
+
+      it 'keeps the local feed disabled for ordinary clients' do
+        expect(described_class.new(nil, local: true).get(20)).to be_empty
+      end
 
       context 'without a viewer' do
         let(:viewer) { nil }
