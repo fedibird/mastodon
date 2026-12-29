@@ -365,7 +365,7 @@ const changeBlock = (id, intent) => (dispatch, getState) => {
     }
   };
 
-  api(getState).post(`/api/v1/accounts/${id}/${intent}`).then(
+  return api(getState).post(`/api/v1/accounts/${id}/${intent}`).then(
     response => settle(blocking ? blockAccountSuccess(response.data, getState().get('statuses')) : unblockAccountSuccess(response.data)),
     error => settle(blocking ? blockAccountFail(id, error) : unblockAccountFail(id, error)),
   );
