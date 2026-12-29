@@ -43,6 +43,10 @@ RSpec.describe 'Anonymous tag timeline page cache' do
     get path
     expect(body_as_json.size).to eq(2)
     removed.tags.delete(tag)
+    get path
+    expect(body_as_json.pluck(:id)).to eq([hidden.id.to_s])
+    get path
+    expect(TimelineLinkLookups).to have_received(:for_page).twice
     TagAccountMute.create!(tag: tag, account: hidden.account)
     get path
     expect(body_as_json).to eq([])
@@ -78,7 +82,7 @@ RSpec.describe 'Anonymous tag timeline page cache' do
     reset!
     get path
     expect(response.body).to eq(original)
-    expect(TimelineLinkLookups).to have_received(:for_page).exactly(5).times
+    expect(TimelineLinkLookups).to have_received(:for_page).exactly(4).times
   end
 
   it 'checks preview access before a cache hit' do

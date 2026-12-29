@@ -15,7 +15,7 @@ class Api::V1::Timelines::TagController < Api::BaseController
       cache_if_unauthenticated!
     end
 
-    render_timeline_page(cache, 'anonymous_page.tag_feed', preload_emojis: cache.present?)
+    render_timeline_page(cache, 'anonymous_page.tag_feed', preload_emojis: cache.present?, skip_empty: true)
   end
 
   private

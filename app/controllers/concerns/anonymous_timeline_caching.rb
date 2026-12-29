@@ -15,7 +15,7 @@ module AnonymousTimelineCaching
     !(request.authorization.present? || whitelist_mode? || doorkeeper_token || user_signed_in? || current_user || current_account || compact?)
   end
 
-  def render_timeline_page(cache, event, preload_emojis: false)
+  def render_timeline_page(cache, event, preload_emojis: false, skip_empty: false)
     page = cache&.read
     ActiveSupport::Notifications.instrument(event, hit: page.present?) if cache
 
@@ -27,6 +27,7 @@ module AnonymousTimelineCaching
 
     @statuses = load_statuses
     @page_ids = @statuses.map(&:id)
+    return render_statuses if skip_empty && @statuses.empty?
 
     TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, preload_emojis: preload_emojis) do
       cache&.prepare(@statuses)
