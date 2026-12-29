@@ -38,6 +38,9 @@ files = %w(
   spec/lib/emoji_mutes/reaction_projection_spec.rb
   spec/lib/filter_matches_body_limit_spec.rb
   spec/lib/language_detector_spec.rb
+  spec/lib/private_address_check_spec.rb
+  spec/lib/request_spec.rb
+  spec/lib/request_transport_spec.rb
   spec/lib/connection_pool/shared_connection_pool_spec.rb
   spec/lib/mastodon/sidekiq7_timestamps_spec.rb
   spec/lib/vite/development_spec.rb
@@ -68,10 +71,13 @@ files = %w(
   spec/services/expiry_activity_regression_spec.rb
   spec/services/expiry_delete_ordering_spec.rb
   spec/services/expiry_delete_regression_spec.rb
+  spec/services/external_bridge/rss_fetch_spec.rb
+  spec/services/external_bridge/rss_receive_limit_spec.rb
   spec/services/expiry_serializer_followup_spec.rb
   spec/services/follow_import/load_snapshot_spec.rb
   spec/services/remove_status_service_spec.rb
   spec/workers/digest_mailer_worker_spec.rb
+  spec/workers/media_cache_purge_worker_spec.rb
 )
 
 def verify_regressions(files, settings = {})
