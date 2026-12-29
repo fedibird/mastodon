@@ -16,3 +16,11 @@
 3. 問題時は変数を外し、標準手順でWebを以前の構成へ戻す。切替後はこのキーを参照しない。DB移行やRedis全体の消去は不要。
 
 回帰試験は `bundle exec rspec spec/requests/api/v1/timelines/anonymous_public_cache_spec.rb` で実行する。
+
+## タグタイムライン
+
+`FEDIBIRD_TAG_TIMELINE_CACHE=true` で未認証の `GET /api/v1/timelines/tag/:id` 先頭を独立して有効にする。既定は無効。対象クエリ、認証除外、no-store、期限、公開状態とプロフィールの再照合は連合欄と同じ。タグIDで分離し、通常のTagFeedで各投稿のタグ所属・タグごとの投稿者除外を再確認する。引用元自体には同じタグを要求せず、返信も含め公開状態を確認する。ブーストが含まれるページは保存しない。
+
+`anonymous_page.tag_feed` の hit を観測し、タグ別のキー増加、追加SQL、対象外クエリ、タグ解除・投稿者除外・プレビュー禁止を確認する。障害時に古い本文を返すプロキシ設定のまま有効にしない。異常時はこの変数だけを外す。
+
+`bundle exec rspec spec/requests/api/v1/timelines/anonymous_tag_cache_spec.rb`
