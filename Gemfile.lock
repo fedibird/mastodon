@@ -488,9 +488,8 @@ GEM
     nio4r (2.7.5)
     nokogiri (1.19.7-x86_64-linux-gnu)
       racc (~> 1.4)
-    oj (3.16.13)
+    oj (3.17.8)
       bigdecimal (>= 3.0)
-      ostruct (>= 0.2)
     omniauth (2.4.3)
       hashie (>= 3.5.2)
       logger
