@@ -294,6 +294,43 @@ RSpec.describe ActivityPub::ProcessStatusUpdateService, type: :service do # rubo
       expect(status.tags.reload.map(&:name)).to eq %w(hoge)
     end
 
+    context 'when a mention needs a remote account lookup' do
+      let(:href) { 'https://remote.example/users/new' }
+      let(:fetcher) { instance_double(ActivityPub::FetchRemoteAccountService) }
+      let(:fetched) { Fabricate(:account, domain: 'remote.example', uri: href) }
+
+      before do
+        payload[:tag] = [{ type: 'Mention', href: href }]
+        allow(ActivityPub::FetchRemoteAccountService).to receive(:new).and_return(fetcher)
+        allow(fetcher).to receive(:call).with(href).and_return(fetched)
+        allow(ActivityPub::TagManager.instance).to receive(:uri_to_resource).and_call_original
+        allow(ActivityPub::TagManager.instance).to receive(:uri_to_resource).with(href, Account).and_return(nil)
+      end
+
+      it 'resolves the mention without passing an unsupported request identifier' do
+        subject.call(status, json, json, request_id: 'update-test')
+
+        expect(fetcher).to have_received(:call).with(href).once
+        expect(status.active_mentions.reload.map(&:account_id)).to eq [fetched.id]
+      end
+
+      it 'keeps an unaddressed account outside the limited audience' do
+        status.update!(visibility: :limited)
+        subject.call(status, json, json, request_id: 'update-test')
+
+        expect(fetcher).to have_received(:call).with(href).once
+        expect(status.mentions.find_by(account: fetched)).to be_nil
+      end
+
+      it 'still edits the post when the account cannot be fetched' do
+        allow(fetcher).to receive(:call).with(href).and_return(nil)
+        subject.call(status, json, json, request_id: 'update-test')
+
+        expect(status.reload.text).to include('Hello universe')
+        expect(status.active_mentions).to be_empty
+      end
+    end
+
     it 'adds a mention and silences one that was removed' do
       Fabricate(:mention, status: status, account: alice)
       Fabricate(:mention, status: status, account: bob)

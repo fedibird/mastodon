@@ -20,6 +20,9 @@
 #
 
 class KeywordSubscribe < ApplicationRecord
+  PATTERN_CACHE = KeywordSubscribe::PatternCache.new
+  private_constant :PATTERN_CACHE
+
   belongs_to :account, inverse_of: :keyword_subscribes, required: true
   belongs_to :list, optional: true
 
@@ -100,27 +103,12 @@ class KeywordSubscribe < ApplicationRecord
     Rails.logger.warn("[KeywordSubscribe] regexp timeout id=#{id} account_id=#{account_id} list_id=#{list_id || 'nil'} phase=#{phase} error=#{error.class}")
   end
 
-  # Cached per keyword list, case option, and matching options, so one status
-  # compared against many subscriptions does not rebuild the same pattern, and a
-  # changed attribute cannot be served from the cache.
-  def pattern_for(keywords)
-    @patterns ||= {}
-    @patterns[[keywords, ignorecase, match_hashtags?, match_urls?]] ||= pattern_builder.call(keywords)
-  end
+  def pattern_for(words)
+    options = { ignorecase: ignorecase, match_hashtags: match_hashtags?, match_urls: match_urls? }
 
-  # An option adds a branch for the segments it introduces into the prepared
-  # string. The body branch stays the legacy pattern either way, so no option
-  # changes how ordinary body text is matched.
-  def pattern_builder
-    KeywordSubscribe::PatternBuilder.new(
-      ignorecase: ignorecase,
-      match_hashtags: match_hashtags?,
-      match_urls: match_urls?
-    )
-  end
-
-  def split_keywords(words)
-    words.to_s.split(',')
+    PATTERN_CACHE.fetch(words, **options) do |source|
+      KeywordSubscribe::PatternBuilder.new(**options).call(source.split(','))
+    end
   end
 
   def keyword_normalization(val)
@@ -132,7 +120,7 @@ class KeywordSubscribe < ApplicationRecord
   def to_regexp(words)
     return Regexp.new(words, ignorecase, timeout: KeywordSubscribe::PatternBuilder::MATCH_TIMEOUT) if regexp
 
-    pattern_for(split_keywords(words))
+    pattern_for(words)
   end
 
   def validate_keyword_regexp_syntax

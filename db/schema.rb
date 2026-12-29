@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_21_060000) do
+ActiveRecord::Schema.define(version: 2026_12_28_081100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -2018,6 +2018,15 @@ create_table "managed_groups", force: :cascade do |t|
     t.index ["key_id"], name: "index_one_time_keys_on_key_id"
   end
 
+  create_table "online_activity_minutes", id: false, force: :cascade do |t|
+    t.bigint "minute", null: false
+    t.integer "streaming", null: false
+    t.integer "api", null: false
+    t.integer "reading", null: false
+    t.integer "interaction", null: false
+    t.index ["minute"], name: "index_online_activity_minutes_on_minute", unique: true
+  end
+
   create_table "personal_emoji_sets", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.jsonb "categories", default: [], null: false
@@ -2463,6 +2472,7 @@ create_table "managed_groups", force: :cascade do |t|
     t.datetime "created_at", default: -> { "now()" }, null: false
     t.datetime "updated_at", default: -> { "now()" }, null: false
     t.index ["account_id", "status_id"], name: "index_status_pins_on_account_id_and_status_id", unique: true
+    t.index ["status_id"], name: "index_status_pins_on_status_id"
   end
 
   create_table "status_references", force: :cascade do |t|
@@ -2471,6 +2481,7 @@ create_table "managed_groups", force: :cascade do |t|
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
     t.index ["status_id", "target_status_id"], name: "index_status_references_on_status_id_and_target_status_id", unique: true
+    t.index ["target_status_id"], name: "index_status_references_on_target_status_id"
   end
 
   create_table "status_stats", force: :cascade do |t|
