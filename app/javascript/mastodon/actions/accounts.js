@@ -350,7 +350,7 @@ export function unsubscribeAccountFail(id, error) {
 const changeBlock = (id, intent) => (dispatch, getState) => {
   if (blockInFlight(getState(), id)) {
     dispatch({ type: ACCOUNT_BLOCK_QUEUE, id, intent });
-    return;
+    return undefined;
   }
 
   const blocking = intent === 'block';
