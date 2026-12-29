@@ -192,6 +192,7 @@ RSpec.describe 'Anonymous public timeline page cache' do
     author = Fabricate(:user)
     author.settings.show_application = true
     author.settings.hide_followers_count = false
+    author.account.update!(followers_count: 7)
     Fabricate(:status, account: author.account, application: Fabricate(:application, name: 'Demo client'))
     2.times { get page }
     expect(TimelineLinkLookups).to have_received(:for_page).once
@@ -199,10 +200,40 @@ RSpec.describe 'Anonymous public timeline page cache' do
     author.settings.show_application = false
     get page
     expect(body_as_json.first[:application]).to be_nil
+    expect(body_as_json.first.dig(:account, :followers_count)).to eq(7)
     author.settings.hide_followers_count = true
     get page
     expect(body_as_json.first.dig(:account, :followers_count)).to eq(0)
     expect(TimelineLinkLookups).to have_received(:for_page).exactly(3).times
+  end
+
+  it 'does not share a legacy application preference that lags the database' do
+    author = Fabricate(:user)
+    author.settings.show_application = false
+    Fabricate(:status, account: author.account, application: Fabricate(:application, name: 'Demo client'))
+    key = Setting.cache_key('show_application', author)
+    cache.write(key, true)
+    get page
+    expect(body_as_json.first.dig(:application, :name)).to eq('Demo client')
+    cache.write(key, false)
+    get page
+    expect(body_as_json.first[:application]).to be_nil
+    expect(TimelineLinkLookups).to have_received(:for_page).twice
+  end
+
+  it 'does not cache the role of a user preloaded before a role change' do
+    role = UserRole.create!(name: 'Former role', highlighted: true)
+    author = Fabricate(:user, role: role)
+    Fabricate(:status, account: author.account)
+    allow_any_instance_of(PublicFeed::AnonymousPageCache).to receive(:prepare).and_wrap_original do |method, statuses|
+      author.update_column(:role_id, nil)
+      method.call(statuses)
+    end
+    get page
+    expect(body_as_json.first.dig(:account, :roles).pluck(:name)).to include('Former role')
+    get page
+    expect(body_as_json.first.dig(:account, :roles)).to be_empty
+    expect(TimelineLinkLookups).to have_received(:for_page).twice
   end
 
   it 'does not cache a moved profile or replay a suspended destination' do
