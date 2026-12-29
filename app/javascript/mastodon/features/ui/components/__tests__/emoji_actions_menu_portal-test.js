@@ -1320,7 +1320,10 @@ describe('emoji actions menu portal host', () => {
         const bottom = this.classList.contains('emoji-actions-menu-portal--compact') ? window.innerHeight - 100 : window.innerHeight - 8;
         return { left: 8, right: window.innerWidth - 8, top, bottom, width: window.innerWidth - 16, height: bottom - top };
       }
-      return { left: 0, top: 0, width: 304, height: 230 };
+      if (this.classList.contains('emoji-actions-menu__preview')) {
+        return { left: 0, top: 0, right: 304, bottom: 230, width: 304, height: 230 };
+      }
+      return { left: 200, top: 310, right: 224, bottom: 334, width: 24, height: 24 };
     });
 
     const view = render(<EmojiActionsMenuController intl={intl} signedIn onSyncMutes={jest.fn()} />);
