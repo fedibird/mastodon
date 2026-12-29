@@ -725,10 +725,10 @@ class FeedManager
       arr
     end
 
-    crutches[:following]          = Follow.where(account_id: receiver_id, target_account_id: statuses.map(&:account_id).compact).pluck(:target_account_id).index_with(true)
+    crutches[:languages]          = Follow.where(account_id: receiver_id, target_account_id: statuses.map(&:account_id).compact).pluck(:target_account_id, :languages).to_h
+    crutches[:following]          = crutches[:languages].keys.index_with(true)
     crutches[:following_reply_to] = Follow.where(account_id: receiver_id, target_account_id: statuses.map(&:in_reply_to_account_id).compact).pluck(:target_account_id).index_with(true)
     crutches[:hiding_reblogs]     = Follow.where(account_id: receiver_id, target_account_id: statuses.map { |s| s.account_id if s.reblog? }.compact, show_reblogs: false).pluck(:target_account_id).index_with(true)
-    crutches[:languages]          = Follow.where(account_id: receiver_id, target_account_id: statuses.map(&:account_id).compact).pluck(:target_account_id, :languages).to_h
     crutches[:blocking]           = Block.where(account_id: receiver_id, target_account_id: check_for_blocks).pluck(:target_account_id).index_with(true)
     crutches[:muting]             = Mute.where(account_id: receiver_id, target_account_id: check_for_blocks).pluck(:target_account_id).index_with(true)
     crutches[:domain_blocking]    = AccountDomainBlock.where(account_id: receiver_id, domain: statuses.map { |s| s.account&.domain }.compact).pluck(:domain).index_with(true)
