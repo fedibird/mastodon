@@ -6,7 +6,7 @@ class ActivityPub::FetchRemoteStatusService < BaseService
   MAX_FETCH_DEPTH = 7
 
   # Should be called when uri has already been checked for locality
-  def call(uri, **options)
+  def call(uri, raise_on_temporary_error: false, **options)
     @options = { prefetched_body: nil, on_behalf_of: nil, depth: 1 }.merge(**options)
 
     return if @options[:depth] > MAX_FETCH_DEPTH
@@ -23,7 +23,10 @@ class ActivityPub::FetchRemoteStatusService < BaseService
     return if !(supported_context? && expected_type?) || actor_id.nil? || !trustworthy_attribution?(@json['id'], actor_id)
 
     actor = ActivityPub::TagManager.instance.uri_to_resource(actor_id, Account)
-    actor = ActivityPub::FetchRemoteAccountService.new.call(actor_id) if actor.nil? || needs_update?(actor)
+    if actor.nil? || needs_update?(actor)
+      fetch_options = raise_on_temporary_error ? { raise_on_temporary_error: true } : {}
+      actor = ActivityPub::FetchRemoteAccountService.new.call(actor_id, **fetch_options)
+    end
 
     return if actor.nil? || actor.suspended?
 

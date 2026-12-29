@@ -177,9 +177,9 @@ module JsonLdHelper
     end
   end
 
-  def fetch_resource(uri, id_is_known, on_behalf_of = nil, request_options: {})
+  def fetch_resource(uri, id_is_known, on_behalf_of = nil, request_options: {}, &on_status)
     unless id_is_known
-      json = fetch_resource_without_id_validation(uri, on_behalf_of)
+      json = fetch_resource_without_id_validation(uri, on_behalf_of, &on_status)
 
       return if !json.is_a?(Hash) || json['id'].blank? || unsupported_uri_scheme?(json['id'])
 
@@ -187,13 +187,14 @@ module JsonLdHelper
     end
 
     # The final request authenticates the claimed identifier, not a redirect target.
-    json = fetch_resource_without_id_validation(uri, on_behalf_of, request_options: request_options.merge(follow: false))
+    json = fetch_resource_without_id_validation(uri, on_behalf_of, request_options: request_options.merge(follow: false), &on_status)
     json.is_a?(Hash) && json.present? && json['id'] == uri ? json : nil
   end
 
   def fetch_resource_without_id_validation(uri, on_behalf_of = nil, raise_on_temporary_error = false, request_options: {})
     request = build_request(uri, on_behalf_of || Account.representative, options: request_options)
     request.perform do |response|
+      yield response.code if block_given?
       raise Mastodon::UnexpectedResponseError, response unless response_successful?(response) || response_error_unsalvageable?(response) || !raise_on_temporary_error
 
       # Follow stays enabled only when the caller did not disable it.

@@ -14,13 +14,14 @@ class ActivityPub::FetchRemoteAccountService < BaseService
   # Does a WebFinger roundtrip on each call, unless `only_key` is true
   # `id` is retained from the historical signature. This fetch always requests
   # the actor document by URI; `only_key` is the switch that skips permissions.
-  def call(uri, id: true, prefetched_body: nil, break_on_redirect: false, only_key: false, suppress_errors: true, defer_group_affiliations: false, revalidation_fence: nil) # rubocop:disable Metrics/ParameterLists, Lint/UnusedMethodArgument
+  def call(uri, id: true, prefetched_body: nil, break_on_redirect: false, only_key: false, suppress_errors: true, defer_group_affiliations: false, revalidation_fence: nil, raise_on_temporary_error: false) # rubocop:disable Metrics/ParameterLists, Lint/UnusedMethodArgument
     return if domain_not_allowed?(uri)
     return ActivityPub::TagManager.instance.uri_to_resource(uri, Account) if ActivityPub::TagManager.instance.local_uri?(uri)
 
     @json = begin
       if prefetched_body.nil?
-        fetch_resource(uri, true)
+        on_status = FetchResourceService.method(:check_temporary_failure!) if raise_on_temporary_error
+        fetch_resource(uri, true, &on_status)
       else
         body_to_json(prefetched_body, compare_id: uri)
       end
@@ -37,7 +38,7 @@ class ActivityPub::FetchRemoteAccountService < BaseService
     @username = @json['preferredUsername']
     @domain   = Addressable::URI.parse(@uri).normalized_host
 
-    check_webfinger! unless only_key
+    check_webfinger!(raise_on_temporary_error) unless only_key
 
     processor = ActivityPub::ProcessAccountService.new
     process = lambda do
@@ -55,7 +56,7 @@ class ActivityPub::FetchRemoteAccountService < BaseService
 
   private
 
-  def check_webfinger!
+  def check_webfinger!(raise_on_temporary_error)
     webfinger                            = webfinger!("acct:#{@username}@#{@domain}")
     confirmed_username, confirmed_domain = split_acct(webfinger.subject)
 
@@ -75,6 +76,8 @@ class ActivityPub::FetchRemoteAccountService < BaseService
   rescue Webfinger::RedirectError => e
     raise Error, e.message
   rescue Webfinger::Error => e
+    FetchResourceService.check_temporary_failure!(e.code) if raise_on_temporary_error && e.is_a?(Webfinger::ResponseError)
+
     raise Error, "Webfinger error when resolving #{@username}@#{@domain}: #{e.message}"
   end
 

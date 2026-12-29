@@ -133,7 +133,7 @@ describe Api::V1::Accounts::StatusesController do
     end
   end
 
-  describe 'GET #index min_id pagination' do
+  describe 'GET #index account pagination' do
     def insert_status(id, account: user.account, **attrs)
       Fabricate(:status, { account: account, id: id, text: "status-#{id}" }.merge(attrs))
     end
@@ -237,14 +237,63 @@ describe Api::V1::Accounts::StatusesController do
       expect(statements.map { |statement| statement[:sql] }.join("\n")).to match(/ORDER BY "statuses"\."id" DESC/)
     end
 
-    it 'keeps since_id pagination on the generic id-ordered page' do
+    it 'keeps signed-in since_id pagination on the generic id-ordered page' do
       statements = capture_statements { get :index, params: { account_id: user.account.id, since_id: 400, limit: 2 } }
       sql = statements.map { |statement| statement[:sql] }.join("\n")
 
       expect(status_ids.first).to be > 500
       expect(status_ids.last).to eq 500
+      expect(sql).not_to include('FROM (SELECT "statuses".* FROM "statuses"')
       expect(sql).not_to include('(statuses.account_id, statuses.id) >')
       expect(sql).to match(/ORDER BY "statuses"\."id" DESC/)
+    end
+
+    context 'with an anonymous since_id page' do
+      before { allow(controller).to receive(:doorkeeper_token).and_return(nil) }
+
+      def range_query(statements)
+        statements.find { |statement| statement[:sql].include?('FROM (SELECT "statuses".* FROM "statuses"') }
+      end
+
+      it 'filters the account range before limiting and returns the newest visible rows' do
+        insert_status(490, visibility: :private)
+        insert_status(480, account: Fabricate(:account))
+        insert_status(470, thread: Fabricate(:status))
+        insert_status(460, visibility: :direct)
+        insert_status(450, visibility: :unlisted)
+        statements = capture_statements do
+          get :index, params: { account_id: user.account.id, since_id: 100, max_id: 500, limit: 2, exclude_replies: true }
+        end
+
+        expect(status_ids).to eq [450, 400]
+        expect(link_param('next', 'max_id')).to eq '400'
+        expect(link_param('prev', 'min_id')).to eq '450'
+        inner, outer = range_query(statements).fetch(:sql).split(/\) (?:AS )?"?statuses"? WHERE /, 2)
+        expect(inner).to include('"statuses"."account_id" =', '"statuses"."id" >', '"statuses"."id" <', 'OFFSET')
+        expect(inner).not_to include('LIMIT')
+        expect(outer).to include('"statuses"."visibility" IN', 'ORDER BY "statuses"."id" DESC', 'LIMIT')
+      end
+
+      it 'excludes the cursor itself and preserves the unbounded newest page' do
+        statements = capture_statements { get :index, params: { account_id: user.account.id, since_id: '000400', limit: 3 } }
+
+        expect(range_query(statements)).to be_present
+        expect(status_ids.size).to eq 2
+        expect(status_ids.first).to be > 500
+        expect(status_ids.last).to eq 500
+        expect(link_param('next', 'max_id')).to be_nil
+      end
+
+      it 'keeps min_id precedence and separate media, tagged and pin paths' do
+        [{ min_id: 200 }, { only_media: true }, { tagged: 'missing' }, { pinned: true }].each do |options|
+          statements = capture_statements do
+            get :index, params: { account_id: user.account.id, since_id: 400, limit: 2 }.merge(options)
+          end
+
+          expect(range_query(statements)).to be_nil
+          expect(status_ids).to eq [400, 300] if options.key?(:min_id)
+        end
+      end
     end
 
     it 'uses the tuple bound while excluding replies to other accounts' do
