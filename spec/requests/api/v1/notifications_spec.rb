@@ -19,7 +19,7 @@ RSpec.describe 'API V1 Notifications' do
 
       before do
         first_status = PostStatusService.new.call(user.account, text: 'Test')
-        ReblogService.new.call(Fabricate(:account), first_status)
+        ReblogService.new.call(Fabricate(:user).account, first_status)
         PostStatusService.new.call(Fabricate(:account), text: 'Hello @alice')
         FavouriteService.new.call(Fabricate(:account), first_status)
         FavouriteService.new.call(Fabricate(:account), first_status)
@@ -203,11 +203,11 @@ RSpec.describe 'API V1 Notifications' do
     def notification_page(options = {})
       get '/api/v1/notifications', headers: headers, params: options
       expect(response).to have_http_status(:ok)
-      [response.parsed_body, response.headers['Link']]
+      [response.parsed_body, response.headers['Link'].to_s]
     end
 
     it 'preserves mixed pages, shared targets and cursors without per-status suffix queries' do
-      author = Fabricate(:account)
+      author = Fabricate(:user).account
       statuses = Array.new(4) { |i| PostStatusService.new.call(user.account, text: "Favourite #{i}") }
       statuses.each { |status| FavouriteService.new.call(author, status) }
       FavouriteService.new.call(Fabricate(:account), statuses.first)
@@ -219,20 +219,25 @@ RSpec.describe 'API V1 Notifications' do
         optimized ? original.call(records, **options, &block) : block.call
       end
 
-      expected = notification_page
+      counts = /SELECT COUNT\(\*\) FROM "media_attachments"/i
+      references = /SELECT 1 AS one .*\b(?:FROM|JOIN) "status_references"/i
+      queries = []
+      listener = ->(*args) { queries << args.last[:sql] }
+      expected = ActiveSupport::Notifications.subscribed(listener, 'sql.active_record') { notification_page }
+      expect(queries.grep(counts).size).to be >= statuses.size
+      expect(queries.grep(references).size).to be >= statuses.size
       expect(expected.first.pluck('type')).to contain_exactly('follow', 'mention', *Array.new(5, 'favourite'))
       cursor = { max_id: expected.first.second.fetch('id'), limit: 2 }
       following_page = notification_page(cursor)
 
       optimized = true
-      queries = []
-      listener = ->(*args) { queries << args.last[:sql] }
+      queries.clear
       ActiveSupport::Notifications.subscribed(listener, 'sql.active_record') do
         expect(notification_page).to eq(expected)
       end
 
-      expect(queries.grep(/SELECT COUNT\(\*\) FROM "media_attachments"/i)).to be_empty
-      expect(queries.grep(/SELECT 1 AS one FROM "status_references"/i)).to be_empty
+      expect(queries.grep(counts)).to be_empty
+      expect(queries.grep(references)).to be_empty
       expect(notification_page(cursor)).to eq(following_page)
       expect(TimelineLinkLookups.parsed_links).to be_nil
     end
