@@ -4481,6 +4481,34 @@ describe('normal home and list history compact pages', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])('serializes an unblock after the pending block settles (success: %s)', async success => {
+    const pending = harness({ key: 'home', items: [] });
+    let finish;
+    const post = jest.fn()
+      .mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finish = () => success ? resolve({ data: wireRelationship('9', { blocking: true }) }) : reject(new Error('offline'));
+      }))
+      .mockResolvedValueOnce({ data: wireRelationship('9', { blocking: false }) });
+
+    api.mockImplementation(() => ({ post }));
+    pending.dispatch(blockAccount('9'));
+    pending.dispatch({
+      type: RELATIONSHIPS_FETCH_SUCCESS,
+      relationships: [wireRelationship('9', { blocking: true })],
+      historyRequest: 9,
+      historyFields: { '9': ['blocking'] },
+    });
+    pending.dispatch(unblockAccount('9'));
+    pending.dispatch(unblockAccount('9'));
+    expect(post.mock.calls).toEqual([['/api/v1/accounts/9/block']]);
+    finish();
+    await drain();
+    expect(post.mock.calls).toEqual([['/api/v1/accounts/9/block'], ['/api/v1/accounts/9/unblock']]);
+    expect(pending.read().getIn(['relationships', '9', 'blocking'])).toBe(false);
+    expect(pending.read().getIn(['relationships', '__historyTouch', '9', 'pending', 'blocking'])).toBe(0);
+    expect(pending.read().getIn(['relationships', '__historyTouch', '9', 'queuedBlockIntent'])).toBeUndefined();
+  });
+
   it('T2: does not let an earlier history true replace a later history false during a pending block', async () => {
     let releaseHome;
     let releaseList;

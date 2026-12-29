@@ -14,6 +14,7 @@ import {
   ACCOUNT_UNSUBSCRIBE_REQUEST,
   ACCOUNT_UNSUBSCRIBE_FAIL,
   ACCOUNT_BLOCK_SUCCESS,
+  ACCOUNT_BLOCK_QUEUE,
   ACCOUNT_BLOCK_REQUEST,
   ACCOUNT_BLOCK_FAIL,
   ACCOUNT_UNBLOCK_SUCCESS,
@@ -99,7 +100,7 @@ const bumpHistoryTouch = (state, id, pendingDelta, fields, options = {}) => {
   const blockingPending = pending.get('blocking') || 0;
 
   if ((fields || []).indexOf('blocking') !== -1 && blockingPending === 0) {
-    next = next.delete('blockingIntent');
+    next = next.delete('blockingIntent').delete('queuedBlockIntent');
   } else if (options.intent) {
     next = next.set('blockingIntent', options.intent);
   }
@@ -322,6 +323,8 @@ export default function relationships(state = initialState, action) {
     return bumpHistoryTouch(state.setIn([action.id, 'subscribing'], false), action.id, 1, ['subscribing']);
   case ACCOUNT_UNSUBSCRIBE_FAIL:
     return bumpHistoryTouch(state.setIn([action.id, 'subscribing'], true), action.id, -1, ['subscribing']);
+  case ACCOUNT_BLOCK_QUEUE:
+    return state.setIn([HISTORY_TOUCH, String(action.id), 'queuedBlockIntent'], action.intent);
   case ACCOUNT_BLOCK_REQUEST:
     return bumpHistoryTouch(state, action.id, 1, ['blocking'], { own: false, intent: 'block' });
   case ACCOUNT_UNBLOCK_REQUEST:
