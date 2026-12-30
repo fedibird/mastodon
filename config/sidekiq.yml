@@ -19,11 +19,13 @@
 :scheduler:
   :listened_queues_only: true
   :schedule:
+<% unless ENV['ONLINE_ACTIVITY_SCHEDULER_DEFERRED'] == 'true' %>
     online_activity_scheduler:
       cron: '15 * * * * *'
       class: Scheduler::OnlineActivityScheduler
       include_metadata: true
       queue: scheduler
+<% end %>
     scheduled_statuses_scheduler:
       every: '5m'
       class: Scheduler::ScheduledStatusesScheduler
