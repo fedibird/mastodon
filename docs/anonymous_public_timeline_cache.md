@@ -1,6 +1,6 @@
 # 未認証の連合タイムラインの本文キャッシュ
 
-`FEDIBIRD_PUBLIC_TIMELINE_CACHE=true` のときだけ、既存の Rails.cache を使う。未設定時は従来のHTTPキャッシュ方針を含め動作を維持する。#978 の試験用nginx設定と `PUBLIC_TIMELINE_MICROCACHE` は使用しない。
+`FEDIBIRD_PUBLIC_TIMELINE_CACHE=true` のときだけ、既存の Rails.cache を使う。未設定時はRails内部の本文共有を行わない。下流の `no-store` は設定によらず適用する。#978 の試験用nginx設定と `PUBLIC_TIMELINE_MICROCACHE` は使用しない。
 
 ## 対象と整合性
 
@@ -13,7 +13,7 @@
 
 1. Nightlyでのみ先行する。既存のプロキシ・CDNで該当クエリの保存済み応答や障害時のstaleが使われず、全リクエストがRailsに届くことを先に確認する。必要な設定変更・既存キャッシュの失効は別途承認を得る。
 2. 切替前後で匿名40件の同一条件を比較し、レイテンシの中央値・95パーセンタイル、SQL、Redis、ヒット率、レート制限を確認する。ヒットの判定には ActiveSupport::Notifications の `anonymous_page.public_feed` イベントの `hit` を使える。認証ありと交互に取得して、利用者固有のフィールド、ページ送り、Cookieの混入がないことを確認する。削除、公開範囲の変更、投稿者の停止、5秒経過後の新着も確認する。
-3. 問題時は変数を外し、標準手順でWebを以前の構成へ戻す。切替後はこのキーを参照しない。DB移行やRedis全体の消去は不要。
+3. 問題時は変数を外し、標準手順でWebを以前の構成へ戻す。変数の解除だけでは以前のHTTPキャッシュ方針には戻らない。切替後はこのキーを参照しない。DB移行やRedis全体の消去は不要。
 
 回帰試験は `bundle exec rspec spec/requests/api/v1/timelines/anonymous_public_cache_spec.rb` で実行する。
 
