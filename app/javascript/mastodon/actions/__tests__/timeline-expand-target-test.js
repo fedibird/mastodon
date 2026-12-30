@@ -1,4 +1,4 @@
-import { Map as ImmutableMap } from 'immutable';
+import { Map as ImmutableMap, fromJS } from 'immutable';
 import { applyMiddleware, createStore } from 'redux';
 import thunk from 'redux-thunk';
 
@@ -36,6 +36,7 @@ jest.mock('../markers', () => ({
 }));
 
 import {
+  updateTimeline,
   expandDomainTimeline,
   expandAccountMediaTimeline,
   expandHomeTimeline,
@@ -48,6 +49,38 @@ import {
   TIMELINE_EXPAND_REQUEST,
   TIMELINE_EXPAND_SUCCESS,
 } from '../timelines';
+
+import timelinesReducer from '../../reducers/timelines';
+
+it.each([
+  ['normal', false],
+  ['card', false],
+  ['media', false],
+  ['media', true],
+])('retains only the active fullscreen feed in %s (media source: %s)', (appearance, mediaSource) => {
+  const ids = Array.from({ length: 80 }, (_, i) => String(90 - i));
+  const source = 'public:bot';
+  const variant = source + ':media';
+  const active = mediaSource ? variant : source;
+  const background = mediaSource ? source : variant;
+  const feed = { items: ids, pendingItems: [], top: true, hasMore: true, unread: 0 };
+  const state = fromJS({
+    fullscreenColumn: { open: true, source: { dataTimelineId: active }, presentation: { appearance } },
+    timelines: { [source]: feed, [variant]: feed },
+  });
+  const reducer = (state, action) => action.type === 'EXIT'
+    ? state.delete('fullscreenColumn')
+    : state.update('timelines', timelines => timelinesReducer(timelines, action));
+  const store = createStore(reducer, state, applyMiddleware(thunk));
+  const push = id => store.dispatch(updateTimeline(source, { id, visibility: 'public', media_attachments: [{ id }] }));
+  push('91');
+  push('92');
+  expect(store.getState().getIn(['timelines', active, 'items']).toJS()).toEqual(['92', '91', ...ids]);
+  expect(store.getState().getIn(['timelines', background, 'items']).size).toBe(22);
+  store.dispatch({ type: 'EXIT' });
+  push('93');
+  expect(store.getState().getIn(['timelines', active, 'items']).size).toBe(21);
+});
 
 const buildStore = (splits = {}) => {
   const actions = [];

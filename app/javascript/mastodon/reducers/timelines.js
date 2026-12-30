@@ -169,7 +169,7 @@ const placeLoadedExternal = (items, id, exhausted) => {
 // pane. Newer external ids keep the existing top/pending path. An external id
 // between pending and the loaded top is inserted into pending by id. An id
 // older than an open tail stays out so paging can still load the middle.
-const placeExternalUpdate = (state, timeline, status, usePendingItems) => {
+const placeExternalUpdate = (state, timeline, status, usePendingItems, retainFullscreenHistory) => {
   const id = status.get('id');
 
   if (id === null || id === undefined || id === '') {
@@ -226,7 +226,7 @@ const placeExternalUpdate = (state, timeline, status, usePendingItems) => {
   }
 
   if (!top || compareId(String(id), top) > 0) {
-    return prependTimeline(next, timeline, status, usePendingItems);
+    return prependTimeline(next, timeline, status, usePendingItems, retainFullscreenHistory);
   }
 
   if (pendingNewest && compareId(String(id), pendingNewest) < 0 && (!itemsNewest || compareId(String(id), itemsNewest) > 0)) {
@@ -238,7 +238,7 @@ const placeExternalUpdate = (state, timeline, status, usePendingItems) => {
   return next;
 };
 
-const prependTimeline = (state, timeline, status, usePendingItems) => {
+const prependTimeline = (state, timeline, status, usePendingItems, retainFullscreenHistory) => {
   const top = state.getIn([timeline, 'top']);
   // While a split is active, keep new ids out of items so the top-of-timeline
   // trim cannot drop arrivals before they are restored as pending.
@@ -264,17 +264,17 @@ const prependTimeline = (state, timeline, status, usePendingItems) => {
 
   return state.update(timeline, initialTimeline, map => map.withMutations(mMap => {
     if (!top) mMap.set('unread', unread + 1);
-    if (top && ids.size > 40) newIds = newIds.take(20);
+    if (top && !retainFullscreenHistory && ids.size > 40) newIds = newIds.take(20);
     mMap.set('items', newIds.unshift(status.get('id')));
   }));
 };
 
-const updateTimeline = (state, timeline, status, usePendingItems) => {
+const updateTimeline = (state, timeline, status, usePendingItems, retainFullscreenHistory) => {
   if (isExternalStatus(status)) {
-    return placeExternalUpdate(state, timeline, status, usePendingItems);
+    return placeExternalUpdate(state, timeline, status, usePendingItems, retainFullscreenHistory);
   }
 
-  return prependTimeline(state, timeline, status, usePendingItems);
+  return prependTimeline(state, timeline, status, usePendingItems, retainFullscreenHistory);
 };
 
 const dropStatusId = (list, id) => (
@@ -689,7 +689,7 @@ export default function timelines(state = initialState, action) {
   case TIMELINE_EXTERNAL_CLEAR_VIEW:
     return clearExternalView(state, action.timeline);
   case TIMELINE_UPDATE:
-    return isStaleSplitTimeline(state, action.timeline) ? state : updateTimeline(state, action.timeline, fromJS(action.status), action.usePendingItems);
+    return isStaleSplitTimeline(state, action.timeline) ? state : updateTimeline(state, action.timeline, fromJS(action.status), action.usePendingItems, action.retainFullscreenHistory);
   case TIMELINE_DELETE:
     return deleteStatus(state, action.id, action.references);
   case TIMELINE_EXPIRE:
