@@ -6,6 +6,8 @@ import Overlay from 'react-overlays/Overlay';
 import { supportsPassiveEvents } from 'detect-passive-events';
 import classNames from 'classnames';
 import { CircularProgress } from 'mastodon/components/loading_indicator';
+import { claimEscape } from 'mastodon/utils/overlay_layers';
+import { fullscreenOverlayContainer } from 'mastodon/utils/overlay_portal';
 
 const listenerOptions = supportsPassiveEvents ? { passive: true } : false;
 let id = 0;
@@ -101,8 +103,7 @@ export class DropdownMenu extends React.PureComponent {
       element = items[items.length-1];
       break;
     case 'Escape':
-      e.preventDefault();
-      e.stopPropagation();
+      claimEscape(e);
       this.props.onClose();
       return;
     }
@@ -309,13 +310,7 @@ class Dropdown extends React.PureComponent {
     return this.target;
   }
 
-  findOverlayContainer = () => {
-    // Keep opened dropdowns inside the same detachable privacy subtree as
-    // the WebUI; a body-level react-overlays portal would otherwise remain
-    // visible when the mute document is stale. Outside the WebUI retain the
-    // existing document.body behavior.
-    return this.target?.closest('.emoji-mutes-privacy-portal') || document.body;
-  };
+  findOverlayContainer = () => fullscreenOverlayContainer(this.findTarget());
 
   componentWillUnmount = () => {
     if (this.state.id === this.props.openDropdownId) {

@@ -41,6 +41,8 @@ import { externalIdentityOf, externalIdentityName, externalIdentityReaderText } 
 import ExternalStatusMedia from 'mastodon/components/external_status_media';
 import { assignRelease, spoilerConcealed } from 'mastodon/external_player/session';
 import { isCardTimelineLayout } from 'mastodon/utils/timeline_layout';
+import { SuppressAltPopover } from '../features/fullscreen_column/context';
+import { PostAlt } from '../features/fullscreen_column/components/browse_controls';
 import AltTextBadge from 'mastodon/components/alt_text_badge';
 import Blurhash from 'mastodon/components/blurhash';
 import Thumbhash from 'mastodon/components/thumbhash';
@@ -615,6 +617,8 @@ class Status extends ImmutablePureComponent {
     mediaShape: PropTypes.oneOf(['square', 'original']),
     mediaVisibility: PropTypes.oneOf(['hide_sensitive', 'show_all', 'hide_all']),
     mediaRowKey: PropTypes.string,
+    fullscreenReader: PropTypes.bool,
+    fullscreenTile: PropTypes.bool,
     mediaTimeline: PropTypes.object,
     mediaSource: PropTypes.object,
     onMediaTileReveal: PropTypes.func,
@@ -647,6 +651,9 @@ class Status extends ImmutablePureComponent {
     'mediaShape',
     'mediaVisibility',
     'mediaSource',
+    'mediaTileRevealed',
+    'mediaFilterRevealed',
+    'fullscreenReader',
   ];
 
   state = {
@@ -660,7 +667,20 @@ class Status extends ImmutablePureComponent {
   };
 
   static getDerivedStateFromProps(nextProps, prevState) {
-    const changes = nextShownMediaState(prevState, nextProps.status, 'statusId');
+    let changes = nextShownMediaState(prevState, nextProps.status, 'statusId');
+    const policy = nextProps.mediaVisibility;
+    const policyChanged = policy !== prevState.tileVisibility;
+    if (policy && (changes || policyChanged)) {
+      const shown = displayedStatus(nextProps.status);
+      const quote = quoteOf(shown);
+      changes = { ...changes };
+      if (policyChanged || 'showMedia' in changes) {
+        changes.showMedia = !!shown && !mediaIsConcealed(policy, shown.get('sensitive'));
+      }
+      if (policyChanged || 'showQuoteMedia' in changes) {
+        changes.showQuoteMedia = !!quote && !mediaIsConcealed(policy, quote.get('sensitive'));
+      }
+    }
     const statusId = nextProps.status && nextProps.status.get('id');
     const resetTile = nextProps.mediaVisibility !== prevState.tileVisibility ||
       nextProps.mediaIndex !== prevState.tileIndex || (statusId && statusId !== prevState.statusId);
@@ -885,27 +905,29 @@ class Status extends ImmutablePureComponent {
     const translation = galleryTranslationProps(options.translationView);
 
     return (
-      <StatusMediaStack
-        media={mediaStatus.get('media_attachments')}
-        sensitive={options.sensitive}
-        height={options.height}
-        videoHeight={options.videoHeight}
-        audioHeight={options.audioHeight}
-        visible={options.visible}
-        onToggleVisibility={options.onToggleVisibility}
-        onOpenMedia={options.onOpenMedia}
-        onOpenVideo={options.onOpenVideo}
-        cacheWidth={this.props.cacheMediaWidth}
-        defaultWidth={this.props.cachedMediaWidth}
-        deployPictureInPicture={options.deployPictureInPicture}
-        quote={options.quote}
-        posterFallback={options.posterFallback}
-        cropImages={options.cropImages}
-        lang={translation.lang}
-        translationMode={translation.translationMode}
-        sourceLang={translation.sourceLang}
-        targetLang={translation.targetLang}
-      />
+      <SuppressAltPopover.Provider value={!!this.props.mediaVisibility && !options.quote}>
+        <StatusMediaStack
+          media={mediaStatus.get('media_attachments')}
+          sensitive={options.sensitive}
+          height={options.height}
+          videoHeight={options.videoHeight}
+          audioHeight={options.audioHeight}
+          visible={options.visible}
+          onToggleVisibility={options.onToggleVisibility}
+          onOpenMedia={options.onOpenMedia}
+          onOpenVideo={options.onOpenVideo}
+          cacheWidth={this.props.cacheMediaWidth}
+          defaultWidth={this.props.cachedMediaWidth}
+          deployPictureInPicture={options.deployPictureInPicture}
+          quote={options.quote}
+          posterFallback={options.posterFallback}
+          cropImages={options.cropImages}
+          lang={translation.lang}
+          translationMode={translation.translationMode}
+          sourceLang={translation.sourceLang}
+          targetLang={translation.targetLang}
+        />
+      </SuppressAltPopover.Provider>
     );
   }
 
@@ -1053,14 +1075,14 @@ class Status extends ImmutablePureComponent {
     const hasVisibleEmojiReactions = emojiReactionsForStatus(status).some(reaction => reaction && typeof reaction.get === 'function' && reaction.get('count', 0) > 0);
     const showReactions = showCardEmojiReactions(enableReaction, hasVisibleEmojiReactions, compactReaction, emojiPickerDisabled);
     const firstMedia = contentVisible && media && media.size > 0
-      ? this.renderAttachmentMedia(status.set('media_attachments', media.take(1)), {
+      ? this.renderAttachmentMedia(this.props.mediaVisibility ? status : status.set('media_attachments', media.take(1)), {
         sensitive: status.get('sensitive'),
         height: 160,
         videoHeight: 160,
         audioHeight: 100,
         visible: this.state.showMedia,
         onToggleVisibility: this.handleToggleMediaVisibility,
-        onOpenMedia: this.handleOpenCardMedia,
+        onOpenMedia: this.props.mediaVisibility ? this.handleOpenMedia : this.handleOpenCardMedia,
         onOpenVideo: this.handleOpenVideo,
         translationView: statusTranslationView(status),
         posterFallback: status.getIn(['account', 'avatar_static']),
@@ -1193,6 +1215,7 @@ class Status extends ImmutablePureComponent {
                   </span>
                 )}
               </div>}
+              {contentVisible && this.props.mediaVisibility && this.state.showMedia && <PostAlt id={status.get('id')} media={media} allowReader />}
               <TimelineCardBody
                 key={status.get('id')}
                 expandLabel={intl.formatMessage(messages.cardExpandText)}
@@ -1298,7 +1321,7 @@ class Status extends ImmutablePureComponent {
 
     const original = this.props.mediaShape === 'original';
     const concealed = this.mediaTileConcealed();
-    const preview = attachment.get('preview_url') || (attachment.get('type') === 'image' ? attachment.get('url') : null);
+    const preview = (this.props.fullscreenReader && attachment.get('type') === 'image' && attachment.get('url')) || attachment.get('preview_url') || (attachment.get('type') === 'image' ? attachment.get('url') : null);
     const canPreview = !concealed && preview && ['image', 'gifv', 'video'].includes(attachment.get('type'));
     const description = attachment.get('description');
     const displayName = status.getIn(['account', 'display_name']);
@@ -1374,10 +1397,11 @@ class Status extends ImmutablePureComponent {
                   ) : (typeof plainSource === 'string' ? (
                     <PlainEmojiMuteSource source={concealed ? openLabel : plainSource} emptyFallback={concealed ? undefined : openFallback}>{openButton}</PlainEmojiMuteSource>
                   ) : openButton)}
-                  {description && <div className='media-gallery__item__badges'>
+                  {!this.props.fullscreenTile && description && <div className='media-gallery__item__badges'>
                     <AltTextBadge description={alt} rawOriginal={description} />
                   </div>}
                 </div>
+                {!concealed && description && this.props.fullscreenTile && <PostAlt id={status.get('id')} media={ImmutableList([attachment])} />}
                 <button type='button' className='timeline-media-tile__source' onClick={this.handleClick} title={this.props.intl.formatMessage(messages.openMediaSource)}>
                   {externalIdentity ? (
                     <EmojiMutedPlain tag='span' plain={externalIdentityName(this.props.intl, externalIdentity)} html='' />
@@ -1787,6 +1811,7 @@ class Status extends ImmutablePureComponent {
               {!(status.get('hidden') && status.get('spoiler_text').length > 0) && <>
                 {quote}
                 {media}
+                {media && this.props.mediaVisibility && this.state.showMedia && <PostAlt id={status.get('id')} media={status.get('media_attachments')} allowReader />}
               </>
               }
 

@@ -1,4 +1,5 @@
 import React from 'react';
+import { SuppressAltPopover } from 'mastodon/features/fullscreen_column/context';
 import PropTypes from 'prop-types';
 import { FormattedMessage } from 'react-intl';
 import Overlay from 'react-overlays/Overlay';
@@ -18,6 +19,8 @@ const offset = [0, 4];
 const popperConfig = { strategy: 'fixed' };
 
 class AltTextBadge extends React.PureComponent {
+
+  static contextType = SuppressAltPopover;
 
   static propTypes = {
     description: PropTypes.string,
@@ -132,6 +135,7 @@ class AltTextBadge extends React.PureComponent {
   }
 
   render () {
+    if (this.context) return null;
     const { open } = this.state;
     const original = this.props.originalDescription ?? this.props.description ?? '';
     const translated = this.props.translatedDescription || '';

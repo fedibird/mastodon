@@ -24,6 +24,7 @@ export default class IntersectionObserverArticle extends React.Component {
     listLength: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
     saveHeightKey: PropTypes.string,
     cachedHeight: PropTypes.number,
+    contentScale: PropTypes.number,
     onHeightChange: PropTypes.func,
     children: PropTypes.node,
     tabIndex: PropTypes.string,
@@ -122,7 +123,9 @@ export default class IntersectionObserverArticle extends React.Component {
     const { onHeightChange, saveHeightKey, id } = this.props;
     // save the height of the fully-rendered element (this is expensive
     // on Chrome, where we need to fall back to getBoundingClientRect)
-    this.height = this.masonrySlotHeight(getRectFromEntry(this.entry).height);
+    // DOMRect includes fullscreen CSS zoom. A placeholder's CSS height
+    // receives that same zoom again when painted.
+    this.height = this.masonrySlotHeight(getRectFromEntry(this.entry).height) / (this.props.contentScale || 1);
 
     if (onHeightChange && saveHeightKey) {
       onHeightChange(saveHeightKey, id, this.height);

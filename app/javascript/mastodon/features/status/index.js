@@ -32,8 +32,12 @@ import {
   mentionCompose,
   directCompose,
   addReference,
+  addReferenceToComposer,
   removeReference,
 } from '../../actions/compose';
+import { dispatchFullscreenCompose, fullscreenModalScope, setFullscreenComposerOpen } from '../../actions/fullscreen_column';
+import { createComposer, targetComposerAction } from '../../actions/composer';
+import { selectComposer, selectPortableComposerSeed } from '../../selectors/composer';
 import {
   muteStatus,
   unmuteStatus,
@@ -163,7 +167,7 @@ const makeMapStateToProps = () => {
     return ImmutableList(contextReference.get(statusId));
   });
 
-  const mapStateToProps = (state, { columnId, params }) => {
+  const mapStateToProps = (state, { columnId, params, fullscreenComposer }) => {
     const uuid = columnId;
     const columns = state.getIn(['settings', 'columns']);
     const index = columns.findIndex(c => c.get('uuid') === uuid);
@@ -173,6 +177,11 @@ const makeMapStateToProps = () => {
     const descendantsIds = status ? getDescendantsIds(state, { id: status.get('id') }) : ImmutableList();
     const referencesIds  = status ? getReferencesIds(state, { id: status.get('id') }) : ImmutableList();
     const id             = status ? getProper(status).get('id') : null;
+    const composerId = fullscreenComposer && state.getIn(['fullscreenColumn', 'open'])
+      ? state.getIn(['fullscreenColumn', 'composerId'])
+      : null;
+    const compose = composerId ? selectComposer(state, composerId) : state.get('compose');
+    const referenceSet = compose ? compose.get('references') : null;
     const emojiReactions = emojiReactionsForStatus(status);
     const myCount        = emojiReactions.count(emojiReaction => emojiReactionAccountIds(emojiReaction).includes(me));
 
@@ -180,11 +189,12 @@ const makeMapStateToProps = () => {
       status,
       ancestorsIds: ancestorsIds.concat(referencesIds).sortBy(id => id),
       descendantsIds,
-      askReplyConfirmation: state.getIn(['compose', 'text']).trim().length !== 0,
+      askReplyConfirmation: !!(compose && String(compose.get('text') || '').trim().length !== 0),
       domain: state.getIn(['meta', 'domain']),
       pictureInPicture: getPictureInPicture(state, { id: params.statusId }),
-      referenced: state.getIn(['compose', 'references']).has(id),
-      contextReferenced: state.getIn(['compose', 'context_references']).has(id),
+      referenced: !!(referenceSet && referenceSet.has(id)),
+      contextReferenced: !!(compose && compose.get('context_references') && compose.get('context_references').has(id)),
+      composerId,
       columnWidth: columnWidth ?? defaultColumnWidth,
       emojiReactioned: myCount > 0,
       reactionLimitReached: myCount >= maxReactionsPerAccount,
@@ -220,6 +230,8 @@ export class Status extends ImmutablePureComponent {
     }),
     emojiReactioned: PropTypes.bool,
     reactionLimitReached: PropTypes.bool,
+    composerId: PropTypes.string,
+    fullscreenComposer: PropTypes.bool,
   };
 
   state = {
@@ -273,8 +285,30 @@ export class Status extends ImmutablePureComponent {
     }
   }
 
+  composeInFullscreen = (kind, target) => (
+    !!(this.props.fullscreenComposer && this.props.composerId && this.props.dispatch(dispatchFullscreenCompose(kind, target, this.props.intl, this.props.composerId)))
+  );
+
+  openScopedModal = (type, payload) => {
+    if (!this.props.fullscreenComposer) {
+      this.props.dispatch(openModal(type, payload));
+      return;
+    }
+
+    this.props.dispatch((_, getState) => {
+      const fullscreenScope = fullscreenModalScope(getState());
+
+      this.props.dispatch(openModal(type, fullscreenScope ? { ...payload, fullscreenScope } : payload));
+    });
+  };
+
   handleReplyClick = (status) => {
     let { askReplyConfirmation, dispatch, intl } = this.props;
+
+    if (this.composeInFullscreen('reply', status)) {
+      return;
+    }
+
     if (askReplyConfirmation) {
       dispatch(openModal('CONFIRM', {
         message: intl.formatMessage(messages.replyMessage),
@@ -324,6 +358,11 @@ export class Status extends ImmutablePureComponent {
 
   handleQuoteClick = (status) => {
     let { askReplyConfirmation, dispatch, intl } = this.props;
+
+    if (this.composeInFullscreen('quote', status)) {
+      return;
+    }
+
     if (askReplyConfirmation) {
       dispatch(openModal('CONFIRM', {
         message: intl.formatMessage(messages.quoteMessage),
@@ -368,6 +407,10 @@ export class Status extends ImmutablePureComponent {
   }
 
   handleDirectClick = (account, router) => {
+    if (this.composeInFullscreen('direct', account)) {
+      return;
+    }
+
     this.props.dispatch(directCompose(account, router));
   }
 
@@ -376,23 +419,27 @@ export class Status extends ImmutablePureComponent {
   }
 
   handleMentionClick = (account, router) => {
+    if (this.composeInFullscreen('mention', account)) {
+      return;
+    }
+
     this.props.dispatch(mentionCompose(account, router));
   }
 
   handleOpenMedia = (media, index, lang) => {
-    this.props.dispatch(openModal('MEDIA', { statusId: this.props.status.get('id'), media, index, lang }));
+    this.openScopedModal('MEDIA', { statusId: this.props.status.get('id'), media, index, lang });
   }
 
   handleOpenVideo = (media, options, lang) => {
-    this.props.dispatch(openModal('VIDEO', { statusId: this.props.status.get('id'), media, options, lang }));
+    this.openScopedModal('VIDEO', { statusId: this.props.status.get('id'), media, options, lang });
   }
 
   handleOpenMediaQuote = (media, index, lang) => {
-    this.props.dispatch(openModal('MEDIA', { statusId: this.props.status.getIn(['quote', 'id']), media, index, lang }));
+    this.openScopedModal('MEDIA', { statusId: this.props.status.getIn(['quote', 'id']), media, index, lang });
   }
 
   handleOpenVideoQuote = (media, options, lang) => {
-    this.props.dispatch(openModal('VIDEO', { statusId: this.props.status.getIn(['quote', 'id']), media, options, lang }));
+    this.openScopedModal('VIDEO', { statusId: this.props.status.getIn(['quote', 'id']), media, options, lang });
   }
 
   handleTranslate = (status, mode) => {
@@ -541,11 +588,35 @@ export class Status extends ImmutablePureComponent {
   }
 
   handleAddReference = (id, change) => {
-    this.props.dispatch(addReference(id, change));
+    const composerId = this.props.composerId;
+
+    if (!composerId) {
+      this.props.dispatch(addReference(id, change));
+      return;
+    }
+
+    this.props.dispatch((dispatch, getState) => {
+      if (!selectComposer(getState(), composerId)) {
+        dispatch(createComposer(composerId, selectPortableComposerSeed(getState())));
+      }
+
+      if (getState().getIn(['fullscreenColumn', 'composerId']) === composerId) {
+        dispatch(setFullscreenComposerOpen(true));
+      }
+
+      dispatch(addReferenceToComposer(composerId, id, change));
+    });
   }
 
   handleRemoveReference = (id) => {
-    this.props.dispatch(removeReference(id));
+    const composerId = this.props.composerId;
+
+    if (!composerId) {
+      this.props.dispatch(removeReference(id));
+      return;
+    }
+
+    this.props.dispatch(targetComposerAction(removeReference(id), composerId));
   }
 
   getCurrentStatusIndex = id => {
@@ -600,6 +671,7 @@ export class Status extends ImmutablePureComponent {
         onMoveDown={this.handleMoveDown}
         contextType='thread'
         contextHostId={this.contextHostId()}
+        composerId={this.props.composerId}
       />
     ));
   }
@@ -738,6 +810,7 @@ export class Status extends ImmutablePureComponent {
                   <ActionBar
                     key={`action-bar-${status.get('id')}`}
                     status={status}
+                    composerId={this.props.composerId}
                     translationStatus={translationRequestStatus(status)}
                     referenced={referenced}
                     contextReferenced={contextReferenced}

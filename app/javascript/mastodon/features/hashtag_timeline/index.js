@@ -67,6 +67,7 @@ class HashtagTimeline extends React.PureComponent {
   disconnects = [];
 
   static propTypes = {
+    composerId: PropTypes.string,
     params: PropTypes.object.isRequired,
     columnId: PropTypes.string,
     dispatch: PropTypes.func.isRequired,
@@ -354,6 +355,7 @@ class HashtagTimeline extends React.PureComponent {
     if (!split.isSplit) {
       timeline = (
         <StatusListContainer
+          composerId={this.props.composerId}
           columnId={columnId}
           layoutScope='hashtag'
           trackScroll={!pinned}
@@ -373,6 +375,7 @@ class HashtagTimeline extends React.PureComponent {
         <div className='timeline-split' style={{ '--timeline-split-ratio': split.ratio }}>
           <div className='timeline-split__pane timeline-split__pane--live'>
             <StatusListContainer
+              composerId={this.props.composerId}
               columnId={columnId}
               layoutScope='hashtag'
               timelineId={sourceTimelineId}
@@ -395,6 +398,7 @@ class HashtagTimeline extends React.PureComponent {
 
           <div className='timeline-split__pane timeline-split__pane--history'>
             <StatusListContainer
+              composerId={this.props.composerId}
               columnId={columnId}
               layoutScope='hashtag'
               trackScroll={multiColumn ? !pinned : false}
@@ -417,6 +421,7 @@ class HashtagTimeline extends React.PureComponent {
         <ColumnHeader
           columnId={columnId}
           layoutScope='hashtag'
+          fullscreenParams={{ id, tags: this.props.params.tags }}
           icon='hashtag'
           active={hasUnread}
           title={this.title()}

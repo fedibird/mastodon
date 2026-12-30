@@ -15,10 +15,12 @@ import LoadingIndicator from './loading_indicator';
 import TimelineMasonry from './timeline_masonry';
 import { findVisibleMasonryTile, leadingMasonryPrefixKeys, reconcileMasonryPrepends } from 'mastodon/utils/timeline_masonry_layout';
 import MediaDisplayControls from './media_display_controls';
+import MediaPrefetch from '../features/fullscreen_column/prefetch';
 import MediaItemsLayout from './media_items_layout';
 import { defaultMediaShape, defaultMediaSize, defaultMediaVisibility } from 'mastodon/utils/media_display';
 import { mediaTimelineSequence } from 'mastodon/utils/media_timeline_sequence';
 import { intersectionIdentity, isCardTimelineLayout } from 'mastodon/utils/timeline_layout';
+import { scrollTopDeltaForVisualDelta, usedCssZoom } from 'mastodon/utils/css_zoom';
 import { connect } from 'react-redux';
 import { FilterSurface } from '../filter_reconciliation/surface';
 import { isProgrammaticTopScroll, releaseProgrammaticTopScroll } from '../scroll';
@@ -99,6 +101,17 @@ class ScrollableList extends PureComponent {
     mediaFilterMatches: PropTypes.object,
     mediaFilterGeneration: PropTypes.number,
     mediaLastStatusId: PropTypes.string,
+    mediaShape: PropTypes.string,
+    mediaSize: PropTypes.string,
+    mediaVisibility: PropTypes.string,
+    onMediaShapeChange: PropTypes.func,
+    onMediaSizeChange: PropTypes.func,
+    onMediaVisibilityChange: PropTypes.func,
+    flowColumns: PropTypes.number,
+    columnMinWidth: PropTypes.number,
+    contentScale: PropTypes.number,
+    disableHeightCache: PropTypes.bool,
+    suppressMediaControls: PropTypes.bool,
   };
 
   static defaultProps = {
@@ -113,13 +126,13 @@ class ScrollableList extends PureComponent {
     mediaShape: defaultMediaShape(),
     mediaSize: defaultMediaSize(),
     mediaVisibility: defaultMediaVisibility(),
-    mediaRevealSource: `${this.props.layoutMode}:${this.props.mediaTimelineId || this.props.scrollKey}`,
+    mediaRevealSource: `${this.props.mediaVisibility || ''}:${this.props.layoutMode}:${this.props.mediaTimelineId || this.props.scrollKey}`,
     revealedMediaKeys: new Set(),
     revealedFilterStatusIds: new Set(),
   };
 
   static getDerivedStateFromProps (nextProps, prevState) {
-    const source = `${nextProps.layoutMode}:${nextProps.mediaTimelineId || nextProps.scrollKey}`;
+    const source = `${nextProps.mediaVisibility || ''}:${nextProps.layoutMode}:${nextProps.mediaTimelineId || nextProps.scrollKey}`;
     return source === prevState.mediaRevealSource ? null : {
       mediaRevealSource: source,
       revealedMediaKeys: new Set(),
@@ -128,14 +141,29 @@ class ScrollableList extends PureComponent {
   }
 
   handleMediaShapeChange = mediaShape => {
+    if (this.props.onMediaShapeChange) {
+      this.props.onMediaShapeChange(mediaShape);
+      return;
+    }
+
     this.setState({ mediaShape });
   }
 
   handleMediaSizeChange = mediaSize => {
+    if (this.props.onMediaSizeChange) {
+      this.props.onMediaSizeChange(mediaSize);
+      return;
+    }
+
     this.setState({ mediaSize });
   }
 
   handleMediaVisibilityChange = mediaVisibility => {
+    if (this.props.onMediaVisibilityChange) {
+      this.props.onMediaVisibilityChange(mediaVisibility);
+      return;
+    }
+
     // Clear individual image reveals when switching policy, without touching
     // a separate manual override of a warning-filtered post.
     this.setState({ mediaVisibility, revealedMediaKeys: new Set() });
@@ -153,6 +181,23 @@ class ScrollableList extends PureComponent {
 
   intersectionObserverWrapper = new IntersectionObserverWrapper();
 
+  checkMediaFill = () => {
+    const { layoutMode, suppressMediaControls, mediaLastStatusId, isLoading, hasMore, olderStatus, onLoadMore } = this.props;
+    if (layoutMode !== 'media' || !suppressMediaControls) {
+      this.mediaFill?.detach();
+      this.mediaFill = null;
+      return;
+    }
+
+    if (!this.mediaFill) this.mediaFill = new MediaPrefetch();
+    this.mediaFill.attach(this.node, this.checkMediaFill);
+    this.mediaFill.check({
+      cursor: mediaLastStatusId, loading: isLoading, hasMore, load: onLoadMore,
+      blocked: ['error', 'unavailable', 'paused'].includes(olderStatus),
+      nearEnd: this.node?.querySelector('[data-gallery-near-end]'),
+    });
+  };
+
   handleScroll = throttle(() => {
     if (this.node) {
       const scrollTop = this.getScrollTop();
@@ -167,7 +212,9 @@ class ScrollableList extends PureComponent {
       // still loads when it is within 400px of the end.
       const olderBlocked = this.props.olderStatus === 'error' || this.props.olderStatus === 'unavailable' || this.props.olderStatus === 'paused';
 
-      if (!anchorJump && 400 > offset && this.props.onLoadMore && this.props.hasMore && !this.props.isLoading && !olderBlocked) {
+      if (!anchorJump && this.props.suppressMediaControls && this.props.layoutMode === 'media') {
+        this.checkMediaFill();
+      } else if (!anchorJump && 400 > offset && this.props.onLoadMore && this.props.hasMore && !this.props.isLoading && !olderBlocked) {
         this.props.onLoadMore();
       }
 
@@ -854,6 +901,10 @@ class ScrollableList extends PureComponent {
   }
 
   getSnapshotBeforeUpdate (prevProps) {
+    // FullscreenGallery owns its grid, preview and reader. A second
+    // scrollHeight correction here would also count older pages below it.
+    if (this.props.layoutMode === 'media' && this.props.suppressMediaControls) return null;
+
     const someItemInserted = React.Children.count(prevProps.children) > 0 &&
       React.Children.count(prevProps.children) < React.Children.count(this.props.children) &&
       this.getFirstChildKey(prevProps) !== this.getFirstChildKey(this.props);
@@ -863,7 +914,8 @@ class ScrollableList extends PureComponent {
     // The overall scrollHeight delta no longer describes the displacement
     // of the card being read, so preserve an actual visible article instead.
     const variableHeightMasonry = isCardTimelineLayout(this.props.layoutMode) ||
-      (this.props.layoutMode === 'media' && this.state.mediaShape === 'original');
+      Number(this.props.flowColumns) > 1 ||
+      (this.props.layoutMode === 'media' && (this.props.mediaShape || this.state.mediaShape) === 'original');
 
     // The held prepend is released on a quiet frame. The DOM still shows the
     // previous cards here, so this anchor is the position to preserve.
@@ -958,7 +1010,7 @@ class ScrollableList extends PureComponent {
       return;
     }
 
-    const delta = item.getBoundingClientRect().top - snapshot.top;
+    const delta = scrollTopDeltaForVisualDelta(item.getBoundingClientRect().top - snapshot.top, usedCssZoom(this._getScrollingElement()));
     if (Math.abs(delta) > 0.5) {
       this.setScrollTop(this.getScrollTop() + delta);
     }
@@ -975,7 +1027,18 @@ class ScrollableList extends PureComponent {
     }
 
     const anchor = this.captureVisibleMasonryItem();
-    return anchor ? { ...anchor, scrollTop: this.getScrollTop() } : null;
+    if (!anchor) return null;
+
+    // At 125%, the estimated and measured heights can both move a card
+    // by half a pixel. Reusing the rounded position as a new target on
+    // each pass would accumulate a whole pixel of drift per arrival.
+    const scrollTop = this.getScrollTop();
+    const pending = this._zoomedAnchor;
+    if (pending && pending.key === anchor.key && pending.scrollTop === scrollTop &&
+        Math.abs(pending.top - anchor.top) <= 1) {
+      return { ...anchor, top: pending.top, scrollTop };
+    }
+    return { ...anchor, scrollTop };
   }
 
   restoreMasonryLayoutAnchor = snapshot => {
@@ -1003,6 +1066,9 @@ class ScrollableList extends PureComponent {
     const scrollSerial = this._userScrollSerial;
     this._cancelAnchorCorrection();
 
+    if (this.props.contentScale > 1) {
+      this._zoomedAnchor = { key: snapshot.key, top: snapshot.top, scrollTop: this.getScrollTop() };
+    }
     const cursor = { top: this.getScrollTop() };
     const locationKey = this._currentLocationKey();
     this._anchorCancel = scheduleTimelineAnchorFrames({
@@ -1074,7 +1140,7 @@ class ScrollableList extends PureComponent {
       return;
     }
 
-    const delta = article.getBoundingClientRect().top - snapshot.top;
+    const delta = scrollTopDeltaForVisualDelta(article.getBoundingClientRect().top - snapshot.top, usedCssZoom(this._getScrollingElement()));
 
     if (Math.abs(delta) > 0.5) {
       this.setScrollTop(this.getScrollTop() + delta);
@@ -1082,6 +1148,7 @@ class ScrollableList extends PureComponent {
   }
 
   componentDidUpdate (prevProps, prevState, snapshot) {
+    this.checkMediaFill();
     this._masonryCombinedFlush = false;
     if (prevProps.bindToDocument !== this.props.bindToDocument) {
       this.detachScrollListener(prevProps.bindToDocument);
@@ -1142,6 +1209,7 @@ class ScrollableList extends PureComponent {
   };
 
   _cancelAnchorCorrection = () => {
+    this._zoomedAnchor = null;
     if (this._anchorCancel) {
       this._anchorCancel();
       this._anchorCancel = null;
@@ -1371,6 +1439,7 @@ class ScrollableList extends PureComponent {
   }
 
   componentWillUnmount () {
+    this.mediaFill?.detach();
     this._anchorUnmounted = true;
     this._clearMasonryHoldTimer();
     this._retireMouseIdle();
@@ -1486,9 +1555,14 @@ class ScrollableList extends PureComponent {
   render () {
     const { scrollKey, trackScroll, showLoading, isLoading, hasMore, hasNewer, newerLoading, newerStatus, olderStatus, numPending, prepend, alwaysPrepend, append, emptyMessage, onLoadMore, onLoadNewer, tabIndex, layoutMode } = this.props;
     const children = this._visibleMasonryChildren(this.props.children);
-    const { fullscreen, mediaShape, mediaSize, mediaVisibility } = this.state;
+    const { fullscreen } = this.state;
+    const mediaShape = this.props.mediaShape || this.state.mediaShape;
+    const mediaSize = this.props.mediaSize || this.state.mediaSize;
+    const mediaVisibility = this.props.mediaVisibility || this.state.mediaVisibility;
     const mediaMode = layoutMode === 'media';
-    const mediaControls = mediaMode ? (
+    const flowColumns = Number(this.props.flowColumns) > 1 && !isCardTimelineLayout(layoutMode) && !mediaMode ? Number(this.props.flowColumns) : 0;
+    const cacheHeights = trackScroll && !this.props.disableHeightCache && !flowColumns && !(Number(this.props.contentScale) > 1) && !isCardTimelineLayout(layoutMode) && layoutMode !== 'media';
+    const mediaControls = mediaMode && !this.props.suppressMediaControls ? (
       <MediaDisplayControls
         shape={mediaShape}
         size={mediaSize}
@@ -1547,9 +1621,10 @@ class ScrollableList extends PureComponent {
           statusId={identity.statusId}
           index={index}
           listLength={childrenCount}
+          contentScale={this.props.contentScale}
           intersectionObserverWrapper={this.intersectionObserverWrapper}
           // Cached heights from the old full-width list cannot be used for cards.
-          saveHeightKey={trackScroll && !isCardTimelineLayout(layoutMode) && layoutMode !== 'media' ? `${this.context.router.route.location.key}:${scrollKey}` : null}
+          saveHeightKey={cacheHeights ? `${this.context.router.route.location.key}:${scrollKey}` : null}
           tabIndex={tabIndex}
           onIntersectionChange={this.handleIntersectionChange}
           onBeforeLayoutChange={this.handleFilterLayout}
@@ -1560,7 +1635,7 @@ class ScrollableList extends PureComponent {
             cachedMediaWidth: this.state.cachedMediaWidth,
             cacheMediaWidth: this.cacheMediaWidth,
             mediaShape: mediaMode ? mediaShape : undefined,
-            mediaVisibility: mediaMode ? mediaVisibility : undefined,
+            mediaVisibility: mediaMode || this.props.suppressMediaControls ? mediaVisibility : undefined,
             mediaTimeline,
             mediaSource,
             onMediaTileReveal: mediaMode ? this.handleMediaTileReveal : undefined,
@@ -1572,12 +1647,14 @@ class ScrollableList extends PureComponent {
       );
     });
     let itemLayout = renderedItems;
-    if (isCardTimelineLayout(layoutMode)) {
+    if (isCardTimelineLayout(layoutMode) || flowColumns > 1) {
       itemLayout = (
         <TimelineMasonry
           key={this._masonrySourceId()}
           ref={this._setMasonry}
           mode={layoutMode}
+          columnMinWidth={this.props.columnMinWidth}
+          requestedColumns={flowColumns > 1 ? flowColumns : undefined}
           onCaptureLayoutAnchor={this.captureMasonryLayoutAnchor}
           onRestoreLayoutAnchor={this.restoreMasonryLayoutAnchor}
           holdMeasurements={this._holdMasonryMeasurements}
@@ -1589,6 +1666,7 @@ class ScrollableList extends PureComponent {
     } else if (mediaMode) {
       itemLayout = (
         <MediaItemsLayout
+          sequence={this.props.suppressMediaControls ? mediaTimeline : undefined}
           shape={mediaShape}
           size={mediaSize}
           onCaptureLayoutAnchor={this.captureMasonryLayoutAnchor}

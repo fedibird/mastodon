@@ -85,6 +85,7 @@ export default @connect(mapStateToProps)
 class AccountTimeline extends ImmutablePureComponent {
 
   static propTypes = {
+    composerId: PropTypes.string,
     intl: PropTypes.object.isRequired,
     params: PropTypes.object.isRequired,
     dispatch: PropTypes.func.isRequired,
@@ -274,6 +275,7 @@ class AccountTimeline extends ImmutablePureComponent {
         </ColumnHeader>
 
         <StatusList
+          composerId={this.props.composerId}
           layoutMode={layoutMode}
           mediaStatuses={layoutMode === 'media' ? mediaStatuses : null}
           prepend={<HeaderContainer accountId={accountId} tagged={tagged} tagRouteBase={tagRouteBase} showTagSearch hideProfile={withReplies || posts || !!tagged} hideRelation={hideRelation} hideFeaturedTags={hideFeaturedTags} />}

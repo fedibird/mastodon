@@ -1,4 +1,6 @@
 import { browserHref } from 'mastodon/web_ui_origin';
+import { List as ImmutableList } from 'immutable';
+import { PostAlt } from 'mastodon/features/fullscreen_column/components/browse_controls';
 import AltTextBadge from 'mastodon/components/alt_text_badge';
 import Blurhash from 'mastodon/components/blurhash';
 import Thumbhash from 'mastodon/components/thumbhash';
@@ -26,6 +28,8 @@ class MediaItem extends ImmutablePureComponent {
 
   static propTypes = {
     attachment: ImmutablePropTypes.map.isRequired,
+    fullscreenReader: PropTypes.bool,
+    fullscreenTile: PropTypes.bool,
     onOpenMedia: PropTypes.func.isRequired,
     onReveal: PropTypes.func,
     shape: PropTypes.oneOf(['square', 'original']),
@@ -153,7 +157,7 @@ class MediaItem extends ImmutablePureComponent {
     let content;
     if (!concealed) {
       if (['audio', 'video', 'image'].includes(type)) {
-        const preview = attachment.get('preview_url') ||
+        const preview = (this.props.fullscreenReader && type === 'image' && attachment.get('url')) || attachment.get('preview_url') ||
           (type === 'image' ? attachment.get('url') : attachment.getIn(['account', 'avatar_static']));
         if (preview) {
           const focusX = attachment.getIn(['meta', 'focus', 'x']) || 0;
@@ -202,8 +206,9 @@ class MediaItem extends ImmutablePureComponent {
             {blurred && <span className='timeline-media-tile__concealed-icon'><Icon id='eye-slash' /></span>}
             {!concealed && ['audio', 'video'].includes(type) && <span className='timeline-media-tile__play'><Icon id={type === 'audio' ? 'music' : 'play'} /></span>}
           </a>
-          {description && <div className='media-gallery__item__badges'><AltTextBadge description={description} rawOriginal={typeof rawDescription === 'string' ? rawDescription : undefined} /></div>}
+          {!this.props.fullscreenTile && description && <div className='media-gallery__item__badges'><AltTextBadge description={description} rawOriginal={typeof rawDescription === 'string' ? rawDescription : undefined} /></div>}
         </div>
+        {this.props.fullscreenTile && !concealed && description && <PostAlt id={status.get('id')} media={ImmutableList([attachment])} />}
       </div>
     );
   }

@@ -73,6 +73,7 @@ import accountContextViews from './account_context_views';
 import externalFeeds from './external_feeds';
 import externalBoosts from './external_boosts';
 import emojiMutes from './emoji_mutes';
+import fullscreenColumn from './fullscreen_column';
 
 const reducers = {
   announcements,
@@ -147,6 +148,7 @@ const reducers = {
   externalFeeds,
   externalBoosts,
   emojiMutes,
+  fullscreenColumn,
 };
 
 const combined = combineReducers(reducers);

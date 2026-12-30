@@ -6,6 +6,7 @@ import Overlay from 'react-overlays/Overlay';
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import { disableAutoFocusToEmojiSearch, emojiPickerDisabled } from 'mastodon/initial_state';
 import EmojiPickerPanel from 'mastodon/features/emoji/emoji_picker_panel';
+import { fullscreenOverlayContainer } from 'mastodon/utils/overlay_portal';
 
 const messages = defineMessages({
   emoji: { id: 'emoji_button.label', defaultMessage: 'Insert emoji' },
@@ -137,6 +138,8 @@ class EmojiPickerDropdown extends React.PureComponent {
     this.target = node;
   };
 
+  overlayContainer = () => fullscreenOverlayContainer(this.findTarget());
+
   findTarget = () => {
     return this.target;
   };
@@ -199,7 +202,7 @@ class EmojiPickerDropdown extends React.PureComponent {
           </div>
         )}
 
-        <Overlay show={open} offset={[5, 15]} placement={placement} target={this.findTarget} popperConfig={{ strategy: 'fixed' }}>
+        <Overlay show={open} offset={[5, 15]} placement={placement} target={this.findTarget} container={this.overlayContainer} popperConfig={{ strategy: 'fixed' }}>
           {({ props, arrowProps, placement: overlayPlacement }) => (
             <div {...props}>
               <div className={`dropdown-animation emoji-picker-dropdown__animation ${overlayPlacement}`}>

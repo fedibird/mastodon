@@ -70,11 +70,15 @@ export function updateTimeline(timeline, status, accept, options = {}) {
     }
 
     const insertTimeline = timeline => {
+      // The original column can still be at the top while its fullscreen
+      // view is reading older posts. Only protect their shared timeline.
+      const fullscreen = getState().get('fullscreenColumn');
       dispatch({
         type: TIMELINE_UPDATE,
         timeline,
         status,
         usePendingItems: preferPendingItems,
+        retainFullscreenHistory: !!fullscreen?.get('open') && fullscreen.getIn(['source', 'dataTimelineId']) === timeline,
       });
     };
 
