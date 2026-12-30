@@ -46,6 +46,25 @@ RSpec.describe 'Status API cache measurements' do
     expect(lines[3]).to end_with('page=0/0')
   end
 
+  it 'counts tag page probes and keeps no-store with both flags disabled' do
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    tag = Fabricate(:tag, name: 'delivery_test_tag')
+    Fabricate(:status, tags: [tag])
+    ClimateControl.modify FEDIBIRD_API_CACHE_METRICS: 'true', FEDIBIRD_PUBLIC_TIMELINE_CACHE: nil, FEDIBIRD_TAG_TIMELINE_CACHE: 'true' do
+      2.times { get '/api/v1/timelines/tag/delivery_test_tag' }
+      get '/api/v1/timelines/tag/delivery_test_tag', headers: { 'Authorization' => "Bearer #{token.token}" }
+    end
+    ClimateControl.modify FEDIBIRD_API_CACHE_METRICS: 'true', FEDIBIRD_PUBLIC_TIMELINE_CACHE: nil, FEDIBIRD_TAG_TIMELINE_CACHE: nil do
+      get '/api/v1/timelines/tag/delivery_test_tag'
+      expect(response.headers['Cache-Control']).to include('no-store')
+    end
+    expect(lines.size).to eq(4)
+    expect(lines[0]).to end_with('page=0/1')
+    expect(lines[1]).to end_with('page=1/1')
+    expect(lines[2]).to end_with('page=0/0')
+    expect(lines[3]).to end_with('page=0/0')
+  end
+
   it 'preserves the outer counters when profiling a nested render' do
     ProfileCacheMetrics.set(counts: ProfileCacheMetrics::Counts.new) do
       ProfileCacheMetrics.measure(-> { 2 }) do

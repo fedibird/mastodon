@@ -105,7 +105,7 @@ module AccountAssociations
     include AccountGroupAdministration
 
     # TagAccountMute
-    has_many :tag_account_mute_relationships, class_name: 'TagAccountMute', inverse_of: :tag, dependent: :destroy
+    has_many :tag_account_mute_relationships, class_name: 'TagAccountMute', inverse_of: :account, dependent: :destroy
     has_many :mute_tags, through: :tag_account_mute_relationships, source: :tag
   end
 

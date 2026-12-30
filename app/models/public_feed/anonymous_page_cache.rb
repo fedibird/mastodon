@@ -4,15 +4,18 @@ class PublicFeed::AnonymousPageCache
   TTL = 5.seconds
   PUBLIC_SETTINGS = %w(show_application noindex hide_network hide_statuses_count hide_followers_count hide_following_count enable_reaction).freeze
 
-  def initialize(feed, base_url, script_name, format, limit)
+  def initialize(feed, base_url, script_name, format, limit, tag: nil)
     @feed = feed
-    @key = ['anonymous-public-page-v1', base_url, script_name, format, I18n.locale, limit]
+    @key = ['anonymous-public-page-v2', base_url, script_name, format, I18n.locale, limit]
+    @tag = tag
+    @key += ['tag', tag.id] if tag
     @deadline = Time.current + TTL
   end
 
   def read
     page = Rails.cache.read(@key)
     return unless page && page.fetch(:deadline) > Time.current
+    return if @tag && !still_tagged?(page.fetch(:ids))
     return unless current_versions(page.fetch(:versions).keys) == page.fetch(:versions)
     return unless profile_state(page.fetch(:local_ids)) == page.fetch(:profiles)
 
@@ -29,7 +32,10 @@ class PublicFeed::AnonymousPageCache
     return if records.any? { |status| !cacheable?(status) }
 
     local_ids = records.map(&:account).select(&:local?).map(&:id).uniq
-    versions = records.to_h { |status| [status.id, [status.updated_at, status.account.updated_at]] }
+    versions = records.to_h do |status|
+      poll = status.preloadable_poll
+      [status.id, [status.updated_at, status.account.updated_at, poll&.id, poll&.expires_at, poll&.hide_totals]]
+    end
     profiles = profile_state(local_ids)
     return if records.any? { |s| s.account.local? && profiles.key?(s.account_id.to_s) != s.account.user.present? }
 
@@ -45,11 +51,17 @@ class PublicFeed::AnonymousPageCache
 
   private
 
+  # Only top-level rows must carry this tag. Validate the public state of
+  # embedded quotes separately, including those with unrelated tags.
+  def still_tagged?(ids)
+    TagFeed.new(@tag, nil).relation.where(statuses: { id: ids }).reorder(nil).pluck('statuses.id').sort == ids.sort
+  end
+
   def cacheable?(status)
     return false if status.reblog_of_id || status.expires? || status.expired? || !status.public_visibility? || status.account.moved?
 
     closes = status.preloadable_poll&.expires_at
-    closes.nil? || closes > @deadline || closes <= Time.current
+    closes.nil? || closes > @deadline || closes < Time.current
   end
 
   # Only local authors have separate user settings. A visibility preference
@@ -99,8 +111,8 @@ class PublicFeed::AnonymousPageCache
   # what the normal serializer may return.
   def current_versions(ids)
     @feed.relation.where(statuses: { id: ids }, accounts: { moved_to_account_id: nil })
-         .where.missing(:status_expire).reorder(nil)
-         .pluck('statuses.id', 'statuses.updated_at', 'accounts.updated_at')
-         .to_h { |id, updated, account_updated| [id, [updated, account_updated]] }
+         .where.missing(:status_expire).left_joins(:preloadable_poll).reorder(nil)
+         .pluck('statuses.id', 'statuses.updated_at', 'accounts.updated_at', 'polls.id', 'polls.expires_at', 'polls.hide_totals')
+         .to_h { |id, *version| [id, version] }
   end
 end

@@ -1,20 +1,27 @@
 # frozen_string_literal: true
 
 class Api::V1::Timelines::TagController < Api::BaseController
+  include AnonymousTimelineCaching
+
   before_action -> { authorize_if_got_token! :read, :'read:statuses' }
   before_action :require_user!, if: :require_auth?
   before_action :load_tag
-  after_action :insert_pagination_headers, unless: -> { @statuses.empty? }
+  after_action :insert_pagination_headers, if: -> { @page_ids.present? }
 
   def show
-    @statuses = load_statuses
+    cache = anonymous_tag_cache if ENV['FEDIBIRD_TAG_TIMELINE_CACHE'] == 'true' && first_page_query?
 
-    return render_statuses if @statuses.empty?
-
-    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?) { render_statuses }
+    render_timeline_page(cache, 'anonymous_page.tag_feed', preload_emojis: cache.present?, skip_empty: true)
   end
 
   private
+
+  def anonymous_tag_cache
+    return unless @tag && anonymous_page_request? && request.path_info.match?(%r{\A/api/v1/timelines/tag/[^/]+\z})
+
+    request.session_options[:skip] = true
+    PublicFeed::AnonymousPageCache.new(PublicFeed.new(nil, with_replies: true), request.base_url, request.script_name, request.format.symbol, limit_param(DEFAULT_STATUSES_LIMIT), tag: @tag)
+  end
 
   def render_statuses
     if compact?
@@ -93,10 +100,10 @@ class Api::V1::Timelines::TagController < Api::BaseController
   end
 
   def pagination_max_id
-    @statuses.last.id
+    @page_ids.last
   end
 
   def pagination_since_id
-    @statuses.first.id
+    @page_ids.first
   end
 end
