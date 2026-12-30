@@ -10,9 +10,16 @@ class UserPreferences::WriteContract
     show_translation_bar
     translation_preferred_mode
     new_features_policy
+    enable_reboost
     content_font_size
     info_font_size
     reduce_motion
+    emoji_picker_prefer_personal
+    emoji_picker_disable_personal
+    emoji_picker_disable_standard
+    emoji_picker_disable_actions
+    emoji_actions_disable_personal_remove
+    emoji_picker_lazy_load_standard
   ).freeze
 
   POLICIES = %w(conservative default tester).freeze
@@ -55,7 +62,7 @@ class UserPreferences::WriteContract
       next unless known_key?(name, errors)
       next unless acceptable_value?(name, value, errors)
 
-      copied[name] = value
+      copied[name] = name == 'enable_reboost' ? ReboostPreferences.normalize_choice(value) : value
     end
     copied
   end
@@ -108,7 +115,7 @@ class UserPreferences::WriteContract
     case key
     when 'default_privacy'
       value.is_a?(String) && Status.selectable_visibilities.include?(value)
-    when 'default_sensitive', 'reduce_motion'
+    when 'default_sensitive', 'reduce_motion', 'emoji_picker_prefer_personal', 'emoji_picker_disable_personal', 'emoji_picker_disable_standard', 'emoji_picker_disable_actions', 'emoji_actions_disable_personal_remove', 'emoji_picker_lazy_load_standard'
       value == true || value == false
     when 'default_language'
       value.is_a?(String) && valid_locale?(value)
@@ -118,6 +125,8 @@ class UserPreferences::WriteContract
       value.is_a?(String) && TranslationPreferences::PREFERRED_MODES.include?(value)
     when 'new_features_policy'
       value.is_a?(String) && POLICIES.include?(value)
+    when 'enable_reboost'
+      ReboostPreferences.normalize_choice(value) != :invalid && (value == true || value == false || value.is_a?(String))
     when 'content_font_size', 'info_font_size'
       value.is_a?(Integer) && FONT_RANGE.cover?(value)
     else
@@ -127,10 +136,12 @@ class UserPreferences::WriteContract
 
   def type_matches?(key, value)
     case key
-    when 'default_sensitive', 'reduce_motion'
+    when 'default_sensitive', 'reduce_motion', 'emoji_picker_prefer_personal', 'emoji_picker_disable_personal', 'emoji_picker_disable_standard', 'emoji_picker_disable_actions', 'emoji_actions_disable_personal_remove', 'emoji_picker_lazy_load_standard'
       value == true || value == false
     when 'content_font_size', 'info_font_size'
       value.is_a?(Integer)
+    when 'enable_reboost'
+      value == true || value == false || value.is_a?(String)
     else
       value.is_a?(String)
     end

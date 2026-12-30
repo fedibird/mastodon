@@ -19,7 +19,8 @@ describe('streaming custom-filter query', () => {
   it('loads keyword-less filters with a LEFT JOIN and a CustomFilterStatus query', () => {
     expect(source).toContain('LEFT JOIN custom_filter_keywords keyword ON keyword.custom_filter_id = filter.id');
     expect(source).toContain('FROM custom_filter_statuses filtered_status JOIN custom_filters filter ON filtered_status.custom_filter_id = filter.id');
-    expect(source).toContain('req.cachedFilters = buildCachedFilters(keywordRows, statusRows)');
+    expect(source).toContain('req.cachedFilters = buildCachedFilters(keywordRows, statusRows, tagRows)');
+    expect(source).toContain('FROM custom_filter_tags tag JOIN custom_filters filter ON tag.custom_filter_id = filter.id');
   });
 
   it('emits warn/hide strings for filter_action', () => {
@@ -63,9 +64,9 @@ describe('streaming custom-filter query', () => {
   it('imports an edited status when the Web UI receives status.update', () => {
     expect(statuses).toContain('export const updateStatus = status => dispatch => dispatch(importFetchedStatus(status));');
     expect(webUiStreaming).toContain('import { updateStatus } from \'./statuses\'');
-    expect(webUiStreaming).toContain('case \'status.update\':');
-    expect(webUiStreaming).toContain('const status = JSON.parse(data.payload);');
-    expect(webUiStreaming).toContain('dispatch(updateStatus(status));');
+    const edited = webUiStreaming.split('case \'status.update\':')[1].split('break;')[0];
+    expect(edited).toContain('const status = parseWebUIData(data.payload);');
+    expect(edited).toContain('dispatch(updateStatus(status));');
   });
 
   it('strips the internal searchable text at the transmit boundary', () => {

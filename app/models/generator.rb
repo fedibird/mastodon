@@ -13,7 +13,7 @@
 class Generator < ApplicationRecord
   self.inheritance_column = false
 
-  enum type: { Application: 0 }, _suffix: :type
+  enum :type, { Application: 0 }, suffix: :type
 
   validate :validate_uri_unique
 

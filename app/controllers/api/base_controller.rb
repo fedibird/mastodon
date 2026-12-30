@@ -8,6 +8,8 @@ class Api::BaseController < ApplicationController
   include AccessTokenTrackingConcern
   include ApiCachingConcern
 
+  prepend_before_action :verify_web_ui_token!
+
   vary_by 'Authorization'
 
   skip_before_action :store_current_location
@@ -17,6 +19,8 @@ class Api::BaseController < ApplicationController
   before_action :require_authenticated_user!, if: :disallow_unauthenticated_api_access?
   before_action :require_not_suspended!
   before_action :set_cache_headers
+  around_action :measure_status_cache, if: -> { ENV['FEDIBIRD_API_CACHE_METRICS'] == 'true' }
+  after_action :record_online_activity, if: -> { OnlineActivity.enabled? }
 
   protect_from_forgery with: :null_session
 
@@ -83,6 +87,12 @@ class Api::BaseController < ApplicationController
     render json: { error: 'There was a temporary problem serving your request, please try again' }, status: 503
   end
 
+  rescue_from PublicFeed::DomainPage::Unavailable do
+    response.cache_control.replace(no_store: true)
+    response.headers['Retry-After'] = '10'
+    render json: { error: 'Domain timeline temporarily unavailable' }, status: 503
+  end
+
   rescue_from Mastodon::RateLimitExceededError do
     render json: { error: I18n.t('errors.429') }, status: 429
   end
@@ -118,11 +128,81 @@ class Api::BaseController < ApplicationController
     params.slice(*keys).permit(*keys)
   end
 
+  def measure_status_cache(&block)
+    group = ProfileCacheMetrics::GROUPS[controller_path]
+    return yield unless group && request.get? && !request.head?
+
+    ProfileCacheMetrics.set(counts: ProfileCacheMetrics::Counts.new) do
+      block.call.tap { report_status_cache(group) if response.successful? }
+    end
+  end
+
+  def report_status_cache(group)
+    viewer = if current_user
+               :authenticated
+             elsif doorkeeper_token
+               :application
+             else
+               :anonymous
+             end
+    probes = ProfileCacheMetrics.counts
+    Rails.logger.info("api_cache_v1 group=#{group} viewer=#{viewer} #{probes.summary} #{probes.ratio(:page)}")
+  rescue StandardError
+    # A metrics failure must not affect the response or retry the action.
+    nil
+  end
+
+  def record_online_activity
+    # Use the already resolved token owner only. Never load an account for metrics.
+    return unless response.successful? && @current_resource_owner && doorkeeper_token&.accessible?
+
+    account_id = @current_resource_owner.account_id
+    OnlineActivity.record('api', account_id)
+    OnlineActivity.record('interaction', account_id) if interaction_request?
+    OnlineActivity.record('reading', account_id) if marker_advanced?
+  rescue StandardError
+    # Do not change an API response on a metrics failure.
+    nil
+  end
+
+  def interaction_request?
+    case controller_path
+    when 'api/v1/statuses', 'api/v1/statuses/favourites', 'api/v1/statuses/reblogs'
+      action_name == 'create'
+    when 'api/v1/statuses/emoji_reactions'
+      action_name == 'update'
+    end
+  end
+
+  def marker_advanced?
+    false
+  end
+
+  def verify_web_ui_token!
+    context = WebUiDomains::Middleware.strict_context(request)
+    token = doorkeeper_token
+    if token
+      return if WebUiDomains::TokenBinding.allowed?(token, context) && (!context || web_ui_owner_matches?(token))
+    else
+      return unless context && (request.authorization.present? || params.key?(:access_token) || params.key?(:bearer_token))
+    end
+
+    response.cache_control.replace(no_store: true)
+    render json: { error: 'Invalid access token' }, status: 401
+  end
+
+  def web_ui_owner_matches?(token)
+    cookie_user = warden.user(:user)
+    cookie_user.nil? || cookie_user.id == token.resource_owner_id
+  end
+
   def current_resource_owner
-    @current_user ||= User.find(doorkeeper_token.resource_owner_id) if doorkeeper_token
+    @current_resource_owner ||= User.find(doorkeeper_token.resource_owner_id) if doorkeeper_token
   end
 
   def current_user
+    return current_resource_owner if WebUiDomains::Middleware.strict_context(request) && !is_a?(Api::Web::BaseController)
+
     current_resource_owner || super
   rescue ActiveRecord::RecordNotFound
     nil

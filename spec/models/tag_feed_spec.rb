@@ -9,6 +9,25 @@ describe TagFeed, type: :service do
     let!(:status2) { Fabricate(:status, tags: [tag2]) }
     let!(:both) { Fabricate(:status, tags: [tag1, tag2]) }
 
+    it 'bounds the tag index and keeps the exclusive cursor order for overlapping tags' do
+      feed = described_class.new(tag1, nil, any: [tag2.name])
+      last = Fabricate(:status, tags: [tag1])
+      queries = []
+      capture = lambda do |*args|
+        sql = args.last[:sql]
+        queries << sql if sql.include?('INNER JOIN "statuses_tags"')
+      end
+
+      ActiveSupport::Notifications.subscribed(capture, 'sql.active_record') do
+        expect(feed.get(1, last.id.to_s, status1.id.to_s)).to eq([both])
+        expect(feed.get(1, last.id.to_s, both.id.to_s, status1.id.to_s)).to eq([status2])
+      end
+
+      expect(queries.size).to eq(2)
+      expect(queries).to all(include('"statuses_tags"."status_id" <', '"statuses_tags"."status_id" >'))
+      expect(feed.get(2, nil, nil, status2.id.to_s)).to eq([last, both])
+    end
+
     it 'can add tags in "any" mode' do
       results = described_class.new(tag1, nil, any: [tag2.name]).get(20)
       expect(results).to include status1

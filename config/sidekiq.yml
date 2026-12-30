@@ -19,6 +19,13 @@
 :scheduler:
   :listened_queues_only: true
   :schedule:
+<% unless ENV['ONLINE_ACTIVITY_SCHEDULER_DEFERRED'] == 'true' %>
+    online_activity_scheduler:
+      cron: '15 * * * * *'
+      class: Scheduler::OnlineActivityScheduler
+      include_metadata: true
+      queue: scheduler
+<% end %>
     scheduled_statuses_scheduler:
       every: '5m'
       class: Scheduler::ScheduledStatusesScheduler
@@ -187,6 +194,10 @@
     group_initial_follows_scheduler:
       every: '5m'
       class: Scheduler::GroupInitialFollowsScheduler
+      queue: scheduler
+    reboost_delivery_scheduler:
+      every: '1m'
+      class: Scheduler::ReboostDeliveryScheduler
       queue: scheduler
     follow_import_dispatch_scheduler:
       every: '<%= (canonical = ENV["FOLLOW_IMPORT_DISPATCH_INTERVAL"].to_i; alias_n = ENV["FOLLOW_IMPORT_DISPATCH_SHADOW_INTERVAL"].to_i; n = canonical.positive? ? canonical : alias_n; n.positive? ? n : 60) %>s'

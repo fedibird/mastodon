@@ -18,7 +18,7 @@
 # transaction, and a request has at most one. Cancellation is the
 # requester's action and is not recorded here.
 class GroupCreationDecision < ApplicationRecord
-  enum action: { approved: 0, rejected: 1 }
+  enum :action, { approved: 0, rejected: 1 }
 
   belongs_to :group_creation_request, inverse_of: :decision
   belongs_to :reviewer_account, class_name: 'Account'

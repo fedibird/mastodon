@@ -5,12 +5,16 @@ class InitialStateSerializer < ActiveModel::Serializer
              :media_attachments, :status_references, :emoji_reactions,
              :settings, :max_toot_chars, :languages
 
+  # Guests and partial documents omit the key. The WebUI treats a missing
+  # value as unknown and keeps the historical prefetch.
+  attribute :feature_usage, if: :current_account?
+
   has_one :push_subscription, serializer: REST::WebPushSubscriptionSerializer
   has_one :role, serializer: REST::RoleSerializer
 
-  def meta # rubocop:disable Metrics/AbcSize
+  def meta # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
     store = {
-      streaming_api_base_url: Rails.configuration.x.streaming_api_base_url,
+      streaming_api_base_url: instance_options[:web_ui_context]&.streaming_url || Rails.configuration.x.streaming_api_base_url,
       access_token: object.token,
       locale: I18n.locale,
       domain: Rails.configuration.x.local_domain,
@@ -34,6 +38,7 @@ class InitialStateSerializer < ActiveModel::Serializer
 
     if object.current_account
       store[:me]                                    = object.current_account.id.to_s
+      store[:post_draft_sync]                      = post_draft_sync_meta
       store[:external_feeds]                       = object.signed_in_user.present? && ExternalBridge::Feeds::Feature.permitted?(object.signed_in_user)
       store[:follow_modal]                          = object.current_account.user.setting_follow_modal
       store[:unfollow_modal]                        = object.current_account.user.setting_unfollow_modal
@@ -87,6 +92,7 @@ class InitialStateSerializer < ActiveModel::Serializer
       store[:show_reply_tree_button]                = object.current_account.user.setting_show_reply_tree_button
       store[:disable_joke_appearance]               = object.current_account.user.setting_disable_joke_appearance
       store[:new_features_policy]                   = preference_effective('new_features_policy')
+      store[:enable_reboost]                       = preference_effective('enable_reboost')
       store[:show_composer_posting_style_selector] = object.current_account.user.setting_show_composer_posting_style_selector
       store[:composer_toolbar] = ComposerToolbarPreference.effective(object.current_account.user)
       store[:theme_instance_ticker]                 = object.current_account.user.setting_theme_instance_ticker
@@ -153,6 +159,19 @@ class InitialStateSerializer < ActiveModel::Serializer
       store[:enable_status_polling]                 = object.current_account.user.setting_enable_status_polling
       store[:enable_status_polling_intersection]    = object.current_account.user.setting_enable_status_polling_intersection
       store[:disable_auto_focus_to_emoji_search]    = object.current_account.user.setting_disable_auto_focus_to_emoji_search
+      store[:emoji_picker_prefer_personal]         = preference_effective('emoji_picker_prefer_personal')
+      store[:emoji_picker_disable_personal]        = preference_effective('emoji_picker_disable_personal')
+      store[:emoji_picker_disable_standard] = preference_effective('emoji_picker_disable_standard')
+      store[:emoji_picker_disable_actions]         = preference_effective('emoji_picker_disable_actions')
+      store[:emoji_actions_disable_personal_remove] = preference_effective('emoji_actions_disable_personal_remove')
+      store[:emoji_mute_disable_actions]           = object.current_account.user.setting_emoji_mute_disable_actions
+      emoji_mute_preference = EmojiMutes::Preference.new(object.current_account.user)
+      store[:emoji_mute_enabled]                  = emoji_mute_preference.enabled?
+      store[:emoji_mute_enabled_explicit]         = emoji_mute_preference.explicit?
+      store[:emoji_mute_enabled_known]            = true
+      store[:emoji_mute_modal]                    = emoji_mute_preference.modal?
+      store[:emoji_preview_click_action]           = object.current_account.user.setting_emoji_preview_click_action
+      store[:emoji_picker_lazy_load_standard]      = preference_effective('emoji_picker_lazy_load_standard')
       store[:max_frequently_used_emojis]            = object.current_account.user.setting_max_frequently_used_emojis
       
     else
@@ -217,9 +236,12 @@ class InitialStateSerializer < ActiveModel::Serializer
   end
 
   def lists
-    store = {}
-    store = ActiveModelSerializers::SerializableResource.new(object.current_account.owned_lists, each_serializer: REST::ListSerializer) if object.current_account
-    store
+    return {} unless object.current_account
+    # The existence probe already answered. Skip the row load when the
+    # account owns nothing; owners still receive the rows the tab bar paints.
+    return [] unless feature_usage[:has_lists]
+
+    ActiveModelSerializers::SerializableResource.new(object.current_account.owned_lists, each_serializer: REST::ListSerializer)
   end
 
   def media_attachments
@@ -241,6 +263,26 @@ class InitialStateSerializer < ActiveModel::Serializer
     LanguagesHelper::SUPPORTED_LOCALES.map { |(key, value)| [key, value[0], value[1]] }
   end
 
+  def current_account?
+    object.current_account.present?
+  end
+
+  # One indexed existence probe per flag. A personal-set row counts even when
+  # its category list is empty: "no row" and "row with no emoji" are different,
+  # and only the former may skip the stock request.
+  def feature_usage
+    @feature_usage ||= begin
+      account = object.current_account
+      user_id = account.user&.id
+
+      {
+        has_circles: Circle.exists?(account_id: account.id),
+        has_lists: List.exists?(account_id: account.id),
+        has_personal_emoji_set: user_id.present? && PersonalEmojiSet.exists?(user_id: user_id),
+      }
+    end
+  end
+
   private
 
   def instance_presenter
@@ -249,6 +291,20 @@ class InitialStateSerializer < ActiveModel::Serializer
 
   # One reader for this serializer instance. Logged-out rendering never calls it.
   # Values are Reader#effective so stored strings stay strings.
+  # Missing means the WebUI must not sync. A signed-in page sets this from
+  # PostDrafts::WebSession before the token is embedded, so the token and
+  # the flag describe the same session.
+  def post_draft_sync_meta
+    value = object.post_draft_sync
+    enabled = value.respond_to?(:enabled) && value.enabled == true
+    reason = value.respond_to?(:reason) ? value.reason : 'disabled'
+
+    {
+      enabled: enabled,
+      reason: enabled ? nil : (reason || 'disabled'),
+    }
+  end
+
   def preference_reader
     return @preference_reader if defined?(@preference_reader)
 

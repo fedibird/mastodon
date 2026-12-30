@@ -34,6 +34,7 @@
 #  post_title                   :text
 #  ap_object_type               :string
 #  external_projection          :boolean
+#  emoji_identities             :jsonb
 #
 
 class Status < ApplicationRecord
@@ -67,8 +68,8 @@ class Status < ApplicationRecord
   # external (201) is the internal visibility for a private external-content
   # projection. It is not a composable or searchable visibility. Integer order
   # is not an authorization ranking.
-  enum visibility: { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200, external: 201 }, _suffix: :visibility
-  enum searchability: { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200 }, _suffix: :searchability
+  enum :visibility, { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200, external: 201 }, suffix: :visibility
+  enum :searchability, { public: 0, unlisted: 1, private: 2, direct: 3, limited: 4, mutual: 100, personal: 200 }, suffix: :searchability
 
   STANDARD_VISIBILITY = %w(public unlisted private direct)
   FOLLOWER_VISIBILITY = %w(public unlisted private)
@@ -133,7 +134,8 @@ class Status < ApplicationRecord
   validates :text, presence: true, unless: -> { with_media? || reblog? }
   validates_with StatusLengthValidator
   validates_with DisallowedHashtagsValidator
-  validates :reblog, uniqueness: { scope: :account }, if: :reblog?
+  # A discarded row, including one kept for an open report, is not the active boost.
+  validates :reblog, uniqueness: { scope: :account, conditions: -> { where(deleted_at: nil) } }, if: :reblog?
   validates :visibility, exclusion: { in: %w(direct) }, if: :reblog?
   validates :quote_visibility, inclusion: { in: %w(public unlisted) }, if: :quote?
   validates_with ExpiresValidator, on: :create, if: :local?
@@ -186,7 +188,13 @@ class Status < ApplicationRecord
   }
   scope :unset_searchability, -> { where(searchability: nil, reblog_of_id: nil) }
   scope :indexable, -> { without_reblogs.where(visibility: :public).joins(:account).where(account: { indexable: true }) }
-  scope :list_eligible_visibility, -> { where(visibility: %i(public unlisted private)) }
+  # Keep visibility as a filter during feed regeneration and merges. With a
+  # plain IN or equality, PostgreSQL 18 can scan statuses_pkey across all
+  # authors for an ID range instead of using the (account_id, id, ...) index.
+  scope :list_eligible_visibility, ->(public_only: false) {
+    allowed = public_only ? %w(public) : FOLLOWER_VISIBILITY
+    where('(statuses.visibility IN (?)) IS TRUE', visibilities.values_at(*allowed))
+  }
   # One residual predicate. It is not part of default_scope, so note queries
   # keep their existing indexes and only drop a stored page at the call site.
   scope :without_unreleased_pages, -> { where("#{table_name}.ap_object_type IS DISTINCT FROM 'page'") }
@@ -196,6 +204,7 @@ class Status < ApplicationRecord
                    :conversation,
                    :status_stat,
                    :status_expire,
+                   :unresolve_status_reference_param,
                    :preview_cards,
                    :preloadable_poll,
                    :generator,
@@ -211,6 +220,7 @@ class Status < ApplicationRecord
                      :conversation,
                      :status_stat,
                      :status_expire,
+                     :unresolve_status_reference_param,
                      :preloadable_poll,
                      tags: [:tag_account_mute_relationships],
                      external_status_projection: ExternalBridge::Presentation::PRELOAD,
@@ -336,7 +346,7 @@ class Status < ApplicationRecord
   end
 
   def compatible_visibility
-    account.node&.info&.fetch('upstream_name', '') == 'misskey' && unlisted_visibility? ? 'public' : visibility
+    unlisted_visibility? && account.node&.info&.fetch('upstream_name', '') == 'misskey' ? 'public' : visibility
   end
 
   def reply?
@@ -422,7 +432,14 @@ class Status < ApplicationRecord
   end
 
   def proper
-    reblog? ? Status.include_expired.with_discarded.find(reblog_of_id) : self
+    return self unless reblog?
+
+    # Only list response wrappers with a fully preloaded original opt in.
+    # Other callers can require the unscoped lookup, including discarded rows.
+    original = TimelineLinkLookups.list_originals&.[](self)
+    return original if original && original.equal?(reblog) && original.id == reblog_of_id && original.persisted? && !original.has_changes_to_save?
+
+    Status.include_expired.with_discarded.find(reblog_of_id)
   end
 
   def content
@@ -493,6 +510,12 @@ class Status < ApplicationRecord
     @reported ||= Report.where(target_account: account).unresolved.where('? = ANY(status_ids)', id).exists?
   end
 
+  def persisted_references?
+    return references.exists? unless TimelineLinkLookups.parsed_links && association(:references).loaded?
+
+    references.any?(&:persisted?)
+  end
+
   def needs_fetch?
     unresolve_status_reference_param.present?
   end
@@ -507,7 +530,7 @@ class Status < ApplicationRecord
   end
 
   def emojis_with_category
-    emojis.tap { |emojis| ActiveRecord::Associations::Preloader.new.preload(emojis, :category) }
+    emojis.tap { |emojis| ActiveRecord::Associations::Preloader.new(records: emojis, associations: :category).call }
   end
 
   def urls
@@ -621,32 +644,19 @@ class Status < ApplicationRecord
   end
 
   def grouped_emoji_reactions(account = nil)
-    cache = status_stat&.emoji_reactions_cache
-
-    (Oj.load(cache || '', mode: :strict) || []).then do |emoji_reactions|
-      @emoji_reactions_count = 0
-
-      emoji_reactions.filter do |emoji_reaction|
-        if account.present?
-          emoji_reaction['me'] = emoji_reaction['account_ids'].include?(account.id.to_s)
-          emoji_reaction['account_ids'] -= (account.excluded_from_timeline_account_ids + Account.where(id: emoji_reaction['account_ids'], domain: account.excluded_from_timeline_domains).pluck(:id) + (Account.excluded_silenced_account_ids - [account.id])).uniq.map(&:to_s)
-        else
-          emoji_reaction['me'] = false
-          emoji_reaction['account_ids'] -= Account.excluded_silenced_account_ids.map(&:to_s)
-        end
-
-        emoji_reaction['count'] = emoji_reaction['account_ids'].size
-        @emoji_reactions_count += emoji_reaction['count']
-
-        emoji_reaction['count'] > 0
-      end
-    end
+    EmojiMutes::ReactionProjection.for(self, account).groups
   end
 
-  def generate_grouped_emoji_reactions
+  # Name groups stay the public shape. `parts` is the identity breakdown
+  # used to project a viewer. `previous_cache` preserves a remote identity
+  # after its cache row disappears. The caller holds the status_stats lock.
+  def generate_grouped_emoji_reactions(previous_cache: nil)
     records = emoji_reactions.group(:name).order(Arel.sql('MIN(created_at) ASC')).select('name, min(custom_emoji_id) as custom_emoji_id, count(*) as count, array_agg(account_id::text order by created_at) as account_ids').limit(EmojiReactionValidator::LIMIT)
-    ActiveRecord::Associations::Preloader.new.preload(records, :custom_emoji)
-    Oj.dump(ActiveModelSerializers::SerializableResource.new(records, each_serializer: REST::GroupedEmojiReactionSerializer, scope: nil, scope_name: :current_user))
+    ActiveRecord::Associations::Preloader.new(records: records, associations: :custom_emoji).call
+    rendered = Oj.dump(ActiveModelSerializers::SerializableResource.new(records, each_serializer: REST::GroupedEmojiReactionSerializer, scope: nil, scope_name: :current_user))
+    groups = Oj.load(rendered, mode: :strict) || []
+    EmojiMutes::CacheParts.attach!(self, groups, previous_cache: previous_cache || status_stat&.emoji_reactions_cache)
+    Oj.dump(groups)
   end
 
   def mark_grouped_emoji_reactions_dirty!
@@ -666,7 +676,7 @@ class Status < ApplicationRecord
       next unless force || stat.emoji_reactions_cache_dirty?
 
       stat.update!(
-        emoji_reactions_cache: generate_grouped_emoji_reactions,
+        emoji_reactions_cache: generate_grouped_emoji_reactions(previous_cache: stat.emoji_reactions_cache),
         emoji_reactions_count: emoji_reactions.count,
         emoji_reactions_cache_dirty: false
       )
@@ -708,12 +718,14 @@ class Status < ApplicationRecord
   end
 
   after_create_commit  :increment_counter_caches
+  before_destroy :remember_reblog_count_release
   after_destroy_commit :decrement_counter_caches
 
   after_create_commit :store_uri, if: :local?
   after_create_commit :update_statistics, if: :local?
   after_create_commit :set_status_expire, if: -> { expires_at.present? }
   after_update :update_status_expire, if: -> { expires_at.present? }
+  after_update_commit :invalidate_unscheduled_expiry, if: -> { saved_change_to_expired_at? && expired? && !expires? }
 
   after_create_commit :trigger_create_webhooks
   after_update_commit :trigger_update_webhooks
@@ -763,7 +775,9 @@ class Status < ApplicationRecord
     end
 
     def reblogs_map(status_ids, account_id)
-      unscoped.select('reblog_of_id').where(reblog_of_id: status_ids).where(account_id: account_id).each_with_object({}) { |s, h| h[s.reblog_of_id] = true }
+      # unscoped skips the default order. A discarded wrapper kept for an open
+      # report is not an active boost.
+      unscoped.select('reblog_of_id').where(reblog_of_id: status_ids, account_id: account_id, deleted_at: nil).each_with_object({}) { |s, h| h[s.reblog_of_id] = true }
     end
 
     def mutes_map(conversation_ids, account_id)
@@ -968,6 +982,12 @@ class Status < ApplicationRecord
     status_expire&.update(expires_at: expires_at, action: expires_action) || set_status_expire
   end
 
+  # Scheduled expiry invalidates the cache when its StatusExpire is destroyed.
+  # A remote expiry may have no such row, so use the status commit itself.
+  def invalidate_unscheduled_expiry
+    StatusExpire.invalidate_parent_cache(id)
+  end
+
   def update_status_stat!(attrs)
     return if marked_for_destruction? || destroyed?
 
@@ -1090,11 +1110,15 @@ class Status < ApplicationRecord
     ExternalBridge::LinkSharing::BoostEvents.wrapper_discarded!(id)
   end
 
+  def remember_reblog_count_release
+    @reblog_count_already_released = reblog? && Reboost::RetainedCount.released?(id)
+  end
+
   def decrement_counter_caches
     return if uncount_visibility? || new_record? || ap_page?
 
     account&.decrement_count!(:statuses_count)
-    reblog&.decrement_count!(:reblogs_count) if reblog?
+    reblog&.decrement_count!(:reblogs_count) if reblog? && !@reblog_count_already_released
     thread&.decrement_count!(:replies_count) if in_reply_to_id.present? && distributable?
   end
 

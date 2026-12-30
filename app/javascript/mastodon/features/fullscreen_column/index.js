@@ -10,6 +10,7 @@ import { buildHashtagTimelinePostingContext } from 'mastodon/posting_context/has
 import { stripRouterBasename } from './sources';
 import PortableComposer from 'mastodon/features/compose/portable_composer';
 import { FullscreenColumnContext } from './context';
+import { BrowseProvider } from './components/browse_controls';
 import FullscreenColumnBar from './components/bar';
 import FullscreenStream from './components/stream';
 import FullscreenDetail from './components/detail';
@@ -290,6 +291,11 @@ class FullscreenColumnHost extends React.PureComponent {
     const state = history && history.location.state;
     const session = this.props.session;
 
+    if (session && !session.get('composerOpen') && !session.get('paths').size && session.getIn(['presentation', 'browseMode'], 'grid') !== 'grid') {
+      this.handleBrowse('grid', session.getIn(['presentation', 'selectedMedia']));
+      return;
+    }
+
     if (history && session && state && state.mastodonFullscreenKey === session.get('viewId') && !state.mastodonModalKey) {
       history.goBack();
       return;
@@ -396,11 +402,33 @@ class FullscreenColumnHost extends React.PureComponent {
   }
 
   handleAppearance = (appearance) => {
-    this.updatePresentation({ appearance });
+    const presentation = this.props.session.get('presentation');
+    this.updatePresentation({ appearance, columns: presentation.get(appearance + 'Columns') || 1, browseMode: 'grid', selectedMedia: null });
+  }
+
+  handleBrowse = (browseMode, selectedMedia = null) => {
+    const previousMode = this.props.session.getIn(['presentation', 'browseMode']);
+    if (previousMode !== browseMode && (previousMode === 'read' || previousMode === 'grid')) {
+      const gallery = this.columnNode?.querySelector('.fullscreen-gallery');
+      const frame = gallery?.closest('.scrollable')?.getBoundingClientRect();
+      if (frame && (previousMode === 'read' || !selectedMedia)) {
+        const visible = Array.from(gallery.querySelectorAll('[data-attachment]')).find(cell => {
+          const bounds = cell.getBoundingClientRect();
+          return bounds.bottom > frame.top + 48 && bounds.top < frame.bottom;
+        });
+        if (visible) selectedMedia = visible.dataset.attachment;
+      }
+    }
+    this.updatePresentation({ appearance: 'media', browseMode, selectedMedia });
+  }
+
+  handleReaderSize = readerSize => {
+    this.updatePresentation({ readerSize });
   }
 
   handleColumns = (columns) => {
-    this.updatePresentation({ columns: Number(columns) });
+    const appearance = this.props.session.getIn(['presentation', 'appearance']);
+    this.updatePresentation({ columns: Number(columns), [appearance + 'Columns']: Number(columns) });
   }
 
   handleScale = (scale) => {
@@ -474,41 +502,44 @@ class FullscreenColumnHost extends React.PureComponent {
               data-fullscreen-column='true'
               ref={this.setColumn}
             >
-              <FullscreenColumnBar
-                title={source.get('title') || ''}
-                appearance={appearance}
-                columns={Number(presentation.get('columns')) || 1}
-                scale={presentation.get('scale')}
-                supportsStatusLayout={source.get('supportsStatusLayout')}
-                supportsComposer={source.get('supportsComposer')}
-                supportsMediaControls={source.get('supportsMediaControls')}
-                canGoBack={!!path}
-                mediaShape={presentation.get('mediaShape')}
-                mediaSize={presentation.get('mediaSize')}
-                mediaVisibility={presentation.get('mediaVisibility')}
-                onAppearance={this.handleAppearance}
-                onColumns={this.handleColumns}
-                onScale={this.handleScale}
-                onMediaShape={this.handleMediaShape}
-                onMediaSize={this.handleMediaSize}
-                onMediaVisibility={this.handleMediaVisibility}
-                onCompose={this.handleCompose}
-                onBack={this.handleBack}
-                onClose={this.handleClose}
-              />
-              <div className='fullscreen-column__body'>
-                <div
-                  className={covered ? 'fullscreen-column__stream fullscreen-column__stream-hold--covered' : 'fullscreen-column__stream'}
-                  inert={covered ? '' : null}
-                >
-                  <FullscreenStream session={session} />
-                </div>
-                {covered && (
-                  <div className='fullscreen-column__detail'>
-                    <FullscreenDetail path={path} />
+              <BrowseProvider key={session.get('viewId')} presentation={presentation} onBrowse={this.handleBrowse}>
+                <FullscreenColumnBar
+                  onReaderSize={this.handleReaderSize}
+                  title={source.get('title') || ''}
+                  appearance={appearance}
+                  columns={Number(presentation.get('columns')) || 1}
+                  scale={presentation.get('scale')}
+                  supportsStatusLayout={source.get('supportsStatusLayout')}
+                  supportsComposer={source.get('supportsComposer')}
+                  supportsMediaControls={source.get('supportsMediaControls')}
+                  canGoBack={!!path}
+                  mediaShape={presentation.get('mediaShape')}
+                  mediaSize={presentation.get('mediaSize')}
+                  mediaVisibility={presentation.get('mediaVisibility')}
+                  onAppearance={this.handleAppearance}
+                  onColumns={this.handleColumns}
+                  onScale={this.handleScale}
+                  onMediaShape={this.handleMediaShape}
+                  onMediaSize={this.handleMediaSize}
+                  onMediaVisibility={this.handleMediaVisibility}
+                  onCompose={this.handleCompose}
+                  onBack={this.handleBack}
+                  onClose={this.handleClose}
+                />
+                <div className='fullscreen-column__body'>
+                  <div
+                    className={covered ? 'fullscreen-column__stream fullscreen-column__stream-hold--covered' : 'fullscreen-column__stream'}
+                    inert={covered ? '' : null}
+                  >
+                    <FullscreenStream session={session} />
                   </div>
-                )}
-              </div>
+                  {covered && (
+                    <div className='fullscreen-column__detail'>
+                      <FullscreenDetail path={path} />
+                    </div>
+                  )}
+                </div>
+              </BrowseProvider>
             </div>
             {session.get('composerOpen') && (
               <div className='fullscreen-composer' role='dialog' aria-label='Composer' ref={this.setComposer}>

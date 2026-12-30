@@ -2,6 +2,8 @@ import React from 'react';
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import PropTypes from 'prop-types';
 import { autoPlayEmoji } from 'mastodon/initial_state';
+import EmojiMutedHtml, { customEmojiTarget } from 'mastodon/components/emoji_muted_html';
+import { attachInlineEmojiMenus, isInlineEmojiLongPressClick, openInlineEmojiMenu } from 'mastodon/features/emoji/emoji_actions/inline_emoji';
 
 export default class DisplayName extends React.PureComponent {
 
@@ -16,32 +18,53 @@ export default class DisplayName extends React.PureComponent {
   };
 
   componentDidMount () {
-    this._updateEmojiLinks();
+    this.clickNode = this.node;
+
+    if (this.clickNode) {
+      this.clickNode.addEventListener('click', this.handleEmojiClick, true);
+    }
+    this.updateInlineEmojiMenus();
   }
 
   componentDidUpdate () {
-    this._updateEmojiLinks();
+    this.updateInlineEmojiMenus();
   }
 
-  _updateEmojiLinks () {
-    const node = this.node;
+  componentWillUnmount () {
+    this.detachInlineEmojiMenus?.();
+    if (this.clickNode) {
+      this.clickNode.removeEventListener('click', this.handleEmojiClick, true);
+    }
+  }
 
-    if (!node) {
+  updateInlineEmojiMenus = () => {
+    this.detachInlineEmojiMenus?.();
+    this.detachInlineEmojiMenus = attachInlineEmojiMenus(this.node, { source: 'inline_display_name' });
+  };
+
+  handleEmojiClick = e => {
+    const emoji = customEmojiTarget(e);
+
+    if (!emoji || !this.clickNode || !this.clickNode.contains(emoji)) {
       return;
     }
 
-    const emojis = node.querySelectorAll('.custom-emoji');
+    const shortcode = emoji.getAttribute('data-shortcode');
+    const domain = emoji.getAttribute('data-domain');
 
-    for (var i = 0; i < emojis.length; i++) {
-      let emoji = emojis[i];
-      emoji.addEventListener('click', this.handleEmojiClick, false);
-      emoji.style.cursor = 'pointer';
+    emoji.style.cursor = 'pointer';
+
+    if (isInlineEmojiLongPressClick(e, emoji)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
     }
-  }
 
-  handleEmojiClick = e => {
-    const shortcode = e.target.dataset.shortcode;
-    const domain = e.target.dataset.domain;
+    if (openInlineEmojiMenu(emoji, { source: 'inline_display_name' })) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
 
     if (this.context.router) {
       e.preventDefault();
@@ -59,6 +82,7 @@ export default class DisplayName extends React.PureComponent {
 
     for (var i = 0; i < emojis.length; i++) {
       let emoji = emojis[i];
+      emoji.style.cursor = 'pointer';
       emoji.src = emoji.getAttribute('data-original');
     }
   }
@@ -86,7 +110,7 @@ export default class DisplayName extends React.PureComponent {
     let displayName, suffix, account;
 
     if (others && others.size > 1) {
-      displayName = others.take(2).map(a => <bdi key={a.get('id')}><strong className='display-name__html' dangerouslySetInnerHTML={{ __html: a.get('display_name_html') }} /></bdi>).reduce((prev, cur) => [prev, ', ', cur]);
+      displayName = others.take(2).map(a => <bdi key={a.get('id')}><EmojiMutedHtml tag='strong' className='display-name__html' html={a.get('display_name_html')} /></bdi>).reduce((prev, cur) => [prev, ', ', cur]);
 
       if (others.size - 2 > 0) {
         suffix = `+${others.size - 2}`;
@@ -104,7 +128,7 @@ export default class DisplayName extends React.PureComponent {
         acct = `${acct}@${localDomain}`;
       }
 
-      displayName = <bdi><strong className='display-name__html' dangerouslySetInnerHTML={{ __html: account.get('display_name_html') }} /></bdi>;
+      displayName = <bdi><EmojiMutedHtml tag='strong' className='display-name__html' html={account.get('display_name_html')} /></bdi>;
       suffix      = <span className='display-name__account'>@{acct}</span>;
     }
 

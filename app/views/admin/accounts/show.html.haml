@@ -24,16 +24,16 @@
 
           - fields.each do |field|
             %dl
-              %dt.emojify{ title: field.name }= Formatter.instance.format_field(account, field.name, custom_emojify: true)
+              %dt.emojify{ title: field.name }= Formatter.instance.format_field(account, field.name, web_ui_assets: web_ui_assets, custom_emojify: true)
               %dd{ title: field.value, class: custom_field_classes(field) }
                 - if field.verified?
                   %span.verified__mark{ title: t('accounts.link_verified_on', date: l(field.verified_at)) }
                     = fa_icon 'check'
-                = Formatter.instance.format_field(account, field.value, custom_emojify: true)
+                = Formatter.instance.format_field(account, field.value, web_ui_assets: web_ui_assets, custom_emojify: true)
 
     - if account.note.present?
       %div
-        .account__header__content.emojify= Formatter.instance.simplified_format(account, custom_emojify: true)
+        .account__header__content.emojify= Formatter.instance.simplified_format(account, web_ui_assets: web_ui_assets, custom_emojify: true)
 
 .dashboard__counters.admin-account-counters
   %div
@@ -122,6 +122,9 @@
 
           %tr
             %th= t('admin.accounts.type')
+            -# i18n-tasks-use t('admin.accounts.types.group')
+            -# i18n-tasks-use t('admin.accounts.types.person')
+            -# i18n-tasks-use t('admin.accounts.types.service')
             %td= t("admin.accounts.types.#{@account.actor_type&.downcase || 'person'}")
             %td
               = table_link_to 'user', t('admin.accounts.change_types.person'), person_admin_account_type_path(@account.id), method: :post, data: { confirm: t('admin.accounts.are_you_sure') } if can?(:change_person_type, @account)

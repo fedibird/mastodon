@@ -1,0 +1,8 @@
+---
+ja:
+  emoji_mutes:
+    javascript_required: ミュートした絵文字を管理するには JavaScript を有効にしてください。
+    loading: ミュートした絵文字を読み込み中…
+    title: ミュートした絵文字
+  settings:
+    emoji_mutes: ミュート

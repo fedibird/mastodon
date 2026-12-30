@@ -7,6 +7,29 @@ RSpec.describe Status, type: :model do
 
   subject { Fabricate(:status, account: alice) }
 
+  describe '.list_eligible_visibility' do
+    it 'filters before the home regeneration limit and includes the lower bound' do
+      base_id = Mastodon::Snowflake.id_at(1.day.ago, with_random: false)
+      Fabricate(:status, account: alice, id: base_id)
+      oldest = Fabricate(:status, account: alice, visibility: :private, id: base_id + 1)
+      middle = Fabricate(:status, account: alice, visibility: :unlisted, id: base_id + 2)
+      newest = Fabricate(:status, account: alice, visibility: :public, id: base_id + 3)
+      Fabricate(:status, account: bob, id: base_id + 4)
+      %i(direct limited mutual personal).each_with_index do |visibility, index|
+        Fabricate(:status, account: alice, visibility: visibility, id: base_id + 5 + index)
+      end
+
+      query = alice.statuses.without_link_boost_wrappers.list_eligible_visibility.where('statuses.id >= ?', oldest.id)
+
+      expect(query.limit(3).ids).to eq([newest.id, middle.id, oldest.id])
+      expect(query.ids).to eq([newest.id, middle.id, oldest.id])
+    end
+
+    it 'uses only follower visibilities in the residual predicate' do
+      expect(alice.statuses.list_eligible_visibility.to_sql).to match(/\(statuses\.visibility IN \(0, 1, 2\)\) IS TRUE/i)
+    end
+  end
+
   describe '#local?' do
     it 'returns true when no remote URI is set' do
       expect(subject.local?).to be true
@@ -25,9 +48,9 @@ RSpec.describe Status, type: :model do
   end
 
   describe '#reblog?' do
-    it 'returns true when the status reblogs another status' do
+    it 'identifies the status being reblogged' do
       subject.reblog = other
-      expect(subject.reblog?).to be true
+      expect(subject.reblog?).to eq(other)
     end
 
     it 'returns false if the status is self-contained' do
@@ -258,6 +281,11 @@ RSpec.describe Status, type: :model do
     it 'contains true value' do
       Fabricate(:status, account: account, reblog: status)
       expect(subject[status.id]).to be true
+    end
+
+    it 'ignores a discarded boost' do
+      Fabricate(:status, account: account, reblog: status).discard
+      expect(subject[status.id]).to be_nil
     end
   end
 
@@ -526,23 +554,6 @@ end
 RSpec.describe Status, 'emoji reaction cache lock', type: :model do
   self.use_transactional_tests = false
 
-  # Transactional fixtures pin every thread to the main connection via
-  # lock_thread. A marker on that connection would run inside the refresh
-  # transaction and could not block on the row lock.
-  def with_dedicated_connection
-    pool = ActiveRecord::Base.connection_pool
-    pool.lock_thread = false
-    conn = pool.checkout
-    pool.instance_variable_get(:@thread_cached_conns)[Thread.current] = conn
-    yield
-  ensure
-    if conn
-      conn.rollback_db_transaction if conn.open_transactions.positive?
-      pool.instance_variable_get(:@thread_cached_conns)&.delete(Thread.current)
-      pool.checkin(conn)
-    end
-  end
-
   it 'does not let a refresh clear a dirty mark that arrived while the cache was generated' do
     account = Fabricate(:account)
     status = Fabricate(:status, account: account)
@@ -553,9 +564,7 @@ RSpec.describe Status, 'emoji reaction cache lock', type: :model do
     errors = Queue.new
     refresher = nil
     marker = nil
-    pool = ActiveRecord::Base.connection_pool
-    pool.lock_thread = false
-    ActiveRecord::Base.clear_active_connections!
+    ActiveRecord::Base.connection_handler.clear_active_connections!
 
     allow(status).to receive(:generate_grouped_emoji_reactions).and_wrap_original do |original|
       started << ActiveRecord::Base.connection.raw_connection.backend_pid
@@ -564,7 +573,7 @@ RSpec.describe Status, 'emoji reaction cache lock', type: :model do
     end
 
     refresher = Thread.new do
-      with_dedicated_connection do
+      ConcurrentSpecConnections.with_connections do
         status.refresh_grouped_emoji_reactions!
       end
     rescue StandardError => e
@@ -575,7 +584,7 @@ RSpec.describe Status, 'emoji reaction cache lock', type: :model do
     marker_pid = Queue.new
 
     marker = Thread.new do
-      with_dedicated_connection do
+      ConcurrentSpecConnections.with_connections do
         marker_pid << ActiveRecord::Base.connection.raw_connection.backend_pid
         Status.find(status.id).mark_grouped_emoji_reactions_dirty!
       end
@@ -616,8 +625,7 @@ RSpec.describe Status, 'emoji reaction cache lock', type: :model do
     release << true if defined?(release) && release
     refresher&.join(2)
     marker&.join(2)
-    pool.lock_thread = true if defined?(pool) && pool
-    ActiveRecord::Base.clear_active_connections!
+    ActiveRecord::Base.connection_handler.clear_active_connections!
     if defined?(status) && status&.id
       StatusStat.where(status_id: status.id).delete_all
       EmojiReaction.where(status_id: status.id).delete_all

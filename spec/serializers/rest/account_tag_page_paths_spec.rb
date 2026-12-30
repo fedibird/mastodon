@@ -81,10 +81,11 @@ RSpec.describe 'account tag page response paths' do
     # Status serialization already loads per-status rows. Doubling the page
     # doubles those SELECTs. The nested-domain walk and the software projection do not.
     expect(large_counts[:statuses]).to eq(small_counts[:statuses] * 2)
-    # compute_searchability -> compatible_visibility loads account.node once per
-    # remote author. That is separate from the software projection.
-    expect(small_counts[:nodes]).to eq(2)
-    expect(large_counts[:nodes]).to eq(4)
+    # Only unlisted visibility needs account.node for the Misskey check.
+    # These public posts should issue no additional per-author Node queries.
+    expect(small + large).to all(be_public_visibility)
+    expect(small_counts[:nodes]).to eq(0)
+    expect(large_counts[:nodes]).to eq(0)
   end
 
   it 'prefetches search results once for the whole status list' do

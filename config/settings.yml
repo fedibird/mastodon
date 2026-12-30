@@ -84,6 +84,9 @@ defaults: &defaults
   hide_followers_count: false
   disable_joke_appearance: false
   new_features_policy: 'default'
+  # nil until the user saves on or off. Unset follows new_features_policy:
+  # off for conservative, on for default and tester. A saved choice wins.
+  enable_reboost:
   enable_status_reference: true
   content_font_size: 15
   info_font_size: 15
@@ -203,6 +206,45 @@ defaults: &defaults
   enable_status_polling: false
   enable_status_polling_intersection: false
   disable_auto_focus_to_emoji_search: false
+  # Personal set first. Off shows the standard picker when a picker opens.
+  emoji_picker_prefer_personal: false
+  # Skip personal-set stock loading and hide its picker without deleting saved sets.
+  emoji_picker_disable_personal: false
+  # Skip the standard picker and its module/catalog loading. With personal
+  # sets also disabled, there is no picker and new emoji reactions are blocked.
+  emoji_picker_disable_standard: false
+  # Disable only the emoji picker's actions UI and gesture handlers.
+  emoji_picker_disable_actions: false
+  # Hide personal-set removal in the emoji action menu. Adding to a set and
+  # editing on the personal set page stay available. Applies on the next full
+  # page load. A stored false stays false.
+  emoji_actions_disable_personal_remove: false
+  # Prevent accidental quick mute/unmute actions; existing mute effects remain.
+  emoji_mute_disable_actions: false
+  # Feature switch. Off skips boot loading and does not apply saved rules.
+  # Distinct from emoji_mute_disable_actions, which only blocks editing.
+  emoji_mute_enabled: false
+  # Confirm mute and unmute from the emoji action menu. Default on.
+  emoji_mute_modal: true
+  # Enlarged emoji preview click: none, close, detail, or copy.
+  emoji_preview_click_action: detail
+  # On skips both standard module and personal stock preloading until opened.
+  # Off may preload both at page load without changing the visible mode.
+  # A saved change applies on the next full page load and does not unload a
+  # module that has already been fetched.
+  emoji_picker_lazy_load_standard: false
+  # WebUI server sync for unpublished composer drafts. Off admits nobody.
+  # On admits administrators and the user ids listed below. An empty list
+  # still admits administrators only. Ordinary users and external OAuth
+  # tokens are not granted read:post_drafts or write:post_drafts. Existing
+  # browser sessions gain those scopes on the next full page load, and only
+  # for that WebUI session. Other sessions and other applications stay as
+  # they are. A signed-out browser, or a session whose token cannot be
+  # upgraded, keeps local recovery off this path until the next sign-in.
+  #   Setting.post_draft_sync = true
+  #   Setting.post_draft_sync_testers = "17,42"
+  post_draft_sync: false
+  post_draft_sync_testers: ''
   reject_pattern: ''
   reject_blurhash: ''
   max_frequently_used_emojis: 16

@@ -8,8 +8,10 @@ class ActivityPub::Parser::StatusParser
   # @option magic_values [String] :followers_collection
   def initialize(json, magic_values = {})
     @json         = json
-    @object       = json['object'] || json
     @magic_values = magic_values
+    # Create passes the dereferenced object. The activity JSON can still
+    # hold the original URI string in "object".
+    @object       = magic_values[:object] || json['object'] || json
   end
 
   def uri
@@ -53,15 +55,11 @@ class ActivityPub::Parser::StatusParser
   end
 
   def created_at
-    @object['published']&.to_datetime
-  rescue ArgumentError
-    nil
+    bounded_activitypub_datetime(@object['published'])
   end
 
   def edited_at
-    @object['updated']&.to_datetime
-  rescue ArgumentError
-    nil
+    bounded_activitypub_datetime(@object['updated'])
   end
 
   def reply
@@ -102,6 +100,30 @@ class ActivityPub::Parser::StatusParser
 
   def audience_cc
     as_array(@object['cc'] || @json['cc']).map { |x| value_or_id(x) }
+  end
+
+  # ISO 8601 years are 0000..9999. A value that only fits before UTC
+  # conversion, or that is not a dateTime string, is absent rather than stored.
+  def bounded_activitypub_datetime(value)
+    return unless value.is_a?(String)
+    return unless value.match?(/\A[+-]?\d{4,}-\d{2}-\d{2}(?:[T\s]|\z)/)
+
+    datetime = parse_activitypub_datetime(value)
+    return if datetime.blank?
+
+    utc = datetime.utc
+    datetime if (0..9999).cover?(datetime.year) && (0..9999).cover?(utc.year)
+  rescue ArgumentError, TypeError, RangeError
+    nil
+  end
+
+  # DateTime#to_datetime follows the Julian cutover and rejects 1582-10-05..14.
+  # Those days are real xsd:dateTime values, so parse them on the proleptic
+  # Gregorian calendar. Dates the default parser accepts stay on that parser.
+  def parse_activitypub_datetime(value)
+    value.to_datetime
+  rescue Date::Error
+    DateTime.parse(value, true, Date::GREGORIAN)
   end
 
   def summary_language_map?

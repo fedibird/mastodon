@@ -2,7 +2,7 @@
 
 module GroupCreationIcons
   # A dedicated Swift container. Privacy is the container read ACL from
-  # HEAD, not an object flag. fog-openstack 0.3.10 Directory has no
+  # HEAD, not an object flag. Fog OpenStack directories have no
   # read_acl, and Directories#get lists every object, so ACL checks use
   # Fog::Storage#head_container only.
   class Swift

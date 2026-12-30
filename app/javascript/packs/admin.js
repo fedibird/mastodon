@@ -1,8 +1,10 @@
 import './public-path';
 import { delegate } from '@rails/ujs';
 import ready from '../mastodon/ready';
+import { initializeOnlineActivity } from '../mastodon/admin/online_activity';
 import { initializeFeedRoutePickers } from '../mastodon/features/external_feed_routes/picker';
 import { initializeDeletionProgress } from '../mastodon/features/external_deletion_progress/progress';
+import { initializeEmojiSettingsRanges } from '../mastodon/features/emoji/emoji_settings_range';
 import { installComposerToolbarEditors } from '../mastodon/features/compose/composer_toolbar_editor';
 import { bindUserPostingContextCardMenus, bindUserPostingContextPreview } from '../mastodon/features/user_posting_contexts/preview';
 
@@ -147,6 +149,8 @@ const onChangeRegistrationMode = (target) => {
 delegate(document, '#form_admin_settings_registrations_mode', 'change', ({ target }) => onChangeRegistrationMode(target));
 
 ready(() => {
+  initializeOnlineActivity(document.getElementById('online-activity'));
+
   const domainBlockSeverityInput = document.getElementById('domain_block_severity');
   if (domainBlockSeverityInput) onDomainBlockSeverityChange(domainBlockSeverityInput);
 
@@ -180,5 +184,7 @@ ready(() => {
   installComposerToolbarEditors(document);
   initializeFeedRoutePickers(document);
   initializeDeletionProgress(document);
+  initializeEmojiSettingsRanges(document);
   document.addEventListener('embedded-settings:render', initializePostingStyleWidgets);
+  document.addEventListener('embedded-settings:render', () => initializeEmojiSettingsRanges(document));
 });

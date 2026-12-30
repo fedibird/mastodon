@@ -36,7 +36,7 @@ class Node < ApplicationRecord
   include NodeIcon
   include Paginable
 
-  enum status: { up: 0, gone: 1, reject: 2, busy: 3, not_found: 4, error: 5, no_address: 6 }, _suffix: :status
+  enum :status, { up: 0, gone: 1, reject: 2, busy: 3, not_found: 4, error: 5, no_address: 6 }, suffix: :status
 
   has_many :accounts, primary_key: :domain, foreign_key: :domain, inverse_of: :node
   has_one :instance, primary_key: :domain, foreign_key: :domain, inverse_of: :node

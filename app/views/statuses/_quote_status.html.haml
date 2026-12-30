@@ -14,10 +14,10 @@
   .status__content.emojify<
     - if status.spoiler_text?
       %p{ :style => ('margin-bottom: 0' unless current_account&.user&.setting_expand_spoilers) }<
-        %span.p-summary> #{Formatter.instance.format_spoiler(status)}&nbsp;
+        %span.p-summary> #{Formatter.instance.format_spoiler(status, web_ui_assets: web_ui_assets)}&nbsp;
         %button.status__content__spoiler-link= t('statuses.show_more')
     .e-content{ lang: status.language, style: "display: #{!current_account&.user&.setting_expand_spoilers && status.spoiler_text? ? 'none' : 'block'}" }
-      = Formatter.instance.format_in_quote(status, custom_emojify: true)
+      = Formatter.instance.format_in_quote(status, web_ui_assets: web_ui_assets, custom_emojify: true)
   
   - if !status.ordered_media_attachments.empty?
     = render_status_media(status, width: 610, height: 343, audio_height: 60, quote: true)

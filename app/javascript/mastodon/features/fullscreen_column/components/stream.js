@@ -11,6 +11,7 @@ import { mixTimelineView } from 'mastodon/mix/view';
 import { accountGalleryAttachments } from 'mastodon/selectors';
 import { accountMediaRevealKey, accountMediaTimelineSequence } from 'mastodon/utils/media_timeline_sequence';
 import AccountMediaItems from 'mastodon/features/account_gallery/components/media_items';
+import MediaPrefetch from '../prefetch';
 import LoadMore from 'mastodon/components/load_more';
 import { openModal } from 'mastodon/actions/modal';
 import { fullscreenModalScope } from 'mastodon/actions/fullscreen_column';
@@ -99,18 +100,38 @@ class FullscreenStream extends React.PureComponent {
     this.root = node;
   };
 
+  mediaFill = new MediaPrefetch();
+
+  checkAccountFill = () => {
+    const { mediaTimeline } = this.props;
+    if (!mediaTimeline) return;
+    const node = this.root?.querySelector('.fullscreen-column__media');
+    this.mediaFill.attach(node, this.checkAccountFill);
+    this.mediaFill.check({
+      cursor: mediaTimeline.get('items', empty).findLast(id => id !== null),
+      loading: mediaTimeline.get('isLoading'),
+      hasMore: mediaTimeline.get('hasMore'),
+      load: this.handleLoadMore,
+      nearEnd: node?.querySelector('[data-gallery-near-end]'),
+    });
+  };
+
+  componentWillUnmount () {
+    this.mediaFill.detach();
+  }
+
   componentDidMount () {
+    this.checkAccountFill();
     this.scrollToAnchor();
   }
 
-  componentDidUpdate (prevProps) {
-    const previous = prevProps.presentation && prevProps.presentation.get('mediaVisibility');
-    const next = this.props.presentation && this.props.presentation.get('mediaVisibility');
+  static getDerivedStateFromProps (props, state) {
+    const visibility = props.presentation.get('mediaVisibility');
+    return visibility === state.visibility ? null : { visibility, revealedMediaIds: new Set() };
+  }
 
-    if (previous !== next) {
-      this.setState({ revealedMediaIds: new Set() });
-    }
-
+  componentDidUpdate () {
+    this.checkAccountFill();
     this.scrollToAnchor();
   }
 
@@ -338,9 +359,10 @@ class FullscreenStream extends React.PureComponent {
     ) : null;
 
     return (
-      <div className='scrollable fullscreen-column__media' onScroll={this.handleAccountMediaScroll}>
+      <div className='scrollable fullscreen-column__media' onScroll={this.checkAccountFill}>
         <AccountMediaItems
           attachments={attachments || empty}
+          sequence={accountMediaTimelineSequence(attachments, presentation.get('mediaVisibility'), this.accountFilterInfo())}
           shape={presentation.get('mediaShape')}
           size={presentation.get('mediaSize')}
           visibility={presentation.get('mediaVisibility')}
@@ -353,15 +375,6 @@ class FullscreenStream extends React.PureComponent {
     );
   }
 
-  handleAccountMediaScroll = (event) => {
-    const node = event.currentTarget;
-    const remaining = node.scrollHeight - node.scrollTop - node.clientHeight;
-    const timeline = this.props.mediaTimeline;
-
-    if (remaining < 150 && timeline && timeline.get('hasMore') && !timeline.get('isLoading')) {
-      this.handleLoadMore();
-    }
-  }
 
   renderBundleLoading = () => <ColumnLoading />;
 
@@ -428,7 +441,7 @@ class FullscreenStream extends React.PureComponent {
     }
 
     return (
-      <div className='fullscreen-column__stream' ref={this.setRoot}>
+      <div className='fullscreen-column__stream' ref={this.setRoot} data-appearance={appearance} data-columns={this.props.presentation.get('columns')}>
         <div
           className='fullscreen-column__scale'
           style={scale === 1 ? undefined : { width: `${100 / scale}%`, height: `${100 / scale}%`, zoom: scale }}

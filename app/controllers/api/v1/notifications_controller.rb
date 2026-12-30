@@ -12,11 +12,16 @@ class Api::V1::NotificationsController < Api::BaseController
 
   def index
     @notifications = load_notifications
-    render json: @notifications, each_serializer: REST::NotificationSerializer, relationships: StatusRelationshipsPresenter.new(target_statuses_from_notifications, current_user&.account_id), application_name: doorkeeper_token&.application&.name
+    statuses = target_statuses_from_notifications
+    return render_notifications(statuses) if statuses.empty?
+
+    TimelineLinkLookups.for_page(statuses, authenticated: true) { render_notifications(statuses) }
   end
 
   def show
     @notification = current_account.notifications.without_suspended.find(params[:id])
+    raise ActiveRecord::RecordNotFound if EmojiMutes::ReactionVisibility.hidden_notification?(@notification, current_user)
+
     render json: @notification, serializer: REST::NotificationSerializer, application_name: doorkeeper_token&.application&.name
   end
 
@@ -42,6 +47,10 @@ class Api::V1::NotificationsController < Api::BaseController
 
   private
 
+  def render_notifications(statuses)
+    render json: @notifications, each_serializer: REST::NotificationSerializer, relationships: StatusRelationshipsPresenter.new(statuses, current_user&.account_id), application_name: doorkeeper_token&.application&.name
+  end
+
   def load_notifications
     notifications = browserable_account_notifications.includes(from_account: :account_stat).to_a_paginated_by_id(
       limit_param(DEFAULT_NOTIFICATIONS_LIMIT),
@@ -57,11 +66,12 @@ class Api::V1::NotificationsController < Api::BaseController
   end
 
   def browserable_account_notifications
-    current_account.notifications.without_suspended.browserable(
+    scope = current_account.notifications.without_suspended.browserable(
       types: Array(browserable_params[:types]),
       exclude_types: exclude_types,
       from_account_id: browserable_params[:account_id]
     )
+    EmojiMutes::ReactionVisibility.exclude_notifications(scope, current_user)
   end
 
   def target_statuses_from_notifications

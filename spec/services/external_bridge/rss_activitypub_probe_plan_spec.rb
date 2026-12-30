@@ -8,12 +8,10 @@ RSpec.describe 'RSS ActivityPub probe query shape' do
   self.use_transactional_tests = false
 
   before do
-    ActiveRecord::Base.connection_pool.lock_thread = false
     @source = ExternalSource.create!(protocol: 'rss', canonical_key: 'https://bulk.example/feed.xml', title: 'Bulk')
   end
 
   after do
-    ActiveRecord::Base.connection_pool.lock_thread = true
     if @source
       ExternalResource.where(external_source_id: @source.id).delete_all
       ExternalSource.where(id: @source.id).delete_all

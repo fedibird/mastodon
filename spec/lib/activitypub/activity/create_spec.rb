@@ -166,6 +166,156 @@ RSpec.describe ActivityPub::Activity::Create do
         end
       end
 
+      context 'when published and updated are the same instant in different offsets' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            published: '2022-01-22T16:00:00+01:00',
+            updated: '2022-01-22T15:00:00Z',
+          }
+        end
+
+        it 'does not mark the status edited' do
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.created_at).to eq '2022-01-22T15:00:00Z'.to_datetime
+          expect(status.edited?).to be false
+          expect(status.edited_at).to be_nil
+        end
+      end
+
+      context 'when updated is not a usable timestamp' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            published: '2022-01-22T15:00:00Z',
+            updated: { '@value' => '2022-01-22T16:00:00Z' },
+          }
+        end
+
+        it 'keeps the published time and does not mark the status edited' do
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.created_at).to eq '2022-01-22T15:00:00Z'.to_datetime
+          expect(status.edited?).to be false
+        end
+      end
+
+      context 'when published is inside the ISO8601 year bounds' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            to: 'https://www.w3.org/ns/activitystreams#Public',
+          }
+        end
+
+        %w(0000-01-01T00:00:00Z 9999-12-31T23:59:59Z).each do |published|
+          it "stores and serializes #{published}" do
+            object_json[:published] = published
+
+            subject.perform
+
+            status = sender.statuses.first.reload
+            expect(status.created_at.iso8601).to eq published
+            expect(ActivityPub::NoteSerializer.new(status).published).to eq published
+
+            rest = REST::StatusSerializer.new(status, scope: nil, scope_name: :current_user).serializable_hash
+            expect(rest[:created_at].iso8601).to eq published
+          end
+        end
+      end
+
+      context 'when published leaves the ISO8601 year bounds after UTC conversion' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            published: '9999-12-31T20:00:00-05:00',
+          }
+        end
+
+        it 'stores the receipt time instead of the shifted year' do
+          subject.perform
+
+          expect(sender.statuses.first.created_at).to be_within(30).of(Time.now.utc)
+        end
+      end
+
+      context 'when override_timestamps is set on an old published time' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            published: '2020-01-01T00:00:00Z',
+            to: 'https://www.w3.org/ns/activitystreams#Public',
+          }
+        end
+
+        it 'keeps the published time and assigns a current snowflake id' do
+          described_class.new(json, sender, override_timestamps: true).perform
+
+          status = sender.statuses.first
+          expect(status.created_at).to eq '2020-01-01T00:00:00Z'.to_datetime
+          expect(Mastodon::Snowflake.to_time(status.id)).to be_within(30).of(Time.now.utc)
+        end
+
+        it 'backdates the snowflake id when override_timestamps is absent' do
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.created_at).to eq '2020-01-01T00:00:00Z'.to_datetime
+          expect(Mastodon::Snowflake.to_time(status.id)).to be_within(2).of(status.created_at)
+        end
+
+        it 'does not rewrite an existing status id or created_at' do
+          subject.perform
+          status = sender.statuses.first
+          original_id = status.id
+          original_created_at = status.created_at
+
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+
+          status.reload
+          expect(status.id).to eq original_id
+          expect(status.created_at).to eq original_created_at
+        end
+      end
+
+      context 'when the dereferenced object carries the timestamps' do
+        let(:object_json) { 'http://example.com/object/123' }
+        let(:dereferenced_object_json) do
+          {
+            id: 'http://example.com/object/123',
+            type: 'Note',
+            content: 'Lorem ipsum',
+            published: '2022-01-22T15:00:00Z',
+            updated: '2022-01-22T16:00:00Z',
+            to: 'https://www.w3.org/ns/activitystreams#Public',
+          }
+        end
+
+        it 'parses published and updated from the fetched object' do
+          json['published'] = '2010-01-01T00:00:00Z'
+
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.created_at).to eq '2022-01-22T15:00:00Z'.to_datetime
+          expect(status.edited_at).to eq '2022-01-22T16:00:00Z'.to_datetime
+          expect(status.edited?).to be true
+        end
+      end
+
       context 'unknown object type' do
         let(:object_json) do
           {
@@ -193,14 +343,74 @@ RSpec.describe ActivityPub::Activity::Create do
         end
 
         it 'dereferences object from URI' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
           expect(a_request(:get, 'http://example.com/object/123')).to have_been_made.once
         end
 
         it 'creates status' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
           status = sender.statuses.first
 
           expect(status).to_not be_nil
+          expect(status.account).to eq sender
+          expect(status.uri).to eq 'http://example.com/object/123'
           expect(status.visibility).to eq 'public'
+        end
+
+        it 'does not fetch an object on another host' do
+          json['object'] = 'http://evil.example/object/123'
+
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+          expect(a_request(:get, 'http://evil.example/object/123')).to_not have_been_made
+        end
+
+        it 'does not accept a response whose id differs from the requested URI' do
+          stub_request(:get, 'http://example.com/object/123').to_return(
+            status: 200,
+            body: Oj.dump(dereferenced_object_json.merge(id: 'http://example.com/object/999')),
+            headers: { 'Content-Type' => 'application/activity+json' }
+          )
+
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+          # A nil result is not memoized, so Create may look the URI up again.
+          # The rejected id still must not become a status.
+          expect(a_request(:get, 'http://example.com/object/123')).to have_been_made.at_least_once
+        end
+
+        it 'does not follow a redirect' do
+          stub_request(:get, 'http://example.com/object/123').to_return(status: 302, headers: { 'Location' => 'http://example.com/object/999' })
+          stub_request(:get, 'http://example.com/object/999').to_return(status: 200, body: Oj.dump(dereferenced_object_json), headers: { 'Content-Type' => 'application/activity+json' })
+
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+          expect(a_request(:get, 'http://example.com/object/999')).to_not have_been_made
+        end
+
+        it 'does not create a status when the object request is unauthorized' do
+          stub_request(:get, 'http://example.com/object/123').to_return(status: 401)
+
+          expect { subject.perform }.to raise_error(Mastodon::UnexpectedResponseError)
+          expect(sender.statuses).to be_empty
+          expect(a_request(:get, 'http://example.com/object/123')).to have_been_made.once
+        end
+
+        it 'does not create a second status when the same URI is received again' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+
+          status = sender.statuses.first
+          expect(status.account).to eq sender
+          expect(status.uri).to eq 'http://example.com/object/123'
+        end
+
+        it 'still signs the fetch when a local follower is available' do
+          follower = Fabricate(:account)
+          follower.follow!(sender)
+
+          subject.perform
+
+          expect(a_request(:get, 'http://example.com/object/123').with { |request| request.headers['Signature'].present? }).to have_been_made.once
         end
       end
 
@@ -216,15 +426,44 @@ RSpec.describe ActivityPub::Activity::Create do
         end
 
         it 'dereferences object from URI' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
           expect(a_request(:get, 'http://example.com/object/123').with(headers: { 'Authorization' => 'Bearer hoge' })).to have_been_made.once
         end
 
         it 'creates status' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
           status = sender.statuses.first
+          stranger = Fabricate(:account)
 
           expect(status).to_not be_nil
+          expect(status.account).to eq sender
           expect(status.uri).to eq 'http://example.com/object/123'
-          expect(status.visibility).to eq 'direct'
+          # A bearcap authorizes the GET. It is not a recipient list, so a
+          # fetched object with no to/cc stays personal rather than direct.
+          expect(status.visibility).to eq 'personal'
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+          expect(StatusPolicy.new(nil, status).show?).to be false
+        end
+
+        it 'sends the bearer token and does not create a status when authorization fails' do
+          stub_request(:get, 'http://example.com/object/123').to_return(status: 401)
+
+          expect { subject.perform }.to raise_error(Mastodon::UnexpectedResponseError)
+          expect(sender.statuses).to be_empty
+          expect(a_request(:get, 'http://example.com/object/123').with(headers: { 'Authorization' => 'Bearer hoge' })).to have_been_made.once
+        end
+
+        it 'does not accept a bearcap whose response id differs' do
+          stub_request(:get, 'http://example.com/object/123').to_return(
+            status: 200,
+            body: Oj.dump(dereferenced_object_json.merge(id: 'http://example.com/object/999')),
+            headers: { 'Content-Type' => 'application/activity+json' }
+          )
+
+          expect { subject.perform }.to_not change(sender.statuses, :count)
+          expect(a_request(:get, 'http://example.com/object/123').with(headers: { 'Authorization' => 'Bearer hoge' })).to have_been_made.at_least_once
         end
       end
 
@@ -246,13 +485,17 @@ RSpec.describe ActivityPub::Activity::Create do
           expect(status.text).to eq 'Lorem ipsum'
         end
 
-        it 'missing to/cc defaults to direct privacy' do
+        it 'missing to/cc stays personal' do
           expect { subject.perform }.to change(sender.statuses, :count).by(1)
 
           status = sender.statuses.first
 
           expect(status).to_not be_nil
-          expect(status.visibility).to eq 'direct'
+          # Omitted to/cc used to be stored as direct because as_array(nil)
+          # produced [nil] and missed the empty-audience branch. A fetch with
+          # no destination is not a direct message, so it stays personal.
+          expect(status.visibility).to eq 'personal'
+          expect(StatusPolicy.new(Fabricate(:account), status).show?).to be false
         end
       end
 
@@ -422,9 +665,129 @@ RSpec.describe ActivityPub::Activity::Create do
 
       context 'limited' do
         let(:recipient) { Fabricate(:account) }
+        let(:follower) { Fabricate(:account) }
+        let(:stranger) { Fabricate(:account) }
+        let(:object_id) { [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join }
 
-        let(:delivered_to_account_id) { recipient.id }
+        subject { described_class.new(json, sender, delivery: true, delivered_to_account_id: recipient.id) }
 
+        let(:object_json) do
+          {
+            id: object_id,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            to: [],
+            cc: [],
+          }
+        end
+
+        before { follower.follow!(sender) }
+
+        it 'creates status with a silent mention' do
+          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+
+          status = sender.statuses.first
+
+          expect(status).to_not be_nil
+          expect(status.account).to eq sender
+          expect(status.uri).to eq object_id
+          expect(status.visibility).to eq 'limited'
+          expect(status.mentions.map(&:account)).to eq [recipient]
+          expect(status.mentions.first).to be_silent
+          expect(StatusPolicy.new(recipient, status).show?).to be true
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+          expect(StatusPolicy.new(follower, status).show?).to be false
+          expect(StatusPolicy.new(nil, status).show?).to be false
+        end
+
+        it 'keeps the inbox recipient mention silent when their tag is present' do
+          object_json[:tag] = { type: 'Mention', href: ActivityPub::TagManager.instance.uri_for(recipient) }
+
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'limited'
+          expect(status.mentions.map(&:account)).to eq [recipient]
+          expect(status.mentions.first).to be_silent
+        end
+
+        it 'does not turn an out-of-audience mention tag into view access' do
+          object_json[:tag] = { type: 'Mention', href: ActivityPub::TagManager.instance.uri_for(stranger) }
+
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'limited'
+          expect(status.mentions.map(&:account)).to eq [recipient]
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+          expect(StatusPolicy.new(recipient, status).show?).to be true
+        end
+
+        it 'does not let a later Update add view access through an out-of-audience mention tag' do
+          subject.perform
+          status = sender.statuses.first
+
+          update = {
+            '@context': 'https://www.w3.org/ns/activitystreams',
+            id: "#{status.uri}#update",
+            type: 'Update',
+            actor: ActivityPub::TagManager.instance.uri_for(sender),
+            object: {
+              id: status.uri,
+              type: 'Note',
+              content: 'Changed after delivery',
+              updated: '2026-12-13T00:00:00Z',
+              to: [],
+              cc: [],
+              tag: {
+                type: 'Mention',
+                href: ActivityPub::TagManager.instance.uri_for(stranger),
+              },
+            },
+          }.with_indifferent_access
+
+          ActivityPub::Activity::Update.new(update, sender, delivery: true).perform
+
+          status.reload
+          expect(status.visibility).to eq 'limited'
+          expect(status.text).to include('Changed after delivery')
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+          expect(StatusPolicy.new(recipient, status).show?).to be true
+        end
+
+        it 'still grants view access when an Update mention is in the audience' do
+          subject.perform
+          status = sender.statuses.first
+          stranger_uri = ActivityPub::TagManager.instance.uri_for(stranger)
+
+          update = {
+            '@context': 'https://www.w3.org/ns/activitystreams',
+            id: "#{status.uri}#update-audience",
+            type: 'Update',
+            actor: ActivityPub::TagManager.instance.uri_for(sender),
+            object: {
+              id: status.uri,
+              type: 'Note',
+              content: 'Changed for a named recipient',
+              updated: '2026-12-13T00:00:00Z',
+              to: [stranger_uri],
+              tag: {
+                type: 'Mention',
+                href: stranger_uri,
+              },
+            },
+          }.with_indifferent_access
+
+          ActivityPub::Activity::Update.new(update, sender, delivery: true).perform
+
+          status.reload
+          expect(StatusPolicy.new(stranger, status).show?).to be true
+          expect(StatusPolicy.new(recipient, status).show?).to be true
+        end
+      end
+
+      context 'when an empty audience is not a personal inbox delivery' do
+        let(:recipient) { Fabricate(:account) }
         let(:object_json) do
           {
             id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
@@ -435,14 +798,151 @@ RSpec.describe ActivityPub::Activity::Create do
           }
         end
 
-        it 'creates status with a silent mention' do
-          expect { subject.perform }.to change(sender.statuses, :count).by(1)
+        it 'does not store an empty-audience shared inbox delivery with no local relevance' do
+          expect { described_class.new(json, sender, delivery: true).perform }.to_not change(sender.statuses, :count)
+        end
+
+        it 'stays personal for a shared inbox delivery when a local account follows the author' do
+          follower = Fabricate(:account)
+          follower.follow!(sender)
+
+          described_class.new(json, sender, delivery: true).perform
 
           status = sender.statuses.first
+          expect(status.visibility).to eq 'personal'
+          expect(status.mentions).to be_empty
+          expect(StatusPolicy.new(follower, status).show?).to be false
+        end
 
-          expect(status).to_not be_nil
+        it 'stays personal for a fetch even when a local account id is supplied' do
+          described_class.new(json, sender, delivery: false, delivered_to_account_id: recipient.id).perform
+
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'personal'
+          expect(StatusPolicy.new(recipient, status).show?).to be false
+        end
+
+        it 'stays personal when the inbox account is not local' do
+          remote = Fabricate(:account, domain: 'remote.test', uri: 'https://remote.test/users/a', protocol: :activitypub)
+
+          described_class.new(json, sender, delivery: true, delivered_to_account_id: remote.id).perform
+
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'personal'
+          expect(StatusPolicy.new(remote, status).show?).to be false
+        end
+      end
+
+      context 'when a fetched personal status is delivered to a personal inbox' do
+        let(:recipient) { Fabricate(:account) }
+        let(:stranger) { Fabricate(:account) }
+        let(:object_id) { 'https://example.com/object/personal-note' }
+        let(:object_json) do
+          {
+            id: object_id,
+            type: 'Note',
+            content: 'Lorem ipsum',
+          }
+        end
+
+        def deliver
+          described_class.new(json, sender, delivery: true, delivered_to_account_id: recipient.id).perform
+        end
+
+        it 'promotes personal to limited inside the create lock' do
+          described_class.new(json, sender).perform
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'personal'
+          expect(status.uri).to eq object_id
+          expect(status.account_id).to eq sender.id
+
+          described_class.new(json, sender).with_redis_lock("create:#{object_id}") do
+            expect { deliver }.to raise_error(Mastodon::RaceConditionError)
+            expect(status.reload.visibility).to eq 'personal'
+          end
+
+          deliver
+          status.reload
           expect(status.visibility).to eq 'limited'
-          expect(status.mentions.first).to be_silent
+          expect(status.uri).to eq object_id
+          expect(status.account_id).to eq sender.id
+          expect(status.mentions.find_by(account: recipient)).to be_silent
+          expect(StatusPolicy.new(recipient, status).show?).to be true
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+        end
+
+        it 'silences an existing recipient mention when promoting' do
+          described_class.new(json, sender).perform
+          status = sender.statuses.first
+          status.mentions.create!(account: recipient, silent: false)
+
+          deliver
+
+          expect(status.reload.visibility).to eq 'limited'
+          expect(status.mentions.find_by(account: recipient)).to be_silent
+        end
+
+        it 'does not promote or delete mentions that another account cannot prove' do
+          described_class.new(json, sender).perform
+          status = sender.statuses.first
+          status.mentions.create!(account: stranger, silent: false)
+
+          deliver
+
+          status.reload
+          expect(status.visibility).to eq 'personal'
+          expect(status.mentions.pluck(:account_id)).to eq [stranger.id]
+          expect(StatusPolicy.new(recipient, status).show?).to be false
+          expect(StatusPolicy.new(stranger, status).show?).to be false
+        end
+
+        it 'does not promote a personal row found only through atomUri' do
+          atom_uri = 'tag:example.com,2026:note:personal'
+          existing = Fabricate(:status, account: sender, uri: atom_uri, visibility: :personal, text: 'kept')
+          object_json[:atomUri] = atom_uri
+          object_json[:id] = 'https://example.com/object/different'
+
+          deliver
+
+          expect(existing.reload.visibility).to eq 'personal'
+          expect(existing.mentions).to be_empty
+          expect(sender.statuses.where(uri: 'https://example.com/object/different')).to be_empty
+        end
+      end
+
+      context 'when visibility corrections still apply' do
+        let(:object_json) do
+          {
+            id: [ActivityPub::TagManager.instance.uri_for(sender), '#bar'].join,
+            type: 'Note',
+            content: 'Lorem ipsum',
+            to: 'https://www.w3.org/ns/activitystreams#Public',
+            searchableBy: 'https://www.w3.org/ns/activitystreams#Public',
+          }
+        end
+
+        it 'keeps a public searchable post public' do
+          subject.perform
+
+          status = sender.statuses.first
+          expect(status.visibility).to eq 'public'
+          expect(status.searchability).to eq 'public'
+        end
+
+        it 'downgrades a silenced public post to unlisted' do
+          sender.silence!
+          subject.perform
+
+          expect(sender.statuses.first.visibility).to eq 'unlisted'
+        end
+
+        it 'downgrades a public post when subscription is denied' do
+          sender.deny_subscribed = true
+          sender.save!
+
+          subject.perform
+
+          expect(sender.statuses.first.visibility).to eq 'unlisted'
         end
       end
 

@@ -82,6 +82,7 @@ Doorkeeper.configure do
                   :'write:mutes',
                   :'write:notifications',
                   :'write:preferences',
+                  :'write:post_drafts',
                   :'write:reports',
                   :'write:statuses',
                   :read,
@@ -97,6 +98,7 @@ Doorkeeper.configure do
                   :'read:mutes',
                   :'read:notifications',
                   :'read:preferences',
+                  :'read:post_drafts',
                   :'read:search',
                   :'read:statuses',
                   :follow,
@@ -179,4 +181,8 @@ Doorkeeper.configure do
 
   # WWW-Authenticate Realm (default "Doorkeeper").
   # realm "Doorkeeper"
+end
+
+Rails.application.config.to_prepare do
+  Doorkeeper::AccessToken.singleton_class.prepend(WebUiDomains::TokenBinding::Reuse)
 end

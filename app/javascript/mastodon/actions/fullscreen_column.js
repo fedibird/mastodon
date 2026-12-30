@@ -8,7 +8,7 @@ import {
 } from './compose';
 import { createComposer } from './composer';
 import { selectComposer, selectPortableComposerSeed } from '../selectors/composer';
-import { defaultMediaShape, defaultMediaSize, defaultMediaVisibility } from '../utils/media_display';
+import { defaultMediaVisibility } from '../utils/media_display';
 import {
   fullscreenComposerIdFor,
   getActiveFullscreenComposerId,
@@ -75,8 +75,8 @@ export function openFullscreenColumn (input = {}) {
       source,
       anchorStatusId: input.anchorStatusId || null,
       presentation: initialFullscreenPresentation(source.layoutMode, {
-        shape: defaultMediaShape(),
-        size: defaultMediaSize(),
+        shape: 'original',
+        size: 'medium',
         visibility: defaultMediaVisibility(),
       }),
     });

@@ -9,7 +9,7 @@ class GroupInitialFollow < ApplicationRecord
   LEASE = 2.minutes
   MAX_ATTEMPTS = 8
 
-  enum state: {
+  enum :state, {
     pending: 0,
     processing: 1,
     succeeded: 2,

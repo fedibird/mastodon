@@ -11,7 +11,7 @@ class Api::V1::ExternalBridge::RSS::Subscriptions::StatusesController < Api::Bas
     scope = ExternalStatusProjection.where(user_id: current_user.id, external_subscription_id: subscription.id)
     scope = scope.where(ExternalStatusProjection.arel_table[:id].lt(params[:max_id].to_i)) if params[:max_id].present?
     rows = scope.includes(status: [], external_resource: :external_source).order(id: :desc).limit(limit_param(20))
-    ActiveRecord::Associations::Preloader.new.preload(rows.map(&:status), :external_status_projection)
+    ActiveRecord::Associations::Preloader.new(records: rows.map(&:status), associations: :external_status_projection).call
     render json: rows.map { |row| item_json(row) }
   end
 

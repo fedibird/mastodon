@@ -10,10 +10,13 @@ class ActivityPub::DeliveryWorker
 
   sidekiq_options queue: 'push', retry: 16, dead: false
 
+  sidekiq_retry_in { |_count, error| :kill if error.is_a?(Mastodon::DeliveryAttempt::Expired) }
+
   # Terminal delivery failure: only once all retries are exhausted (never on an
   # intermediate retry). Routes optional opaque delivery_tracking metadata to its
   # generic handler. Failure-tolerant.
   sidekiq_retries_exhausted do |msg|
+    Mastodon::DeliveryAttempt.exhausted(msg)
     options  = msg['args'][3] || {}
     tracking = options['delivery_tracking']
 
@@ -38,36 +41,61 @@ class ActivityPub::DeliveryWorker
 
   def perform(json, source_account_id, inbox_url, options = {})
     @options              = options.with_indifferent_access
+    @inbox_url            = nil
+    @performed            = false
     @http_response        = nil
     @delivery_request     = nil
     @request_started_at   = nil
     @request_finished_at  = nil
     @delivery_skip_reason = nil
+    @stoplight_refused    = false
     started_at            = Time.now.utc
     error                 = nil
 
     begin
+      # A DistributionWorker may have queued this Announce before an
+      # unreblog or replacement. Recheck the wrapper even on late retries.
+      if @options[:announce_status_id] && !Status.where(account_id: source_account_id).where.not(reblog_of_id: nil).exists?(id: @options[:announce_status_id])
+        @delivery_skip_reason = 'withdrawn_announce'
+        return false
+      end
+
+      # A later placement delivers this exact Undo in the ordered batch.
+      # A late standalone retry must not follow the replacement Announce.
+      if @options[:withdrawn_status_id] && replacement_owns_undo?(source_account_id)
+        @delivery_skip_reason = 'ordered_undo'
+        return false
+      end
+
       unless @options[:bypass_availability] || DeliveryFailureTracker.available?(inbox_url)
         @delivery_skip_reason = 'availability_suppression'
-        return
+        return false
       end
 
       @json           = json
       @source_account = Account.find(source_account_id)
       @inbox_url      = inbox_url
       @host           = Addressable::URI.parse(inbox_url).normalized_site
-      @performed      = false
 
       perform_request
 
       # HTTP delivery succeeded; route optional tracking metadata to its generic
       # handler. Delivery success is only that — not follow acceptance.
       track_delivery_success! if @performed
+      @performed == true
     rescue StandardError => e
       error = e
       raise
     ensure
-      if @inbox_url.present?
+      Mastodon::DeliveryAttempt.current&.observe(
+        response: @http_response,
+        started: !@delivery_request&.http_request_started_at.nil?,
+        skip: @stoplight_refused ? 'stoplight' : @delivery_skip_reason,
+        error: error,
+        final: @performed
+      )
+
+      if @inbox_url.present? && !@stoplight_refused
         if @performed
           failure_tracker.track_success!
         else
@@ -81,6 +109,11 @@ class ActivityPub::DeliveryWorker
   end
 
   private
+
+  def replacement_owns_undo?(account_id)
+    ReboostOperation.where(account_id: account_id, reblog_of_id: @options[:reblog_of_id], old_status_id: @options[:withdrawn_status_id])
+                    .where.not(new_status_id: nil).exists?
+  end
 
   def record_group_delivery_observation(error)
     PostingContext::GroupDeliveryObserver.record_attempt(
@@ -133,7 +166,9 @@ class ActivityPub::DeliveryWorker
   end
 
   def perform_request
+    entered = false
     light = Stoplight(@inbox_url) do
+      entered = true
       request_pool.with(@host) do |http_client|
         @request_started_at = Time.now.utc
         @delivery_request = build_request(http_client)
@@ -153,6 +188,9 @@ class ActivityPub::DeliveryWorker
     light.with_threshold(STOPLIGHT_FAILURE_THRESHOLD)
          .with_cool_off_time(STOPLIGHT_COOLDOWN)
          .run
+  rescue Stoplight::Error::RedLight
+    @stoplight_refused = true unless entered
+    raise
   end
 
   def unsalvageable_authorization_failure?(response)

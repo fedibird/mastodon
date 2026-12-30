@@ -3,14 +3,23 @@
 require 'rails_helper'
 
 RSpec.describe InitialStateSerializer do
-  def serialize(current_account)
+  def serialize(current_account, **options)
     JSON.parse(
       ActiveModelSerializers::SerializableResource.new(
         InitialStatePresenter.new(current_account: current_account),
-        serializer: described_class
+        serializer: described_class, **options
       ).to_json,
       symbolize_names: true
     )
+  end
+
+  it 'only switches the current document to the verified streaming endpoint' do
+    context = instance_double(WebUiDomains::RequestContext, streaming_url: 'wss://cf.example.org')
+    expect(serialize(nil, web_ui_context: context)[:meta]).to include(
+      streaming_api_base_url: 'wss://cf.example.org',
+      domain: Rails.configuration.x.local_domain
+    )
+    expect(serialize(nil)[:meta][:streaming_api_base_url]).to eq Rails.configuration.x.streaming_api_base_url
   end
 
   # Direct ScopedSettings writes inside transactional specs do not advance
@@ -20,6 +29,27 @@ RSpec.describe InitialStateSerializer do
     Rails.cache.delete(Setting.cache_key(key, user))
     revision = UserPreferences::Revision.current(user.id)
     Rails.cache.delete(UserPreferences::CacheKey.for_revision(key, user, revision))
+  end
+
+  it 'keeps server draft sync off unless the page says this session is admitted' do
+    user = Fabricate(:user)
+
+    expect(serialize(nil)[:meta]).not_to have_key(:post_draft_sync)
+    expect(serialize(user.account)[:meta][:post_draft_sync]).to eq(enabled: false, reason: 'disabled')
+
+    admitted = JSON.parse(
+      ActiveModelSerializers::SerializableResource.new(
+        InitialStatePresenter.new(
+          current_account: user.account,
+          post_draft_sync: PostDrafts::WebSession::Result.new(enabled: true, reason: nil)
+        ),
+        serializer: described_class
+      ).to_json,
+      symbolize_names: true
+    )
+
+    expect(admitted[:meta][:post_draft_sync]).to eq(enabled: true, reason: nil)
+    expect(admitted[:meta]).not_to have_key(:post_draft_sync_testers)
   end
 
   it 'exposes separately saved image crop preferences in WebUI meta' do

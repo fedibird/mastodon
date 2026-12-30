@@ -11,6 +11,7 @@ class NotifyService < BaseService
     return if recipient.user.nil? || blocked?
 
     create_notification!
+    return if emoji_reaction_hidden?
     push_notification!
     push_to_conversation! if direct_message?
     send_email! if email_enabled?
@@ -30,6 +31,7 @@ class NotifyService < BaseService
     @recipient = notification.account
     @activity = notification.activity
     return if @recipient.nil? || @activity.nil? || @recipient.user.nil? || blocked?
+    return if emoji_reaction_hidden?
 
     push_notification!
     push_to_conversation! if direct_message?
@@ -76,6 +78,12 @@ class NotifyService < BaseService
 
   def blocked_emoji_reaction?
     @recipient.muting?(@notification.from_account)
+  end
+
+  # The row stays so unmuting can show it again. Live delivery is skipped
+  # while hide_reactions matches. Push and mail recheck at send time.
+  def emoji_reaction_hidden?
+    EmojiMutes::ReactionVisibility.hidden_notification?(@notification, @recipient.user)
   end
 
   def blocked_status_reference?
@@ -236,20 +244,20 @@ class NotifyService < BaseService
   end
 
   def create_notification!
-    unless @notification.type == :status && @activity.reblog_of_id.present?
+    unless @notification.type == :reblog || (@notification.type == :status && @activity.reblog_of_id.present?)
       @notification.save!
       return
     end
 
-    # Serialize competing deliveries in PostgreSQL, then run the existing status
-    # uniqueness validation under READ COMMITTED. No locks are held while sending
-    # Redis/Push events. A retry sees the committed notification and sends nothing.
-    # Hash collisions only serialize unrelated deliveries; they cannot admit a
-    # duplicate. Unlike a Redis lease, this lock cannot expire mid-transaction.
+    # Serialize by recipient and wrapper, never by original status. A new
+    # boost must be able to notify again. Fanout stays outside the lock.
     lock_key = Digest::SHA256.digest("boost-notification:#{@recipient.id}:#{@activity.id}").unpack1('q>')
     Notification.transaction(requires_new: true) do
       Notification.connection.execute("SELECT pg_advisory_xact_lock(#{lock_key})")
-      @notification.save!
+
+      # Keep the separate :status validation for follower notifications.
+      reuse_reblog_notification! if @notification.type == :reblog
+      @notification.save! if @notification.new_record?
     end
   end
 
@@ -284,5 +292,14 @@ class NotifyService < BaseService
     return false if %i(update admin.sign_up admin.report).include?(@notification.type)
 
     @recipient.user.settings.notification_emails[@notification.type.to_s]
+  end
+
+  # A crash after save! can leave notified_at unset. Reuse the ID (including
+  # legacy reblogs) while allowing interrupted Push delivery to resume.
+  def reuse_reblog_notification!
+    existing = Notification.uncached do
+      Notification.find_by(account: @recipient, activity: @activity, type: ['reblog', nil])
+    end
+    @notification = existing if existing
   end
 end

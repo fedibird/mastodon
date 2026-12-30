@@ -62,6 +62,16 @@ describe ActivityPub::Parser::StatusParser do
   end
 
   describe 'timestamps' do
+    it 'reads timestamps from an explicit dereferenced object' do
+      parser = described_class.new(
+        { 'published' => '2010-01-01T00:00:00Z', 'object' => 'https://example.com/object/1' },
+        object: { 'published' => '2022-01-22T15:00:00Z', 'updated' => '2022-01-22T16:00:00Z' }
+      )
+
+      expect(parser.created_at).to eq '2022-01-22T15:00:00Z'.to_datetime
+      expect(parser.edited_at).to eq '2022-01-22T16:00:00Z'.to_datetime
+    end
+
     it 'parses published and updated' do
       parser = described_class.new(
         'published' => '2021-09-08T22:39:25Z',
@@ -77,6 +87,56 @@ describe ActivityPub::Parser::StatusParser do
 
       expect(parser.created_at).to be_nil
       expect(parser.edited_at).to be_nil
+    end
+
+    it 'accepts the inclusive ISO8601 year bounds' do
+      parser = described_class.new(
+        'published' => '0000-01-01T00:00:00Z',
+        'updated' => '9999-12-31T23:59:59Z'
+      )
+
+      expect(parser.created_at).to eq '0000-01-01T00:00:00Z'.to_datetime
+      expect(parser.edited_at).to eq '9999-12-31T23:59:59Z'.to_datetime
+    end
+
+    it 'returns nil for years outside 0..9999' do
+      parser = described_class.new(
+        'published' => '-0977-11-03T08:31:22Z',
+        'updated' => '10000-11-03T08:31:22Z'
+      )
+
+      expect(parser.created_at).to be_nil
+      expect(parser.edited_at).to be_nil
+    end
+
+    it 'returns nil when UTC conversion leaves 0..9999' do
+      early = described_class.new('published' => '0000-01-01T00:30:00+09:00')
+      late = described_class.new('updated' => '9999-12-31T20:00:00-05:00')
+
+      expect(early.created_at).to be_nil
+      expect(late.edited_at).to be_nil
+    end
+
+    it 'parses the 1582-10-10 cutover on the proleptic Gregorian calendar' do
+      parser = described_class.new('published' => '1582-10-10T00:00:00Z')
+
+      expect(parser.created_at.iso8601).to eq '1582-10-10T00:00:00+00:00'
+    end
+
+    it 'returns nil for a time that has no calendar date' do
+      parser = described_class.new('published' => '08:31:22Z', 'updated' => '08:31:22Z')
+
+      expect(parser.created_at).to be_nil
+      expect(parser.edited_at).to be_nil
+    end
+
+    it 'returns nil for non-string timestamps' do
+      [123, true, { '@value' => '2022-01-22T15:00:00Z' }, ['2022-01-22T15:00:00Z']].each do |value|
+        parser = described_class.new('published' => value, 'updated' => value)
+
+        expect(parser.created_at).to be_nil
+        expect(parser.edited_at).to be_nil
+      end
     end
   end
 

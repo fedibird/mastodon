@@ -3,7 +3,10 @@
 class REST::CustomEmojiSerializer < ActiveModel::Serializer
   include RoutingHelper
 
-  attributes :shortcode, :url, :static_url, :visible_in_picker
+  # `id` is the stable local mute identity. `domain` is null for a local emoji
+  # and is the remote mute identity together with `shortcode`. A shortcode
+  # alone is not an identity: a later row can reuse it.
+  attributes :id, :shortcode, :domain, :url, :static_url, :visible_in_picker
 
   attribute :category, if: :category_loaded?
   attribute :width, if: :width?
@@ -13,12 +16,16 @@ class REST::CustomEmojiSerializer < ActiveModel::Serializer
   attribute :ruby, if: :ruby?
   attribute :aliases, if: :aliases?
 
+  def id
+    object.id.to_s
+  end
+
   def url
-    full_asset_url(object.image.url)
+    public_image_url(:original) { full_asset_url(object.image.url) }
   end
 
   def static_url
-    full_asset_url(object.image.url(:static), ext: '.png')
+    public_image_url(:static) { full_asset_url(object.image.url(:static), ext: '.png') }
   end
 
   def category
@@ -71,5 +78,13 @@ class REST::CustomEmojiSerializer < ActiveModel::Serializer
 
   def ruby?
     object.ruby.present?
+  end
+  private
+
+  def public_image_url(style, &block)
+    page = TimelineLinkLookups.page_emojis
+    return yield unless page && (use_storage? || ActionController::Base.asset_host.nil?)
+
+    page.image_url(object, style, root_url, &block)
   end
 end

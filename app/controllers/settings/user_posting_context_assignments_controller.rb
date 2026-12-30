@@ -12,10 +12,12 @@ class Settings::UserPostingContextAssignmentsController < Settings::BaseControll
   end
 
   def release
+    # i18n-tasks-use t('user_posting_context_assignments.released')
     change_assignment(:release!, 'user_posting_context_assignments.released')
   end
 
   def decline
+    # i18n-tasks-use t('user_posting_context_assignments.declined')
     change_assignment(:decline!, 'user_posting_context_assignments.declined')
   end
 

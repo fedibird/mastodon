@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import 'wicg-inert';
 import { createBrowserHistory } from 'history';
 import { multiply } from 'color-blend';
+import { takeModalFocusTarget } from 'mastodon/features/emoji/emoji_picker_focus';
 import { isTopOverlayLayer, registerOverlayLayer } from 'mastodon/utils/overlay_layers';
 
 export default class ModalRoot extends React.PureComponent {
@@ -23,12 +24,6 @@ export default class ModalRoot extends React.PureComponent {
 
   activeElement = this.props.children ? document.activeElement : null;
 
-  handleKeyUp = () => {
-    // Escape is owned by the shared overlay stack. This listener stays so a
-    // modal opened before registration still has a keyup subscriber, but it
-    // must not close together with a higher or lower surface.
-  }
-
   unregisterLayer = () => {
     if (this.unregisterOverlay) {
       this.unregisterOverlay();
@@ -46,11 +41,18 @@ export default class ModalRoot extends React.PureComponent {
     this.unregisterOverlay = registerOverlayLayer({
       id: 'modal-root',
       priority: 80,
-      onEscape: () => this.props.onClose(),
+      onEscape: () => this.node && this.node.isConnected && this.props.onClose(),
     });
   }
 
   handleKeyDown = (e) => {
+    // While the WebUI portal is detached, this window listener must not trap
+    // Tab or move focus onto the hidden dialog. Reattaching the same node
+    // makes the dialog participate again.
+    if (!this.node || !this.node.isConnected) {
+      return;
+    }
+
     if (e.key === 'Tab' && isTopOverlayLayer('modal-root')) {
       const focusable = Array.from(this.node.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((x) => window.getComputedStyle(x).display !== 'none');
       const index = focusable.indexOf(e.target);
@@ -72,7 +74,6 @@ export default class ModalRoot extends React.PureComponent {
   }
 
   componentDidMount () {
-    window.addEventListener('keyup', this.handleKeyUp, false);
     window.addEventListener('keydown', this.handleKeyDown, false);
     this.history = this.context.router ? this.context.router.history : createBrowserHistory();
     this.registerLayer();
@@ -106,7 +107,16 @@ export default class ModalRoot extends React.PureComponent {
       // immediately selectable, we have to wait for observers to run, as
       // described in https://github.com/WICG/inert#performance-and-gotchas
       Promise.resolve().then(() => {
-        this.activeElement.focus({ preventScroll: true });
+        // inert is cleared above. A compose insertion that ran while the
+        // background was still inert needs this later focus. Anything else
+        // returns to the trigger captured when the modal opened.
+        const field = takeModalFocusTarget();
+        const target = field || this.activeElement;
+
+        if (target && typeof target.focus === 'function') {
+          target.focus({ preventScroll: true });
+        }
+
         this.activeElement = null;
       }).catch(console.error);
 
@@ -121,7 +131,6 @@ export default class ModalRoot extends React.PureComponent {
   }
 
   componentWillUnmount () {
-    window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('keydown', this.handleKeyDown);
     this.unregisterLayer();
   }

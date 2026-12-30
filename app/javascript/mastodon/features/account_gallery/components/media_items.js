@@ -33,8 +33,8 @@ class LoadMoreMedia extends React.PureComponent {
 // Both the account gallery and its regression tests render this component.
 // Preserve a tile's identity across visibility policy changes: Masonry uses
 // its React key to associate a measured height with its assigned column.
-const AccountMediaItems = ({ attachments, shape, size, visibility, onOpenMedia, onReveal, onLoadMore, loadOlder }) => (
-  <MediaItemsLayout shape={shape} size={size}>
+const AccountMediaItems = ({ attachments, sequence, shape, size, visibility, onOpenMedia, onReveal, onLoadMore, loadOlder }) => (
+  <MediaItemsLayout sequence={sequence} shape={shape} size={size}>
     {attachments.map((attachment, index) => attachment === null ? (
       // Gap pagination must use the preceding status ID, not the media ID.
       <LoadMoreMedia
@@ -51,6 +51,7 @@ const AccountMediaItems = ({ attachments, shape, size, visibility, onOpenMedia, 
 );
 
 AccountMediaItems.propTypes = {
+  sequence: PropTypes.object,
   attachments: ImmutablePropTypes.list.isRequired,
   shape: PropTypes.oneOf(['square', 'original']).isRequired,
   size: PropTypes.oneOf(['small', 'medium', 'large', 'max']).isRequired,

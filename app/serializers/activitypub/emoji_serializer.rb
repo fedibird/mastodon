@@ -3,7 +3,7 @@
 class ActivityPub::EmojiSerializer < ActivityPub::Serializer
   include RoutingHelper
 
-  context_extensions :emoji, :category, :alternate_name, :ruby, :copy_permission, :license, :keywords, :related_link, :usage_info, :copyright_notice, :credit_text, :is_based_on, :sensitive, :_misskey_license, :free_text
+  context_extensions :emoji, :category, :alternate_name, :ruby, :copy_permission, :license, :keywords, :related_link, :usage_info, :copyright_notice, :credit_text, :is_based_on, :sensitive, :_misskey_license, :free_text, :description
 
   class MisskeyLicensePresenter < ActiveModelSerializers::Model
     attributes :freeText
@@ -28,9 +28,9 @@ class ActivityPub::EmojiSerializer < ActivityPub::Serializer
   attribute :credit_text, if: :credit_text?
   attribute :is_based_on, if: :is_based_on?
   attribute :sensitive, if: :sensitive?
-  attribute :misskey_license, key: :_misskey_license, serializer: MisskeyLicenseSerializer
 
   has_one :icon
+  has_one :misskey_license, key: :_misskey_license, serializer: MisskeyLicenseSerializer
 
   class RemoteImageSerializer < ActivityPub::ImageSerializer
     def url
@@ -181,5 +181,29 @@ class ActivityPub::EmojiSerializer < ActivityPub::Serializer
 
   def sensitive?
     object.sensitive.present?
+  end
+
+  # security/v1 defines creator as an @id. Registering schema:creator on a
+  # parent activity would reinterpret the signature's creator as a literal.
+  # Nested emoji keeps the name on its own node. A standalone emoji document
+  # adds the term to the root context only when the field is present.
+  def serializable_hash(adapter_options = nil, options = {}, adapter_instance = self.class.serialization_adapter_instance)
+    nested = adapter_options&.[](:ap_depth).to_i.positive?
+    hash = super
+    return hash unless creator?
+
+    if nested
+      hash[:'@context'] = creator_json_ld_context
+    elsif adapter_options&.key?(:context_extensions)
+      adapter_options[:context_extensions][:creator] = true
+    end
+    hash
+  end
+
+  def creator_json_ld_context
+    {
+      'schema' => 'http://schema.org#',
+      'creator' => 'schema:creator',
+    }
   end
 end

@@ -444,21 +444,21 @@ RSpec.describe ExternalBridge::RSS::Subscribe do
     it 'skips a refresh while another worker holds the source lock' do
       source = ExternalSource.create!(protocol: 'rss', canonical_key: feed_url, title: 'Held', fetched_at: 1.hour.ago, checked_at: 1.hour.ago)
       ExternalSubscription.create!(user: user, external_source: source, state: 'active')
-      # Same-session advisory locks are re-entrant, so the holder has to be another connection.
-      holder = nil
-      holder = ActiveRecord::Base.connection_pool.checkout
-      locked = holder.select_value("SELECT pg_try_advisory_lock(810531, #{source.id.to_i})")
-      expect(locked == true || locked.to_s == 't').to be true
+      # Transactional fixtures pin the Active Record connection pool, so
+      # checkout can return the same session. Use an independent PG session:
+      # PostgreSQL advisory locks are re-entrant within a session.
+      current = ActiveRecord::Base.connection.raw_connection
+      holder = PG.connect(current.conninfo_hash.reject { |_key, value| value.to_s.empty? })
+      expect(holder.backend_pid).not_to eq current.backend_pid
+      locked = holder.exec_params('SELECT pg_try_advisory_lock(810531, $1::integer)', [source.id]).getvalue(0, 0)
+      expect(locked).to eq 't'
       stub_request(:get, feed_url).to_return(status: 200, body: rss_document(rss_item(guid: 'g')))
 
       ExternalBridge::RSS::RefreshSource.new.call(source.id)
       expect(source.reload.title).to eq 'Held'
       expect(a_request(:get, feed_url)).not_to have_been_made
     ensure
-      if holder
-        holder.select_value("SELECT pg_advisory_unlock(810531, #{source.id.to_i})") if source&.id
-        ActiveRecord::Base.connection_pool.checkin(holder)
-      end
+      holder&.close
     end
 
     it 'does not log a token when a fetch fails' do

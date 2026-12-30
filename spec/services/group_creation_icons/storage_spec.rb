@@ -103,11 +103,10 @@ RSpec.describe GroupCreationIcons::Storage do
     expect { storage.write(GroupCreationIcons.generate_key, StringIO.new('png'), content_type: 'image/png') }.to raise_error(GroupCreationIcons::ConfigurationError)
   end
 
-  it 'reads Swift ACLs from head_container, which fog-openstack 0.3.10 directories do not expose' do
+  it 'reads Swift ACLs from head_container, which Fog OpenStack directories do not expose' do
     require 'fog/openstack'
-    Fog::Storage::OpenStack
-    require 'fog/storage/openstack/models/directory'
-    expect(Fog::Storage::OpenStack::Directory.method_defined?(:read_acl)).to be false
+    require 'fog/openstack/storage/models/directory'
+    expect(Fog::OpenStack::Storage::Directory.method_defined?(:read_acl)).to be false
 
     expect do
       GroupCreationIcons::Swift.new(container: 'Media', public_container: 'media', service: Object.new)

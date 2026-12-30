@@ -4,7 +4,7 @@ class ActivityPub::Activity::Delete < ActivityPub::Activity
   def perform
     if @account.uri == object_uri
       delete_person
-    elsif @json['_:expiry'].present?
+    elsif @json['expiry'].present? || @json['_:expiry'].present?
       expire_note
     else
       delete_note
@@ -48,14 +48,35 @@ class ActivityPub::Activity::Delete < ActivityPub::Activity
     return if object_uri.nil?
 
     with_redis_lock("delete_status_in_progress:#{object_uri}", autorelease: 5.minutes.seconds) do
-      @status   = Status.find_by(uri: object_uri, account: @account)
-      @status ||= Status.find_by(uri: @object['atomUri'], account: @account) if @object.is_a?(Hash) && @object['atomUri'].present?
+      # Serialize the lookup and expiration with Create, in either arrival order.
+      with_redis_lock("create:#{object_uri}") do
+        @status   = Status.include_expired.find_by(uri: object_uri, account: @account)
+        @status ||= Status.include_expired.find_by(uri: @object['atomUri'], account: @account) if @object.is_a?(Hash) && @object['atomUri'].present?
 
-      return if @status.nil?
+        if @status.nil?
+          record_expiry_before_create!
+          return
+        end
+        return if @status.expired?
 
-      forward! if @json['signature'].present? && @status.distributable?
-      expire_now!
+        forward! if @json['signature'].present? && @status.distributable?
+        expire_now!
+      end
     end
+  end
+
+  def record_expiry_before_create!
+    # An unknown object must be on the authenticated actor's host. The
+    # marker is actor-scoped, unlike a normal URI-wide deletion tombstone.
+    return if unsupported_uri_scheme?(object_uri)
+
+    uri = Addressable::URI.parse(object_uri)
+    actor_host = Addressable::URI.parse(@account.uri).host
+    return if actor_host.blank? || uri.host.blank? || uri.userinfo.present? || !actor_host.casecmp?(uri.host)
+
+    RemoteStatusExpiryMarker.record!(@account, object_uri)
+  rescue Addressable::URI::InvalidURIError
+    nil
   end
 
   def rebloggers_ids

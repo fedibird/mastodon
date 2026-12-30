@@ -2,6 +2,7 @@
 
 module ApplicationHelper
   include InviteCreationHelper
+  include WebUiDomainsHelper
 
   DANGEROUS_SCOPES = %w(
     read
@@ -146,10 +147,6 @@ module ApplicationHelper
     end
   end
 
-  def opengraph(property, content)
-    tag(:meta, content: content, property: property)
-  end
-
   def react_component(name, props = {}, &block)
     if block.nil?
       content_tag(:div, nil, data: { component: name.to_s.camelcase, props: Oj.dump(props) })
@@ -226,11 +223,12 @@ module ApplicationHelper
       state_params[:settings]          = state_params[:settings].merge(Web::Setting.find_by(user: current_user)&.data || {})
       state_params[:push_subscription] = current_account.user.web_push_subscription(current_session)
       state_params[:current_account]   = current_account
+      state_params[:post_draft_sync]   = PostDrafts::WebSession.prepare(current_session)
       state_params[:token]             = current_session.token
       state_params[:admin]             = Account.find_local(Setting.site_contact_username.strip.gsub(/\A@/, ''))
     end
 
-    json = ActiveModelSerializers::SerializableResource.new(InitialStatePresenter.new(state_params), serializer: InitialStateSerializer).to_json
+    json = ActiveModelSerializers::SerializableResource.new(InitialStatePresenter.new(state_params), serializer: InitialStateSerializer, web_ui_context: web_ui_context).to_json
     # rubocop:disable Rails/OutputSafety
     content_tag(:script, json_escape(json).html_safe, id: 'initial-state', type: 'application/json')
     # rubocop:enable Rails/OutputSafety

@@ -2,6 +2,10 @@ import IntlMessageFormat from 'intl-messageformat';
 import locales from './web_push_locales';
 import { unescape } from 'lodash';
 
+import { assetProjector } from '../asset_projector';
+
+export const strictEntrance = new URL(self.location.href).searchParams.get('entrance') === '1';
+
 const MAX_NOTIFICATIONS = 5;
 const GROUP_TAG = 'tag';
 
@@ -47,7 +51,9 @@ const fetchFromApi = (path, method, accessToken) => {
     },
 
     method: method,
-    credentials: 'include',
+    credentials: 'same-origin',
+    mode: 'same-origin',
+    redirect: 'error',
   }).then(res => {
     if (res.ok) {
       return res;
@@ -72,29 +78,48 @@ const cloneNotification = notification => {
 const formatMessage = (messageId, locale, values = {}) =>
   (new IntlMessageFormat(locales[locale][messageId], locale)).format(values);
 
+const notificationTitle = (notification, locale, fallback) => {
+  const name = notification.account.display_name || notification.account.username;
+  try {
+    return formatMessage(`notification.${notification.type}`, locale, { name }) || fallback || name || 'Fedibird';
+  } catch {
+    // Some Fedibird notification types do not yet have a worker translation.
+    return fallback || name || 'Fedibird';
+  }
+};
+
 const htmlToPlainText = html =>
   unescape(html.replace(/<br\s*\/?>/g, '\n').replace(/<\/p><p>/g, '\n\n').replace(/<[^>]*>/g, ''));
 
-const handlePush = (event) => {
-  const { access_token, notification_id, preferred_locale, title, body, icon } = event.data.json();
+const handlePush = (event, expanded = false) => {
+  const { access_token, notification_id, preferred_locale, title, body, icon, web_ui } = expanded ? event.notification.data : event.data.json();
+  if (strictEntrance && !web_ui) return;
+  if (web_ui && (web_ui.origin !== self.location.origin || !Array.isArray(web_ui.entrances) || !Array.isArray(web_ui.dedicated))) return;
+
+  const project = web_ui && assetProjector(web_ui);
+  const image = value => project ? project(value, self.location.origin, self.location.href) || undefined : value;
 
   // Placeholder until more information can be loaded
   event.waitUntil(
     fetchFromApi(`/api/v1/notifications/${notification_id}`, 'get', access_token).then(notification => {
       const options = {};
 
-      options.title     = formatMessage(`notification.${notification.type}`, preferred_locale, { name: notification.account.display_name.length > 0 ? notification.account.display_name : notification.account.username });
-      options.body      = notification.status && htmlToPlainText(notification.status.content);
-      options.icon      = notification.account.avatar_static;
+      options.title     = notificationTitle(notification, preferred_locale, title);
+      options.body      = notification.status ? htmlToPlainText(notification.status.content) : (body || '');
+      options.icon      = image(notification.account.avatar_static);
       options.timestamp = notification.created_at && new Date(notification.created_at);
       options.tag       = notification.id;
       options.badge     = '/badge.png';
-      options.image     = notification.status && notification.status.media_attachments.length > 0 && notification.status.media_attachments[0].preview_url || undefined;
+      options.image     = notification.status && notification.status.media_attachments.length > 0 && image(notification.status.media_attachments[0].preview_url) || undefined;
       options.data      = { access_token, preferred_locale, id: notification.status ? notification.status.id : notification.account.id, url: notification.status ? `/web/statuses/${notification.status.id}` : `/web/accounts/${notification.account.id}` };
 
-      if (notification.status && notification.status.spoiler_text || notification.status.sensitive) {
-        options.data.hiddenBody  = htmlToPlainText(notification.status.content);
-        options.data.hiddenImage = notification.status.media_attachments.length > 0 && notification.status.media_attachments[0].preview_url;
+      if (web_ui) Object.assign(options.data, { web_ui, notification_id });
+
+      if (!expanded && notification.status && (notification.status.spoiler_text || notification.status.sensitive)) {
+        if (!web_ui) {
+          options.data.hiddenBody  = options.body;
+          options.data.hiddenImage = options.image;
+        }
 
         if (notification.status.spoiler_text) {
           options.body    = notification.status.spoiler_text;
@@ -102,16 +127,19 @@ const handlePush = (event) => {
 
         options.image   = undefined;
         options.actions = [actionExpand(preferred_locale)];
-      } else if (notification.type === 'mention') {
+      } else if (expanded || notification.type === 'mention') {
         options.actions = [actionReblog(preferred_locale), actionFavourite(preferred_locale)];
       }
 
-      return notify(options);
+      return web_ui ? self.registration.showNotification(options.title, options) : notify(options);
     }).catch(() => {
+      // A queued push can arrive after logout or a change of account.
+      // An entrance must not display cached payloads without authorization.
+      if (web_ui) return undefined;
       return notify({
         title,
         body,
-        icon,
+        icon: image(icon),
         tag: notification_id,
         timestamp: new Date(),
         badge: '/badge.png',
@@ -164,14 +192,17 @@ const removeActionFromNotification = (notification, action) => {
   return self.registration.showNotification(newNotification.title, newNotification);
 };
 
-const openUrl = url =>
-  self.clients.matchAll({ type: 'window' }).then(clientList => {
+const openUrl = target => {
+  const url = new URL(target, self.location);
+  if (url.origin !== self.location.origin || url.username || url.password || !url.pathname.startsWith('/web/')) return Promise.resolve();
+
+  return self.clients.matchAll({ type: 'window' }).then(clientList => {
     if (clientList.length !== 0) {
       const webClients = clientList.filter(client => /\/web\//.test(client.url));
 
       if (webClients.length !== 0) {
         const client       = findBestClient(webClients);
-        const { pathname } = new URL(url, self.location);
+        const { pathname } = url;
 
         if (pathname.startsWith('/web/')) {
           return client.focus().then(client => client.postMessage({
@@ -182,14 +213,23 @@ const openUrl = url =>
       } else if ('navigate' in clientList[0]) { // Chrome 42-48 does not support navigate
         const client = findBestClient(clientList);
 
-        return client.navigate(url).then(client => client.focus());
+        return client.navigate(url.href).then(client => client.focus());
       }
     }
 
-    return self.clients.openWindow(url);
+    return self.clients.openWindow(url.href);
   });
+};
 
 const handleNotificationClick = (event) => {
+  const policy = event.notification.data?.web_ui;
+  if (policy && policy.origin !== self.location.origin) return;
+  if (strictEntrance && event.action && !policy) return;
+  if (event.action === 'expand' && policy) {
+    handlePush(event, true);
+    return;
+  }
+
   const reactToNotificationClick = new Promise((resolve, reject) => {
     if (event.action) {
       if (event.action === 'expand') {

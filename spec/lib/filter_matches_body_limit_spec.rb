@@ -35,6 +35,15 @@ RSpec.describe Mastodon::FilterMatchesBodyLimit do
     expect(middleware.call(env(''))).to eq([200, {}, ['']])
   end
 
+  it 'supplies an empty stream when Rack omits rack.input' do
+    expect(middleware.call(env('').except('rack.input'))).to eq([200, {}, ['']])
+  end
+
+  it 'returns lowercase response headers on rejection' do
+    _, headers, = middleware.call(env('x' * 8193))
+    expect(headers).to include('content-type' => 'application/json', 'cache-control' => 'private, no-store')
+  end
+
   it 'limits encoded, normalized, and format path variants' do
     paths = ["#{described_class::PATH}.json", "#{described_class::PATH}/", '/api//v1/fedibird/filters/%6datches']
     paths.each do |path|

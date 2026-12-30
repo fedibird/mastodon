@@ -12,6 +12,9 @@ import { SETTING_CHANGE, saveSettings } from './settings';
 import { deleteFromTimelines, expireFromTimelines } from './timelines';
 import { fetchRelationshipsFromStatus, fetchRelationshipsFromStatuses } from './accounts';
 import { importFetchedStatus, importFetchedStatuses, importFetchedAccount } from './importer';
+import { noteStatusVisibility, restoreVisibleEmojiMuteStatus } from './emoji_mutes';
+import { stampEmojiMuteFetchPayload } from '../features/emoji/emoji_mute_fetch_stamp';
+import { emojiMuteProjectionGeneration } from '../features/emoji/emoji_mute_store';
 import { statusSourceSignature, translationSourceSignature } from './importer/normalizer';
 import { ensureComposeIsVisible, getContextReference, setComposeToStatus } from './compose';
 import { openModal } from './modal';
@@ -100,14 +103,23 @@ export function fetchStatus(id, force = false) {
     dispatch(fetchContext(id));
 
     if (skipLoading) {
+      dispatch(restoreVisibleEmojiMuteStatus(id));
       return;
     }
 
     dispatch(fetchStatusRequest(id, skipLoading));
 
+    const fetchGeneration = emojiMuteProjectionGeneration();
+
     api(getState).get(`/api/v1/statuses/${id}`).then(response => {
-      const status = response.data;
+      const status = stampEmojiMuteFetchPayload(response.data, fetchGeneration);
       dispatch(importFetchedStatus(status));
+      // The first rules refresh can finish before the detail arrives. If
+      // that response crossed modes, its reactions were withheld and the
+      // refresh could not have seen the new status. Restore only that id.
+      if (fetchGeneration !== emojiMuteProjectionGeneration() && getState().getIn(['statuses', id, 'emoji_reactions_withheld']) === true) {
+        dispatch(restoreVisibleEmojiMuteStatus(id));
+      }
       dispatch(fetchRelationshipsFromStatus(status));
       dispatch(fetchStatusSuccess(skipLoading));
     }).catch(error => {
@@ -151,8 +163,10 @@ export function fetchStatuses(ids) {
 
     dispatch(fetchStatusesRequest(newStatusIds));
 
+    const fetchGeneration = emojiMuteProjectionGeneration();
+
     api(getState).get(`/api/v1/statuses?${newStatusIds.map(id => `ids[]=${id}`).join('&')}`).then(response => {
-      const statuses = response.data;
+      const statuses = stampEmojiMuteFetchPayload(response.data, fetchGeneration);
       dispatch(importFetchedStatuses(statuses));
       dispatch(fetchRelationshipsFromStatuses(statuses));
       dispatch(fetchStatusesSuccess());
@@ -194,8 +208,10 @@ export function updateProcessingStatuses(processingStatuses) {
 
       dispatch(updateProcessingStatusesRequest());
 
+      const fetchGeneration = emojiMuteProjectionGeneration();
+
       api(getState).get(`/api/v1/statuses/updated?${params}`).then(response => {
-        const statuses = response.data;
+        const statuses = stampEmojiMuteFetchPayload(response.data, fetchGeneration);
         dispatch(importFetchedStatuses(statuses));
         dispatch(fetchRelationshipsFromStatuses(statuses));
         dispatch(updateProcessingStatusesSuccess());
@@ -226,38 +242,41 @@ export function addIntersectionStatus(status) {
   return {
     type: INTERSECTION_STATUS_ADD,
     status: status,
-  }
+  };
 }
 
 export function removeIntersectionStatus(status) {
   return {
     type: INTERSECTION_STATUS_REMOVE,
     status: status,
-  }
+  };
 }
 
 export function refreshIntersectionStatuses() {
   return {
     type: INTERSECTION_STATUS_REFRESH,
-  }
+  };
 }
 
-export function addIntersectionStatusId(id) {
+export function addIntersectionStatusId(id, source = 'default') {
   return (dispatch, getState) => {
+    noteStatusVisibility(id, true, source);
     const status = getState().getIn(['statuses', id]);
     if (status) {
       dispatch(addIntersectionStatus(status));
     }
-  }
+    dispatch(restoreVisibleEmojiMuteStatus(id));
+  };
 }
 
-export function removeIntersectionStatusId(id) {
+export function removeIntersectionStatusId(id, source = 'default') {
   return (dispatch, getState) => {
+    noteStatusVisibility(id, false, source);
     const status = getState().getIn(['statuses', id]);
     if (status) {
       dispatch(removeIntersectionStatus(status));
     }
-  }
+  };
 }
 
 export function editStatus(id, routerHistory) {
@@ -560,7 +579,7 @@ export function deleteStatusFail(id, error, skipAlert = false) {
 
 export function expireStatus(id) {
   return (dispatch, getState) => {
-    const status = getState().getIn(['statuses', id]).update('poll', poll => poll ? getState().getIn(['polls', poll]) : null);
+    getState().getIn(['statuses', id]).update('poll', poll => poll ? getState().getIn(['polls', poll]) : null);
 
     dispatch(expireStatusRequest(id));
 
@@ -603,7 +622,10 @@ export function fetchContext(id) {
   return (dispatch, getState) => {
     dispatch(fetchContextRequest(id));
 
+    const fetchGeneration = emojiMuteProjectionGeneration();
+
     api(getState).get(`/api/v1/statuses/${id}/context`, { params: { with_reference: true } }).then(response => {
+      stampEmojiMuteFetchPayload(response.data, fetchGeneration);
       const statuses = response.data.ancestors.concat(response.data.descendants).concat(response.data.references);
       dispatch(importFetchedStatuses(statuses));
       dispatch(fetchRelationshipsFromStatuses(statuses));
@@ -834,8 +856,22 @@ export const translateStatus = (id, mode = 'translated') => (dispatch, getState)
 
     const currentState = getState();
     const current = currentState.getIn(['statuses', id]);
-    const acct = current ? currentState.getIn(['accounts', current.get('account'), 'acct'], '') : '';
-    const domain = acct.split('@')[1] || '';
+    const contentId = contentStatus && contentStatus.get('id');
+    // Personal boosts are requested as the wrapper, but the emoji in the
+    // text belong to the boosted status. A wrapper domain would tag the
+    // translation images as the booster's emoji.
+    const emojiStatus = (contentId && currentState.getIn(['statuses', contentId])) || contentStatus || current;
+    const account = emojiStatus && emojiStatus.get('account');
+    let accountId = account;
+
+    if (account && typeof account.get === 'function') {
+      accountId = account.get('id');
+    } else if (account && typeof account === 'object') {
+      accountId = account.id;
+    }
+
+    const acct = accountId ? currentState.getIn(['accounts', accountId, 'acct'], '') : '';
+    const domain = typeof acct === 'string' ? (acct.split('@')[1] || '') : '';
     const translation = {
       ...response.data,
       requested_source_language: viewerPair.source,

@@ -1,3 +1,5 @@
+import { readWebUIData } from 'mastodon/web_ui_assets';
+import { webUIFetch } from 'mastodon/web_ui_origin';
 import React from 'react';
 import ReactDOM from 'react-dom';
 import PropTypes from 'prop-types';
@@ -15,6 +17,7 @@ import emojify, {
   categoriesFromEmojis,
 } from 'mastodon/features/emoji/emoji';
 import { getLocale } from 'mastodon/locales';
+import { preloadStandardEmojiPickerIfNeeded } from './emoji_picker_preferences';
 
 const messages = defineMessages({
   emoji: { id: 'emoji_button.label', defaultMessage: 'Insert emoji' },
@@ -34,7 +37,7 @@ let cachedCustomEmojis = emptyEmojiData.all;
 
 const getCustomEmojiData = () => {
   if (!customEmojiPromise) {
-    customEmojiPromise = fetch('/api/v1/custom_emojis', {
+    customEmojiPromise = webUIFetch('/api/v1/custom_emojis', {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     }).then(response => {
@@ -42,7 +45,7 @@ const getCustomEmojiData = () => {
         throw new Error(response.status);
       }
 
-      return response.json();
+      return readWebUIData(response);
     }).then(data => {
       const all = fromJS(Array.isArray(data) ? data : []);
       const visible = all.filter(emoji => emoji.get('visible_in_picker'));
@@ -56,6 +59,9 @@ const getCustomEmojiData = () => {
           categories: categoriesFromEmojis(visible),
         }),
       };
+    }).catch(error => {
+      customEmojiPromise = null;
+      throw error;
     });
   }
 
@@ -369,6 +375,8 @@ export const initializeFormEmojiPickers = ({
   textNodes = Array.from(document.querySelectorAll('[data-custom-emoji-text]')),
   locale = document.documentElement.lang,
 } = {}) => {
+  preloadStandardEmojiPickerIfNeeded();
+
   const undecoratedFields = fields.filter(field => field.dataset.emojiPickerMounted !== 'true');
   const unrenderedTextNodes = textNodes.filter(node => node.dataset.customEmojiRendered !== 'true');
 

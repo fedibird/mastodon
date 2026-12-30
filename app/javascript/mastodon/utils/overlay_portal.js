@@ -13,7 +13,7 @@ export const fullscreenOverlayContainer = (target) => {
     return portalNode;
   }
 
-  return document.body;
+  return target?.closest?.('.emoji-mutes-privacy-portal') || document.body;
 };
 
 // Tab stays in the layer that currently holds focus. A covered stream remains

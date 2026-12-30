@@ -2,6 +2,7 @@ import { createSelector } from 'reselect';
 import { List as ImmutableList, Map as ImmutableMap } from 'immutable';
 import { me, enableLimitedTimeline, hideDirectFromTimeline, hidePersonalFromTimeline, maxFrequentlyUsedEmojis } from '../initial_state';
 import { buildCustomEmojis, categoriesFromEmojis } from 'mastodon/features/emoji/emoji';
+import { getFrequentlyUsedEmojiIds } from 'mastodon/features/emoji/frequently_used_emojis';
 import { toServerSideType } from 'mastodon/utils/filters';
 import { mediaStatusFiltered } from 'mastodon/utils/media_filter_visibility';
 
@@ -80,6 +81,15 @@ export const makeGetStatus = () => {
 
       getFilters,
       (state, { id }) => state.getIn(['filterMatches', 'entries', id]),
+      (state, { id }) => {
+        const reblogId = state.getIn(['statuses', id, 'reblog']);
+
+        if (typeof reblogId !== 'string' && typeof reblogId !== 'number') {
+          return null;
+        }
+
+        return state.getIn(['filterMatches', 'entries', String(reblogId)]) || null;
+      },
       state => state.getIn(['filterMatches', 'generation'], 0),
     ],
 
@@ -106,6 +116,7 @@ export const makeGetStatus = () => {
 
       filters,
       filterMatch,
+      reblogFilterMatch,
       filterGeneration,
     ) => {
       if (!statusBase || !accountBase) {
@@ -115,9 +126,67 @@ export const makeGetStatus = () => {
       let matchedFilters = false;
 
       if ((accountReblog || accountBase).get('id') !== me && filters) {
-        let filterResults = statusReblog?.get('filtered') || statusBase.get('filtered') || ImmutableList();
-        if (filterMatch?.get('resultGeneration') === filterGeneration && filterMatch.has('filterIds')) {
-          filterResults = filterMatch.get('filterIds').map(id => ImmutableMap({ filter: id }));
+        const overlayResults = (match) => {
+          if (!match || !match.get || match.get('resultGeneration') !== filterGeneration || !match.has('filterIds')) {
+            return null;
+          }
+
+          return match.get('filterIds').map(filterId => ImmutableMap({ filter: filterId }));
+        };
+        const ownOverlay = overlayResults(filterMatch);
+        const reblogOverlay = overlayResults(reblogFilterMatch);
+        let filterResults;
+
+        if (ownOverlay) {
+          filterResults = ownOverlay;
+        } else if (reblogOverlay) {
+          const wrapperId = String(statusBase.get('id'));
+          const filterIdOf = (result) => {
+            const filter = result && result.get && result.get('filter');
+
+            if (filter && filter.get) {
+              return String(filter.get('id') || '');
+            }
+
+            return filter === undefined || filter === null ? '' : String(filter);
+          };
+          const listed = (value) => value && value.some;
+          const covered = new Set(reblogOverlay.map(filterIdOf).toArray());
+          const statusRules = (statusBase.get('filtered') || ImmutableList()).filter(result => {
+            const filterId = filterIdOf(result);
+
+            if (!filterId || covered.has(filterId) || !listed(result.get('status_matches'))) {
+              return false;
+            }
+
+            if (!result.get('status_matches').some(id => String(id) === wrapperId)) {
+              return false;
+            }
+
+            const definition = filters.get(filterId);
+
+            if (!definition || !definition.get) {
+              return false;
+            }
+
+            // A full definition lists every status rule. A wrapper id that is
+            // no longer listed is a stale page result. A payload without
+            // `statuses` keeps a match that names this wrapper.
+            if (definition.has('statuses')) {
+              const rules = definition.get('statuses');
+
+              if (!listed(rules) || !rules.some(rule => rule && rule.get && String(rule.get('status_id')) === wrapperId)) {
+                return false;
+              }
+            }
+
+            covered.add(filterId);
+            return true;
+          });
+
+          filterResults = reblogOverlay.concat(statusRules);
+        } else {
+          filterResults = statusReblog?.get('filtered') || statusBase.get('filtered') || ImmutableList();
         }
 
         if (filterResults.some(result => filters.getIn([result.get('filter'), 'filter_action']) === 'hide')) {
@@ -295,25 +364,6 @@ export const getPersonalVisibilities = createSelector(
   state => state.getIn(['settings', 'personal', 'shows']),
 );
 
-const DEFAULTS = [
-  '+1',
-  'grinning',
-  'kissing_heart',
-  'heart_eyes',
-  'laughing',
-  'stuck_out_tongue_winking_eye',
-  'sweat_smile',
-  'joy',
-  'yum',
-  'disappointed',
-  'thinking_face',
-  'weary',
-  'sob',
-  'sunglasses',
-  'heart',
-  'ok_hand',
-];
-
 export const getPickersEmoji = createSelector(
   state => state.get('custom_emojis'),
   custom_emojis => {
@@ -328,19 +378,5 @@ export const getPickersEmoji = createSelector(
 
 export const getFrequentlyUsedEmojis = createSelector([
   state => state.getIn(['settings', 'frequentlyUsedEmojis'], ImmutableMap()),
-], emojiCounters => {
-  let emojis = emojiCounters
-    .keySeq()
-    .sort((a, b) => emojiCounters.get(a) - emojiCounters.get(b))
-    .reverse()
-    .slice(0, maxFrequentlyUsedEmojis)
-    .toArray();
-
-  if (emojis.length < maxFrequentlyUsedEmojis) {
-    let uniqueDefaults = DEFAULTS.filter(emoji => !emojis.includes(emoji));
-    emojis = emojis.concat(uniqueDefaults.slice(0, maxFrequentlyUsedEmojis - emojis.length));
-  }
-
-  return emojis;
-});
+], emojiCounters => getFrequentlyUsedEmojiIds(emojiCounters, maxFrequentlyUsedEmojis));
 

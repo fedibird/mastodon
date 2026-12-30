@@ -62,9 +62,8 @@ describe 'signature verification concern' do
         get '/activitypub/signature_required'
 
         expect(response).to have_http_status(401)
-        expect(body_as_json).to match(
-          error: 'Request not signed'
-        )
+        expect(response.media_type).to eq 'text/plain'
+        expect(response.body).to eq 'Request not signed'
       end
     end
   end
@@ -209,7 +208,7 @@ describe 'signature verification concern' do
         expect(body_as_json).to match(
           signed_request: true,
           signature_actor_id: nil,
-          error: 'Invalid Date header: not RFC 2616 compliant date: "wrong date"'
+          error: 'Signed request date outside acceptable time window'
         )
       end
     end
@@ -369,13 +368,15 @@ describe 'signature verification concern' do
     Class.new(ApplicationController) do
       include SignatureVerification
 
-      before_action :require_actor_signature!, only: [:signature_required]
+      before_action :require_signature!, only: [:signature_required]
 
       def success
-        render json: {
+        result = {
           signed_request: signed_request?,
-          signature_actor_id: signed_request_actor&.id&.to_s,
-        }.merge(signature_verification_failure_reason || {})
+          signature_actor_id: signed_request_account&.id&.to_s,
+        }
+        result[:error] = signature_verification_failure_reason if signature_verification_failure_reason
+        render json: result
       end
 
       alias_method :alternative_success, :success

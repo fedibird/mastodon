@@ -4,7 +4,7 @@
 # can accept, and accepting is re-authorized under ManagedGroup's row lock.
 # A pending offer past expires_at has no authority; it is never accepted.
 class GroupOwnerTransferOffer < ApplicationRecord
-  enum state: { pending: 0, accepted: 1, cancelled: 2 }
+  enum :state, { pending: 0, accepted: 1, cancelled: 2 }
 
   belongs_to :group_account, class_name: 'Account'
   belongs_to :offered_by_account, class_name: 'Account'

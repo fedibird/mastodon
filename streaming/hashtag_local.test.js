@@ -65,8 +65,10 @@ const openSse = (path) => new Promise((resolve, reject) => {
 });
 
 const readHttp = (path) => new Promise((resolve, reject) => {
-  http.get(`${BASE}${path}`, res => {
+  // The startup poll cannot retry until the previous request settles.
+  http.get(`${BASE}${path}`, { signal: AbortSignal.timeout(4000) }, res => {
     const chunks = [];
+    res.on('error', reject);
     res.on('data', chunk => chunks.push(chunk));
     res.on('end', () => {
       resolve({
@@ -171,6 +173,18 @@ describe('hashtag:local streaming compatibility', () => {
       local.close();
       shared.close();
     }
+  });
+
+  it('rejects non-canonical SSE paths without creating subscriptions', async () => {
+    for (const suffix of ['list/123', 'hashtag/example', 'unknown']) {
+      const result = await readHttp(`/api/v1/streaming/${suffix}`);
+      assert.equal(result.status, 404);
+      assert.deepEqual(JSON.parse(result.body), { error: 'Not found' });
+    }
+
+    const list = await readHttp('/api/v1/streaming/list?list=123');
+    assert.equal(list.status, 401);
+    assert.doesNotMatch(serverLog, /TypeError/);
   });
 
   it('rejects a missing tag the same way as the shared hashtag stream', async () => {

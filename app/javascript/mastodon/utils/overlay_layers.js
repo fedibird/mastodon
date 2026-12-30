@@ -1,3 +1,5 @@
+import { consumeEmojiPickerEscape } from '../features/emoji/emoji_picker_escape';
+
 // One Escape closes only the highest registered surface. Menus claim the
 // key during keydown so the shared keyup listener does not close a layer too.
 const layers = new Map();
@@ -12,7 +14,7 @@ const onKeyDownCapture = () => {
 };
 
 const onKeyUp = (event) => {
-  if (!isEscape(event) || layers.size === 0 || claimedGeneration === keyGeneration) {
+  if (!isEscape(event) || consumeEmojiPickerEscape(event) || layers.size === 0 || claimedGeneration === keyGeneration) {
     return;
   }
 

@@ -2,7 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { defineMessages, injectIntl } from 'react-intl';
 import Icon from 'mastodon/components/icon';
-import MediaDisplayControls from 'mastodon/components/media_display_controls';
+import { BrowseControls } from './browse_controls';
 
 const messages = defineMessages({
   open: { id: 'fullscreen_column.open', defaultMessage: 'Open fullscreen' },
@@ -28,13 +28,6 @@ const APPEARANCES = [
   ['media', messages.media],
 ];
 
-const SCALES = [
-  ['small', messages.small],
-  ['medium', messages.medium],
-  ['large', messages.large],
-  ['max', messages.max],
-];
-
 class FullscreenColumnBar extends React.PureComponent {
 
   static propTypes = {
@@ -53,6 +46,7 @@ class FullscreenColumnBar extends React.PureComponent {
     onAppearance: PropTypes.func,
     onColumns: PropTypes.func,
     onScale: PropTypes.func,
+    onReaderSize: PropTypes.func,
     onMediaShape: PropTypes.func,
     onMediaSize: PropTypes.func,
     onMediaVisibility: PropTypes.func,
@@ -96,7 +90,6 @@ class FullscreenColumnBar extends React.PureComponent {
       title,
       appearance,
       columns,
-      scale,
       supportsStatusLayout,
       supportsComposer,
       supportsMediaControls,
@@ -126,22 +119,7 @@ class FullscreenColumnBar extends React.PureComponent {
               {[1, 2, 3].map(count => this.renderChoice('columns', count, label(messages.columnCount, { count }), Number(columns) === count))}
             </div>
           )}
-          {statusLayout && (
-            <div className='fullscreen-column__group' role='group' aria-label={label(messages.scale)}>
-              {SCALES.map(([value, message]) => this.renderChoice('scale', value, label(message), scale === value))}
-            </div>
-          )}
-          {supportsMediaControls && appearance === 'media' && (
-            <MediaDisplayControls
-              compact
-              shape={this.props.mediaShape}
-              size={this.props.mediaSize}
-              visibility={this.props.mediaVisibility}
-              onShapeChange={this.props.onMediaShape}
-              onSizeChange={this.props.onMediaSize}
-              onVisibilityChange={this.props.onMediaVisibility}
-            />
-          )}
+          {supportsMediaControls && <BrowseControls {...this.props} />}
           {supportsComposer && (
             <button type='button' className='fullscreen-column__text-button' onClick={this.props.onCompose}>
               <Icon id='pencil' />

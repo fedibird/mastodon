@@ -465,15 +465,20 @@ describe StatusesController do
         end
       end
 
-      context 'when account domain blocks account' do
-        before do
-          account.block_domain!(remote_account.domain)
-          get :show, params: { account_username: status.account.username, id: status.id }
-        end
+      it 'renders the public HTML page when its author hides the requesting domain' do
+        account.block_domain!(remote_account.domain)
+        get :show, params: { account_username: account.username, id: status.id }
 
-        it 'returns http not found' do
-          expect(response).to have_http_status(404)
-        end
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include status.text
+      end
+
+      it 'returns the public object when its author hides the requesting domain' do
+        account.block_domain!(remote_account.domain)
+        get :show, params: { account_username: account.username, id: status.id }, format: :json
+
+        expect(response).to have_http_status(:ok)
+        expect(body_as_json[:id]).to eq ActivityPub::TagManager.instance.uri_for(status)
       end
 
       context 'when status is public' do
@@ -710,100 +715,6 @@ describe StatusesController do
     end
   end
 
-  describe 'GET #activity' do
-    let(:account) { Fabricate(:account) }
-    let(:status)  { Fabricate(:status, account: account) }
-
-    context 'when account is permanently suspended' do
-      before do
-        account.suspend!
-        account.deletion_request.destroy
-
-        get :activity, params: { account_username: account.username, id: status.id }
-      end
-
-      it 'returns http gone' do
-        expect(response).to have_http_status(410)
-      end
-    end
-
-    context 'when account is temporarily suspended' do
-      before do
-        account.suspend!
-
-        get :activity, params: { account_username: account.username, id: status.id }
-      end
-
-      it 'returns http forbidden' do
-        expect(response).to have_http_status(403)
-      end
-    end
-
-    context 'when status is public' do
-      pending
-    end
-
-    context 'when status is private' do
-      pending
-    end
-
-    context 'when status is direct' do
-      pending
-    end
-
-    context 'when signed-in' do
-      context 'when status is public' do
-        pending
-      end
-
-      context 'when status is private' do
-        context 'when user is authorized to see it' do
-          pending
-        end
-
-        context 'when user is not authorized to see it' do
-          pending
-        end
-      end
-
-      context 'when status is direct' do
-        context 'when user is authorized to see it' do
-          pending
-        end
-
-        context 'when user is not authorized to see it' do
-          pending
-        end
-      end
-    end
-
-    context 'with signature' do
-      context 'when status is public' do
-        pending
-      end
-
-      context 'when status is private' do
-        context 'when user is authorized to see it' do
-          pending
-        end
-
-        context 'when user is not authorized to see it' do
-          pending
-        end
-      end
-
-      context 'when status is direct' do
-        context 'when user is authorized to see it' do
-          pending
-        end
-
-        context 'when user is not authorized to see it' do
-          pending
-        end
-      end
-    end
-  end
-
   describe 'GET #embed' do
     let(:account) { Fabricate(:account) }
     let(:status)  { Fabricate(:status, account: account) }
@@ -834,6 +745,37 @@ describe StatusesController do
       end
     end
 
+    it 'prevents shared caching of an embed requested with authorization' do
+      token = status.capability_tokens.create!
+      request.headers['Authorization'] = "Bearer #{token.token}"
+
+      get :embed, params: { account_username: account.username, id: status.id }
+
+      expect(response).to have_http_status(200)
+      expect(response.headers['Cache-Control']).to include('no-store')
+      expect(response.headers['Cache-Control']).not_to include('public')
+    end
+
+    it 'still rejects an invalid bearer token' do
+      request.headers['Authorization'] = 'Bearer invalid'
+
+      get :embed, params: { account_username: account.username, id: status.id }
+
+      expect(response).to have_http_status(404)
+    end
+
+    it 'prevents shared caching when Signature is in the middle of Vary' do
+      allow(controller).to receive(:public_fetch_mode?).and_return(false)
+      request.headers['Signature'] = 'example'
+
+      get :embed, params: { account_username: account.username, id: status.id }
+
+      expect(response).to have_http_status(200)
+      expect(response.headers['Vary'].split(',').map(&:strip)).to include('Signature')
+      expect(response.headers['Cache-Control']).to include('no-store')
+      expect(response.headers['Cache-Control']).not_to include('public')
+    end
+
     context 'when status is public' do
       before do
         get :embed, params: { account_username: status.account.username, id: status.id }
@@ -848,7 +790,7 @@ describe StatusesController do
       end
 
       it 'returns Vary header' do
-        expect(response.headers['Vary']).to eq 'Accept, Authorization'
+        expect(response.headers['Vary'].split(',').map(&:strip)).to contain_exactly('Accept', 'Authorization', 'X-Requested-With')
       end
 
       it 'returns public Cache-Control header' do

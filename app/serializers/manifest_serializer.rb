@@ -24,9 +24,12 @@ class ManifestSerializer < ActiveModel::Serializer
 
   def icons
     if instance_presenter.app_icon.present?
-      SiteUpload::ANDROID_ICON_SIZES.map do |size|
+      SiteUpload::ANDROID_ICON_SIZES.filter_map do |size|
+        src = absolute_icon_url(app_icon_path(size))
+        next if web_ui_context && src.blank?
+
         {
-          src: absolute_icon_url(app_icon_path(size)),
+          src: src,
           sizes: "#{size}x#{size}",
           type: 'image/png',
           purpose: 'any maskable',
@@ -57,17 +60,18 @@ class ManifestSerializer < ActiveModel::Serializer
   end
 
   def start_url
-    '/web/timelines/home'
+    "#{web_ui_context&.access_origin}/web/timelines/home"
   end
 
   def scope
-    root_url
+    web_ui_context ? "#{web_ui_context.access_origin}/" : root_url
   end
 
   def share_target
+    action = web_ui_context ? "#{scope}share" : 'share'
     {
-      url_template: 'share?title={title}&text={text}&url={url}',
-      action: 'share',
+      url_template: "#{action}?title={title}&text={text}&url={url}",
+      action: action,
       method: 'GET',
       enctype: 'application/x-www-form-urlencoded',
       params: {
@@ -81,7 +85,12 @@ class ManifestSerializer < ActiveModel::Serializer
   def absolute_icon_url(src)
     return if src.blank?
 
-    URI.join(root_url, src).to_s
+    return URI.join(root_url, src).to_s unless web_ui_context
+
+    projected = web_ui_context.asset_policy.project(src)
+    return if projected.blank?
+
+    projected.start_with?('/') && !projected.start_with?('//') ? "#{web_ui_context.access_origin}#{projected}" : projected
   end
 
   def shortcuts
@@ -120,5 +129,11 @@ class ManifestSerializer < ActiveModel::Serializer
         ],
       },
     ]
+  end
+
+  private
+
+  def web_ui_context
+    instance_options[:web_ui_context]
   end
 end

@@ -24,14 +24,15 @@ module SettingsServiceCatalog
     ].freeze
     LEGACY_FORM_KEYS = %w(
       default_privacy default_sensitive default_language show_translation_bar
-      translation_preferred_mode new_features_policy content_font_size info_font_size
-      reduce_motion
+      translation_preferred_mode new_features_policy enable_reboost content_font_size info_font_size
+      reduce_motion emoji_picker_prefer_personal emoji_picker_disable_personal emoji_picker_disable_standard emoji_picker_disable_actions emoji_actions_disable_personal_remove emoji_picker_lazy_load_standard
     ).freeze
     CREDENTIALS_KEYS = %w(
       default_privacy default_sensitive default_language
     ).freeze
     TRANSLATION = %w[show_translation_bar translation_preferred_mode].freeze
     LIVE_WEB_UI = %w[content_font_size info_font_size reduce_motion].freeze
+    RELOAD_ON_NEXT_PAGE = %w[emoji_picker_prefer_personal emoji_picker_disable_personal emoji_picker_disable_standard emoji_picker_disable_actions emoji_actions_disable_personal_remove emoji_picker_lazy_load_standard].freeze
     PRIVACY = %w[
       noindex hide_network hide_statuses_count hide_following_count hide_followers_count
       hide_statuses_count_from_yourself hide_following_count_from_yourself hide_followers_count_from_yourself
@@ -542,7 +543,7 @@ module SettingsServiceCatalog
 
     def extractor_limits
       [
-        'Haml inputs are detected with a line regex, not a Haml parser. Inputs built outside .input :name are invisible, including inputs rendered from a partial or a helper.',
+        'Haml inputs are detected with line regexes for .input :name and .range_field :name, not a Haml parser. Inputs built by other helpers or rendered from partials may be invisible.',
         'A form input is conditional while an indentation stack still holds a shallower "- if" or "- unless" line. The condition is not evaluated. The parser misses a condition in another file, a condition that is not written as "- if" or "- unless", and a commented parent whose child line is not itself a comment.',
         'Commented inputs are only those whose own line is a Haml comment. A commented parent block with an uncommented child would be counted as active.',
         'UserSettingsDecorator key lists are read from %w arrays only.',
@@ -586,6 +587,7 @@ module SettingsServiceCatalog
 
     def raw_type_for(var, yaml, group)
       return 'string_or_nil_or_legacy_boolean' if var == 'show_translation_bar'
+      return 'nil_or_boolean' if var == 'enable_reboost'
       return 'string' if var == 'default_privacy' || var == 'default_language'
       return 'integer_in_yaml_string_after_form_save' if NUMERIC_STRINGS.include?(var)
       return 'array' if var == 'prohibited_visibilities'
@@ -598,6 +600,7 @@ module SettingsServiceCatalog
 
     def effective_type_for(var, yaml, group)
       return 'string enum always|target|never' if var == 'show_translation_bar'
+      return 'boolean' if var == 'enable_reboost'
       return 'string enum translated|bilingual|both' if var == 'translation_preferred_mode'
       return 'string visibility' if var == 'default_privacy'
       return 'string or nil' if var == 'default_language'
@@ -616,6 +619,8 @@ module SettingsServiceCatalog
         'no settings.yml key. setting_default_language is nil until saved. preferred_posting_language then falls back to users.locale and I18n.locale.'
       when 'show_translation_bar'
         'settings.yml value is nil. User#setting_show_translation_bar normalizes nil, legacy booleans, and unknown strings through new_features_policy without writing. Policy default is never for conservative, always for tester, and target otherwise.'
+      when 'enable_reboost'
+        'settings.yml value is nil. A missing row and a stored nil follow new_features_policy (off for conservative, on otherwise) and are not written back. Explicit true or false wins.'
       when 'translation_preferred_mode'
         "settings.yml default translated. Unknown stored values read back as translated."
       when 'enable_local_timeline'
@@ -641,6 +646,7 @@ module SettingsServiceCatalog
       }
       keys['initial_state_meta'] = var if initial.any? { |ref| ref['text'].include?("store[:#{var}]") || ref['text'].include?('enable_local_timeline') }
       keys['initial_state_meta'] = 'translation_bar_visibility' if var == 'show_translation_bar'
+      keys['initial_state_meta'] = 'enable_reboost' if var == 'enable_reboost'
       keys['initial_state_compose'] = compose_alias(var)
       keys['preferences_api'] = preferences_alias(var)
       keys['credentials_source'] = credentials_alias(var)
@@ -705,7 +711,10 @@ module SettingsServiceCatalog
     def write_sources_for(var, forms)
       sources = []
       if @facts[:permit]['scalars'].include?(var)
-        pages = forms.reject { |field| field['commented'] }.map { |field| field['path'][%r{preferences/(\w+)/}, 1] || 'preferences' }.uniq
+        pages = forms.reject { |field| field['commented'] }.map do |field|
+          field['path'][%r{preferences/(\w+)/}, 1] ||
+            (field['path'].include?('custom_emojis/settings/') ? 'custom_emojis' : 'preferences')
+        end.uniq
         form_source = if LEGACY_FORM_KEYS.include?(var)
                         if pages.empty?
                           'permitted on preferences update and saved through LegacyWriter when the form passes one, but no active input submits it'
@@ -738,6 +747,8 @@ module SettingsServiceCatalog
       case var
       when 'show_translation_bar'
         'On write, TranslationPreferences.normalize_visibility. true becomes always, false becomes never, always|target|never are kept, and any other value becomes the new_features_policy default. The policy read during that write is the previously stored policy, because show_translation_bar is normalized before new_features_policy in STRING_KEYS. On read, the same function runs and does not save. JavaScript normalizeTranslationBarVisibility maps an unknown string to null instead of the policy default. InitialState already sends the Ruby effective value.'
+      when 'enable_reboost'
+        'On write, auto and a blank value are stored as nil. on and true are stored as true. off and false are stored as false. On read, nil follows new_features_policy and is not saved. InitialState sends the boolean effective value.'
       when 'translation_preferred_mode'
         'TranslationPreferences.normalize_preferred_mode keeps translated, bilingual, and both. Anything else becomes translated on read and on write. The display mode original is per-status UI state and is not a stored preference.'
       when 'default_privacy'
@@ -757,6 +768,12 @@ module SettingsServiceCatalog
       else
         if NUMERIC_STRINGS.include?(var)
           'Listed in STRING_KEYS, so the decorator stores the form value without Integer() or Float(). YAML defaults are numeric. After a Rails save the stored YAML value can be a string. CSS interpolates either. max_frequently_used_emojis is also validated as a number on User and Number()-cast once in initial_state.js.'
+        elsif var == 'emoji_picker_disable_personal'
+          'LegacyWriter casts Simple Form 0 and 1 to boolean before Writer stores it. A missing row uses false from settings.yml, retaining personal mode. A stored true disables personal stock work. When the standard picker is also disabled, no picker appears and new emoji reactions are rejected. The saved set remains intact.'
+        elsif var == 'emoji_picker_disable_standard'
+          'LegacyWriter casts Simple Form 0 and 1 to boolean before Writer stores it. A missing row uses false from settings.yml. A stored true suppresses standard picker modules and catalog loading. With personal sets disabled too, the picker is hidden and new emoji reactions are rejected after the next full page load.'
+        elsif RELOAD_ON_NEXT_PAGE.include?(var)
+          'LegacyWriter casts Simple Form 0 and 1 with ActiveModel::Type::Boolean before Writer stores a boolean. The string 0 is not stored. A missing row uses the settings.yml default. A stored false stays false. The next full page load applies the value. Saving does not unload a standard picker module that has already been fetched.'
         elsif group == 'boolean'
           'ActiveModel::Type::Boolean on write. Simple Form sends 0 or 1. Read returns the stored YAML boolean or the YAML default. No integer cast; INTEGER_KEYS is empty.'
         elsif group == 'string'
@@ -802,7 +819,16 @@ module SettingsServiceCatalog
                   if CREDENTIALS_KEYS.include?(var)
                     form_effects << 'Credentials LegacyWriter: a real change advances revision and after COMMIT runs rewrite_cache, legacy cache delete, and preferences_changed; a same-value resubmit does not. ActivityPub distribution is enqueued after a successful save, including when every key is a no-op'
                   end
-                  form_effects << 'UserSettingsDecorator without a LegacyWriter refuses a non-nil nine-key write before saving anything'
+                  form_effects << 'UserSettingsDecorator without a LegacyWriter refuses a non-nil contract-key write before saving anything'
+                  if var == 'emoji_picker_disable_standard'
+                    form_effects << 'the next full page load stops standard picker module and catalog preloading; with personal sets also disabled, the emoji reaction API denies additions while still permitting removal'
+                  elsif var == 'emoji_picker_disable_personal'
+                    form_effects << 'the next full page load disables personal stock requests and subscriptions; saved personal sets remain intact'
+                  elsif var == 'emoji_actions_disable_personal_remove'
+                    form_effects << 'the next full page load stops the emoji action menu from removing a personal-set registration; adding to a set and the personal set editor stay available'
+                  elsif RELOAD_ON_NEXT_PAGE.include?(var)
+                    form_effects << 'saving does not unload an already fetched standard emoji picker module; the next full page load applies the effective value'
+                  end
                   form_effects
                 else
                   ['settings row update and Rails.cache.write in ScopedSettings#[]=']
@@ -839,6 +865,7 @@ module SettingsServiceCatalog
 
     def apply_hint_for(var, js, css, html, initial)
       return 'unknown' if var == 'enable_local_timeline'
+      return 'reload' if RELOAD_ON_NEXT_PAGE.include?(var)
       return 'live' if LIVE_WEB_UI.include?(var)
       return 'reload' if css || html.any? || var == 'theme' || var == 'system_font_ui'
       return 'live' if var == 'hide_personal_from_account'
@@ -867,7 +894,7 @@ module SettingsServiceCatalog
     end
 
     def configured_vs_effective_for(var, initial)
-      return 'distinct' if %w[default_privacy default_language show_translation_bar translation_preferred_mode trends enable_local_timeline theme noindex default_search_searchability].include?(var)
+      return 'distinct' if %w[default_privacy default_language show_translation_bar translation_preferred_mode enable_reboost trends enable_local_timeline theme noindex default_search_searchability].include?(var)
       return 'distinct_literal_false' if initial.any? { |ref| ref['literal'] == false }
       return 'type_may_diverge_after_form_save' if NUMERIC_STRINGS.include?(var)
       return 'unset_is_nil' unless yaml_by_key[var]
@@ -921,6 +948,8 @@ module SettingsServiceCatalog
       html.each { |row| refs << "app/helpers/application_helper.rb:#{row['line']}" }
       refs << "app/controllers/application_controller.rb:#{@facts[:html_classes]['theme_line']}" if var == 'theme'
       refs << 'app/lib/translation_preferences.rb:11' if var == 'show_translation_bar'
+      refs << 'app/lib/reboost_preferences.rb:1' if var == 'enable_reboost'
+      refs << "app/models/user.rb:#{read_line('app/models/user.rb', 'def reboost_enabled?')}" if var == 'enable_reboost'
       refs << 'app/lib/translation_preferences.rb:36' if var == 'translation_preferred_mode'
       if var == 'crop_card_images'
         refs << "app/javascript/mastodon/components/status.js:#{read_line('app/javascript/mastodon/components/status.js', 'cropImages: cropCardImages')}"
@@ -934,8 +963,8 @@ module SettingsServiceCatalog
       parts << 'Recommendation only: read_policy and write_policy are not an approved API contract.'
       parts << "Decorator group #{group}."
       parts << 'Getter is delegated to ScopedSettings with prefix setting.' if @facts[:delegate]['keys'].include?(var)
-      parts << 'Getter is an override on User and is not the raw stored value.' if %w[default_privacy show_translation_bar translation_preferred_mode].include?(var)
-      parts << 'Not listed in the User delegate. Call sites use the override or settings[] directly.' if !@facts[:delegate]['keys'].include?(var) && !%w[default_privacy show_translation_bar translation_preferred_mode].include?(var)
+      parts << 'Getter is an override on User and is not the raw stored value.' if %w[default_privacy show_translation_bar translation_preferred_mode enable_reboost].include?(var)
+      parts << 'Not listed in the User delegate. Call sites use the override or settings[] directly.' if !@facts[:delegate]['keys'].include?(var) && !%w[default_privacy show_translation_bar translation_preferred_mode enable_reboost].include?(var)
       parts << 'No settings.yml default.' unless yaml
       parts << 'Active form input is commented out.' if forms.any? { |field| field['commented'] }
       parts << 'InitialState assigns the literal false and does not read the stored setting.' if initial.any? { |ref| ref['literal'] == false }
@@ -953,6 +982,15 @@ module SettingsServiceCatalog
       end
       if var.start_with?('card_') || var.start_with?('media_display_')
         parts << 'Outside UserPreferences::Reader. The appearance form writes ScopedSettings through UserSettingsDecorator, and the WebUI reads InitialState after reload. Invalid media shape or size falls back to square or small. Toolbar changes on a media screen do not write these defaults.'
+      end
+      if var == 'emoji_picker_disable_standard'
+        parts << 'A stored true hides the standard mode, skips the standard picker module and custom picker catalog loading, and forces personal-only mode. If the personal picker is also disabled, all picker triggers disappear and new emoji reactions are rejected at the API. Existing reactions can still be viewed and removed.'
+      elsif var == 'emoji_picker_disable_personal'
+        parts << 'A stored true hides the personal mode and its management link, skips stock preload, requests, cache reads and listeners, and keeps saved sets intact. It overrides the prefer-personal setting until disabled again and the page is reloaded.'
+      elsif var == 'emoji_actions_disable_personal_remove'
+        parts << 'Reader distinguishes a missing row from a stored false. Both read as false. Form value 0 is stored as boolean false. A stored true disables removal from the emoji action menu, including keyboard and slide selection, and does not block adding to a personal set or editing it on the personal set page. The open WebUI keeps the previous value until the next full page load.'
+      elsif RELOAD_ON_NEXT_PAGE.include?(var)
+        parts << 'Reader distinguishes a missing row from a stored false. Form value 0 is stored as boolean false, not the string 0. emoji_picker_prefer_personal and emoji_picker_lazy_load_standard default off. An empty personal set does not fall through to the standard picker. Leaving lazy load off preloads on the next page load without changing the visible mode. A stored true still defers loading.'
       end
       if var == 'emoji_reaction_fallback_policy'
         parts << 'High-risk because it can change an ActivityPub Like to the post server. It does not change follower fan-out, Undo, or a native EmojiReact. The safety form warns that enforcement is off until the server flag is on, and it does not offer ask while the picker dialog is absent. InitialState meta is the effective value.'

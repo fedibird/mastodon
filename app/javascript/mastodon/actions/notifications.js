@@ -16,7 +16,11 @@ import { notificationFilterFlags } from './notification_filter';
 import { usePendingItems as preferPendingItems, enableReaction, enableStatusReference } from 'mastodon/initial_state';
 import compareId from 'mastodon/compare_id';
 import { requestNotificationPermission } from '../utils/notifications';
+import { storedReactionHidden } from '../features/emoji/emoji_mute_projection';
+import { currentEmojiMutes, emojiReactionEventsAccepted } from '../features/emoji/emoji_mute_store';
 
+export const NOTIFICATIONS_RELOAD_SUCCESS = 'NOTIFICATIONS_RELOAD_SUCCESS';
+export const NOTIFICATIONS_FEED_MERGE = 'NOTIFICATIONS_FEED_MERGE';
 export const NOTIFICATIONS_UPDATE      = 'NOTIFICATIONS_UPDATE';
 export const NOTIFICATIONS_UPDATE_NOOP = 'NOTIFICATIONS_UPDATE_NOOP';
 
@@ -83,12 +87,20 @@ const notificationTitleValues = (notification) => {
   return values;
 };
 
+const emojiReactionSuppressed = notification => (
+  notification.type === 'emoji_reaction' && (
+    !emojiReactionEventsAccepted()
+    || storedReactionHidden(notification.emoji_reaction, currentEmojiMutes())
+  )
+);
+
 export function updateNotifications(notification, intlMessages, intlLocale) {
   return (dispatch, getState) => {
     const showInColumn = getState().getIn(['settings', 'notifications', 'shows', notification.type], true);
     const showAlert    = getState().getIn(['settings', 'notifications', 'alerts', notification.type], true);
     const playSound    = getState().getIn(['settings', 'notifications', 'sounds', notification.type], true);
     const { drop, filtered } = notificationFilterFlags(notification);
+    const reactionSuppressed = emojiReactionSuppressed(notification);
 
     if (drop) {
       return;
@@ -111,11 +123,11 @@ export function updateNotifications(notification, intlMessages, intlLocale) {
         type: NOTIFICATIONS_UPDATE,
         notification,
         usePendingItems: preferPendingItems,
-        meta: (playSound && !filtered) ? { sound: 'boop' } : undefined,
+        meta: (playSound && !filtered && !reactionSuppressed) ? { sound: 'boop' } : undefined,
       });
 
       fetchRelatedRelationships(dispatch, [notification]);
-    } else if (playSound && !filtered) {
+    } else if (playSound && !filtered && !reactionSuppressed) {
       dispatch({
         type: NOTIFICATIONS_UPDATE_NOOP,
         meta: { sound: 'boop' },
@@ -123,7 +135,7 @@ export function updateNotifications(notification, intlMessages, intlLocale) {
     }
 
     // Desktop notifications
-    if (typeof window.Notification !== 'undefined' && showAlert && !filtered) {
+    if (typeof window.Notification !== 'undefined' && showAlert && !filtered && !reactionSuppressed) {
       const isBoost = notification.type === 'status' && !!notification.status?.reblog;
       const titleMessage = isBoost ? intlMessages['notification.status_boost'] || messages.statusBoost.defaultMessage : intlMessages[`notification.${notification.type}`];
       const title = new IntlMessageFormat(titleMessage, intlLocale).format(notificationTitleValues(notification));
@@ -142,7 +154,15 @@ export function updateNotifications(notification, intlMessages, intlLocale) {
   };
 };
 
-const excludeTypesFromSettings = state => state.getIn(['settings', 'notifications', 'shows']).filter(enabled => !enabled).keySeq().toJS();
+const excludeTypesFromSettings = state => {
+  const shows = state.getIn(['settings', 'notifications', 'shows']);
+
+  if (!shows || typeof shows.filter !== 'function') {
+    return [];
+  }
+
+  return shows.filter(enabled => !enabled).keySeq().toJS();
+};
 
 const allTypes = ImmutableList(['follow', 'follow_request', 'favourite', 'reblog', 'mention', 'poll', enableReaction ? 'emoji_reaction' : null, enableStatusReference ? 'status_reference' : null, 'followed', 'update', 'admin.sign_up', 'admin.report'].filter(x => !!x));
 
@@ -150,24 +170,123 @@ const excludeTypesFromFilter = filter => {
   return allTypes.filterNot(item => item === filter).toJS();
 };
 
+// The quick filter and the per-type settings. `expandNotifications` and the
+// mute refresh both use this so a mute reload cannot ask for every type.
+export function notificationExcludeTypes(state) {
+  const activeFilter = state.getIn(['settings', 'notifications', 'quickFilter', 'active']);
+
+  if (activeFilter === 'all') {
+    return excludeTypesFromSettings(state);
+  }
+
+  return excludeTypesFromFilter(activeFilter);
+}
+
 const noOp = () => {};
 
-export function expandNotifications({ maxId } = {}, done = noOp) {
+// The expandNotifications request that is actually on the wire. isLoading alone
+// is not ownership: callers follow this flight and see its completion error.
+let notificationFlight = null;
+
+export const notificationFlightWaiterCount = () => (
+  notificationFlight && !notificationFlight.settled ? notificationFlight.waiters.length : 0
+);
+
+// Replaces any previous waiter with the same key. The returned function
+// removes it from the flight it joined, even after a newer flight replaces it.
+// A third argument selects one flight. Omit it to follow whatever is on the
+// wire now. A completed flight is not remembered for a later follow.
+export const followNotificationFlight = (key, waiter, watched) => {
+  const flight = watched === undefined ? notificationFlight : watched;
+
+  if (!flight || flight.settled) {
+    waiter(flight && flight.settled ? flight.error : undefined);
+    return () => {};
+  }
+
+  flight.waiters = flight.waiters.filter(entry => entry.key !== key);
+
+  const entry = { key, waiter };
+
+  flight.waiters.push(entry);
+
+  return () => {
+    flight.waiters = flight.waiters.filter(item => item !== entry);
+  };
+};
+
+const notificationLimited = (error) => !!(error && error.response && error.response.status === 429);
+
+// A 429 from the read that was already running at reconnect stays with this
+// recovery. Any other finished read does not: the recovery then follows the
+// read that is on the wire now, at most once more.
+export function notificationRecoveryFlight(watched) {
+  if (watched && (!watched.settled || notificationLimited(watched.error))) {
+    return watched;
+  }
+
+  return undefined;
+}
+
+export function followRecoveryNotificationFlight(key, waiter, watched) {
+  let cancel = () => {};
+  let ticket = 0;
+
+  const listen = (target, allowHop) => {
+    const mine = ++ticket;
+    const remove = followNotificationFlight(key, (error) => {
+      const live = notificationFlight && !notificationFlight.settled ? notificationFlight : null;
+
+      if (!notificationLimited(error) && allowHop && live && live !== target) {
+        listen(undefined, false);
+        return;
+      }
+
+      waiter(error);
+    }, target);
+
+    if (mine === ticket) {
+      cancel = remove;
+    }
+  };
+
+  const selected = notificationRecoveryFlight(watched);
+
+  listen(selected, !!(selected && !selected.settled));
+
+  return () => cancel();
+}
+
+export function expandNotifications({ maxId, followFlight } = {}, done = noOp) {
   return (dispatch, getState) => {
-    const activeFilter = getState().getIn(['settings', 'notifications', 'quickFilter', 'active']);
     const notifications = getState().get('notifications');
     const isLoadingMore = !!maxId;
 
     if (notifications.get('isLoading')) {
+      // Manual reads keep the old contract: the caller is told the request is
+      // already in flight. Streaming passes its own generation and drops the
+      // waiter on disconnect, reconnect, and dispose.
+      if (followFlight && typeof followFlight.trackFlight === 'function') {
+        const cancel = followNotificationFlight(followFlight, (error) => {
+          followFlight.trackFlight(null);
+          done(error);
+        });
+
+        followFlight.trackFlight(cancel);
+        return;
+      }
+
       done();
       return;
     }
 
+    const flight = { error: null, settled: false, waiters: [] };
+
+    notificationFlight = flight;
+
     const params = {
       max_id: maxId,
-      exclude_types: activeFilter === 'all'
-        ? excludeTypesFromSettings(getState())
-        : excludeTypesFromFilter(activeFilter),
+      exclude_types: notificationExcludeTypes(getState()),
     };
 
     if (!params.max_id && (notifications.get('items', ImmutableList()).size + notifications.get('pendingItems', ImmutableList()).size) > 0) {
@@ -185,6 +304,8 @@ export function expandNotifications({ maxId } = {}, done = noOp) {
 
     dispatch(expandNotificationsRequest(isLoadingMore));
 
+    let failure = null;
+
     api(getState).get('/api/v1/notifications', { params }).then(response => {
       const next = getLinks(response).refs.find(link => link.rel === 'next');
 
@@ -196,12 +317,75 @@ export function expandNotifications({ maxId } = {}, done = noOp) {
       fetchRelatedRelationships(dispatch, response.data);
       dispatch(submitMarkers());
     }).catch(error => {
+      failure = error || true;
       dispatch(expandNotificationsFail(error, isLoadingMore));
     }).finally(() => {
-      done();
+      flight.error = failure;
+      flight.settled = true;
+
+      const waiters = flight.waiters.splice(0, flight.waiters.length);
+
+      // Registered waiters still receive this result. A later follow does not.
+      if (notificationFlight === flight) {
+        notificationFlight = null;
+      }
+
+      done(failure);
+      waiters.forEach(entry => entry.waiter(failure));
     });
   };
 };
+
+// One reconnect recovery. Emoji mute reports what its notification refresh
+// actually did; streaming does not guess from the settings value.
+export function openNotificationRecovery() {
+  return {
+    result: null,
+    reported: false,
+    cancelled: false,
+    listener: null,
+    unlistenFlight: null,
+    // Only a request that is already on the wire at this reconnect. A 429
+    // that finished earlier is not a reason for the next reconnect to stop.
+    watchedFlight: notificationFlight && !notificationFlight.settled ? notificationFlight : null,
+    report(result) {
+      if (this.reported || this.cancelled) {
+        return;
+      }
+
+      this.reported = true;
+      this.result = result;
+
+      if (this.listener) {
+        const listener = this.listener;
+
+        this.listener = null;
+        listener(result);
+      }
+    },
+    listen(listener) {
+      if (this.cancelled) {
+        return;
+      }
+
+      if (this.reported) {
+        listener(this.result);
+        return;
+      }
+
+      this.listener = listener;
+    },
+    cancel() {
+      this.cancelled = true;
+      this.listener = null;
+
+      if (this.unlistenFlight) {
+        this.unlistenFlight();
+        this.unlistenFlight = null;
+      }
+    },
+  };
+}
 
 export function expandNotificationsRequest(isLoadingMore) {
   return {

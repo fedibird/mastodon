@@ -23,23 +23,19 @@ class Api::V1::StatusesController < Api::BaseController
   DURATION_RE = /^(?:(?<year>\d+)y)?(?:(?<month>\d+)m(?=[\do])o?)?(?:(?<day>\d+)d)?(?:(?<hour>\d+)h)?(?:(?<minute>\d+)m)?$/
 
   def index
-    @statuses = cache_collection(@statuses, Status)
-    render json: @statuses, each_serializer: REST::StatusSerializer, account_tag_pages: AccountTagPage::Pages.prefetch(@statuses)
+    render_collection
   end
 
   def show
-    cache_if_unauthenticated!
     @status = cache_collection([@status], Status).first
     render json: @status, serializer: REST::StatusSerializer
   end
 
   def updated
-    @statuses = cache_collection(@statuses, Status)
-    render json: @statuses, each_serializer: REST::StatusSerializer, account_tag_pages: AccountTagPage::Pages.prefetch(@statuses)
+    render_collection
   end
 
   def context
-    cache_if_unauthenticated!
     ancestors_results   = @status.in_reply_to_id.nil? ? [] : @status.ancestors(CONTEXT_LIMIT, current_account&.id)
     descendants_results = @status.descendants(CONTEXT_LIMIT, current_account&.id)
     references_results  = @status.thread_references(CONTEXT_LIMIT, current_account&.id)
@@ -55,9 +51,11 @@ class Api::V1::StatusesController < Api::BaseController
 
     @context = ::Context.new(ancestors: loaded_ancestors, descendants: loaded_descendants, references: loaded_references )
     statuses = [@status] + @context.ancestors + @context.descendants + @context.references
-    accountIds = statuses.filter(&:quote?).map { |status| status.quote.account_id }.uniq
+    with_page_lookups(statuses) do
+      account_ids = statuses.filter(&:quote?).map { |status| status.quote.account_id }.uniq
 
-    render json: @context, serializer: REST::ContextSerializer, relationships: StatusRelationshipsPresenter.new(statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(accountIds, current_user&.account_id), application_name: doorkeeper_token&.application&.name
+      render json: @context, serializer: REST::ContextSerializer, relationships: StatusRelationshipsPresenter.new(statuses, current_user&.account_id), account_relationships: AccountRelationshipsPresenter.new(account_ids, current_user&.account_id), application_name: doorkeeper_token&.application&.name
+    end
   end
 
   def create
@@ -160,6 +158,21 @@ class Api::V1::StatusesController < Api::BaseController
   end
 
   private
+
+  def render_collection
+    @statuses = cache_collection(@statuses, Status)
+    with_page_lookups(@statuses) do
+      render json: @statuses, each_serializer: REST::StatusSerializer, account_tag_pages: AccountTagPage::Pages.prefetch(@statuses)
+    end
+  end
+
+  # The updated endpoint and conversations can exceed a normal timeline.
+  # Bound the extra associations and Redis pipeline without truncating results.
+  def with_page_lookups(statuses, &block)
+    return yield unless statuses.size.between?(2, DEFAULT_STATUSES_LIMIT * 2)
+
+    TimelineLinkLookups.for_page(statuses, authenticated: current_user.present?, &block)
+  end
 
   def set_statuses
     @statuses = Status.permitted_statuses_from_ids(status_ids, current_account&.id)

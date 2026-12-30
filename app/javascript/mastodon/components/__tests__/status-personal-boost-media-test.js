@@ -333,6 +333,39 @@ describe('compact timeline card context', () => {
   });
 });
 
+describe('fullscreen sensitive media policy', () => {
+  it.each(['normal', 'card-2', 'media'])('updates an already mounted %s post and respects later sensitivity edits', async layoutMode => {
+    const view = (mediaVisibility, sensitive) => (
+      <Provider store={store}>
+        <Status
+          layoutMode={layoutMode}
+          mediaVisibility={mediaVisibility}
+          status={properStatus.set('sensitive', sensitive)}
+          pictureInPicture={pictureInPicture}
+          mediaIndex={0}
+          cachedMediaWidth={300}
+          addEmojiReaction={jest.fn()}
+          removeEmojiReaction={jest.fn()}
+          onAddToList={jest.fn()}
+          onToggleCollapsed={jest.fn()}
+          onTranslate={jest.fn()}
+        />
+      </Provider>
+    );
+    const { container, rerender } = render(view('hide_sensitive', true));
+    const image = () => container.querySelector('.media-gallery__item-thumbnail img, .timeline-media-tile__open img');
+    expect(image()).toBeNull();
+    rerender(view('show_all', true));
+    await waitFor(() => expect(image()).not.toBeNull());
+    rerender(view('hide_all', false));
+    expect(image()).toBeNull();
+    rerender(view('hide_sensitive', false));
+    await waitFor(() => expect(image()).not.toBeNull());
+    rerender(view('hide_sensitive', true));
+    expect(image()).toBeNull();
+  });
+});
+
 describe('temporary media tile reveal', () => {
   it('adds an individually revealed sensitive tile to the cross-post viewer without opening it on first click', () => {
     const onMediaTileReveal = jest.fn();

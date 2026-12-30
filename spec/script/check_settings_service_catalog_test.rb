@@ -5,6 +5,7 @@ require 'open3'
 require 'tmpdir'
 require 'yaml'
 require 'fileutils'
+require_relative '../../script/settings_service_catalog/extract'
 
 class CheckSettingsServiceCatalogTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
@@ -14,11 +15,11 @@ class CheckSettingsServiceCatalogTest < Minitest::Test
   def test_real_catalog_passes_without_booting_rails
     output, status = run_check(CATALOG)
     assert status.success?, output
-    assert_match(/entries: 269/, output)
+    assert_match(/entries: 282\b/, output)
     assert_match(/duplicate keys: 0/, output)
-    assert_match(/"site"=>54/, output)
-    assert_match(/"inferred"=>23/, output)
-    assert_match(/"verified"=>243/, output)
+    assert_match(/"site"\s*=>\s*56\b/, output)
+    assert_match(/"inferred"\s*=>\s*23\b/, output)
+    assert_match(/"verified"\s*=>\s*256\b/, output)
     assert_match(/unresolved_entries: 3/, output)
     assert_match(/unresolved_questions: 6/, output)
     assert_match(/not treated as successes|unresolved/, output)
@@ -100,6 +101,20 @@ class CheckSettingsServiceCatalogTest < Minitest::Test
     refute_match(/git show HEAD/, source)
   end
 
+  def test_typescript_initial_state_imports_are_counted
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, 'app/javascript'))
+      paths = %w(app/javascript/helpers.ts app/javascript/widget.tsx)
+      paths.each do |path|
+        File.write(File.join(root, path), "import { autoPlayAvatar } from 'mastodon/initial_state';")
+      end
+
+      imports = SettingsServiceCatalog::Extract.new(root).send(:js_imports)
+      assert_equal 2, imports['counts']['autoPlayAvatar']
+      assert_equal paths.sort, imports['files']['autoPlayAvatar'].sort
+    end
+  end
+
   def test_user_delegate_change_is_detected
     path = File.join(ROOT, 'app/models/user.rb')
     original = File.binread(path)
@@ -130,6 +145,21 @@ class CheckSettingsServiceCatalogTest < Minitest::Test
     output, status = run_check(write_catalog(catalog))
     refute status.success?, output
     assert_match(/catalog drift user\.default_privacy/, output)
+  end
+
+  def test_draft_sync_is_opt_in_and_not_a_user_preference
+    catalog = YAML.safe_load(File.read(CATALOG), aliases: true)
+    defaults = YAML.safe_load(File.read(File.join(ROOT, 'config/settings.yml')), aliases: true).fetch('defaults')
+
+    { 'post_draft_sync' => false, 'post_draft_sync_testers' => '' }.each do |key, default|
+      setting = entry(catalog, "site.#{key}")
+      assert_equal default, defaults.fetch(key)
+      assert_equal 'site', setting['disposition']
+      assert_equal 'verified', setting['audit_status']
+      assert_equal 'admin', setting['read_policy']
+      assert_equal 'not_writable', setting['write_policy']
+      assert_includes setting['read_sources'], 'app/services/post_drafts/feature.rb'
+    end
   end
 
   def test_reviewed_rss_and_group_site_settings
@@ -210,15 +240,20 @@ class CheckSettingsServiceCatalogTest < Minitest::Test
     assert_source_anchor(derived, 'app/javascript/mastodon/initial_state.js', 'export const translationPrivateContentAllowed')
     assert_source_anchor(entry(catalog, 'site.site_title'), 'app/models/form/admin_settings.rb', 'KEYS = %i(')
 
+    lines = File.readlines(File.join(ROOT, 'app/services/notify_service.rb'))
+    snippet = "settings.interactions['must_be_follower']"
+    wrong_index = lines.index { |line| line.strip != '' && !line.include?(snippet) }
+    flunk('notify_service.rb has no non-empty line that is not the follower interaction') unless wrong_index
+    wrong_line = wrong_index + 1
     shifted = entry(catalog, 'user.interactions.must_be_follower').dup
-    shifted['source_refs'] = ['app/services/notify_service.rb:78']
+    shifted['source_refs'] = ["app/services/notify_service.rb:#{wrong_line}"]
     error = assert_raises(Minitest::Assertion) do
-      assert_source_anchor(shifted, 'app/services/notify_service.rb', "settings.interactions['must_be_follower']")
+      assert_source_anchor(shifted, 'app/services/notify_service.rb', snippet)
     end
-    assert_match(/notify_service.rb:78/, error.message)
-    cited = File.readlines(File.join(ROOT, 'app/services/notify_service.rb'))[77]
+    assert_match(/notify_service.rb:#{wrong_line}/, error.message)
+    cited = lines[wrong_index]
     refute_empty cited.strip
-    refute_includes cited, "settings.interactions['must_be_follower']"
+    refute_includes cited, snippet
   end
 
   def test_inactive_write_policy_general_fails

@@ -10,9 +10,16 @@ class UserPreferences::Reader
     show_translation_bar
     translation_preferred_mode
     new_features_policy
+    enable_reboost
     content_font_size
     info_font_size
     reduce_motion
+    emoji_picker_prefer_personal
+    emoji_picker_disable_personal
+    emoji_picker_disable_standard
+    emoji_picker_disable_actions
+    emoji_actions_disable_personal_remove
+    emoji_picker_lazy_load_standard
     emoji_reaction_fallback_policy
   ).freeze
   DERIVED_KEYS = %w(preferred_posting_language).freeze
@@ -86,10 +93,13 @@ class UserPreferences::Reader
     when 'show_translation_bar'
       stored = state == :absent ? nil : configured
       TranslationPreferences.normalize_visibility(stored, effective_policy)
+    when 'enable_reboost'
+      stored = state == :absent ? nil : configured
+      ReboostPreferences.enabled?(stored, effective_policy)
     when 'translation_preferred_mode'
       stored = state == :absent ? yaml_default(key) : configured
       TranslationPreferences.normalize_preferred_mode(stored)
-    when 'default_language', 'default_sensitive', 'new_features_policy', 'content_font_size', 'info_font_size', 'reduce_motion'
+    when 'default_language', 'default_sensitive', 'new_features_policy', 'content_font_size', 'info_font_size', 'reduce_motion', 'emoji_picker_prefer_personal', 'emoji_picker_disable_personal', 'emoji_picker_disable_standard', 'emoji_picker_disable_actions', 'emoji_actions_disable_personal_remove', 'emoji_picker_lazy_load_standard'
       return yaml_default(key) if state == :absent
 
       configured

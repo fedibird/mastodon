@@ -342,7 +342,7 @@ eu:
       enable: Gaitu
       enabled: Gaituta
       enabled_msg: Emoji hori ongi gaitu da
-      image_hint: PNG gehienez 50KB
+      image_hint: "%{types}, %{kbsize} KiB baino gutxiago"
       list: Zerrendatu
       listed: Zerrendatua
       new:
@@ -1052,8 +1052,8 @@ eu:
         one: Kanpoan zeundela jarraitzaile berri bat gehitu zaizu!
         other: Kanpoan zeundela %{count} jarraitzaile berri bat gehitu zaizkizu!
       subject:
-        one: "Jakinarazpen berri bat azken bisitatik \U0001F418"
-        other: "%{count} jakinarazpen berri azken bisitatik \U0001F418"
+        one: "Jakinarazpen berri bat azken bisitatik 🐘"
+        other: "%{count} jakinarazpen berri azken bisitatik 🐘"
       title: Kanpoan zeundela...
     favourite:
       body: "%{name}(e)k zure bidalketa gogoko du:"

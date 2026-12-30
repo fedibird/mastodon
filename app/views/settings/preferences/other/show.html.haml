@@ -94,6 +94,10 @@
     = f.input :setting_new_features_policy, collection: ['conservative', 'default', 'tester'], label_method: lambda { |item| t("simple_form.labels.defaults.setting_new_features_policy_#{item}") }, hint: t("simple_form.hints.defaults.setting_new_features_policy"), as: :radio_buttons, collection_wrapper_tag: 'ul', item_wrapper_tag: 'li', wrapper: :with_floating_label
 
   .fields-group
+    %span.fedibird_features.float Fedibird
+    = f.input :setting_enable_reboost, collection: %w(auto on off), label_method: lambda { |item| t("simple_form.labels.defaults.setting_enable_reboost_#{item}", state: current_user.setting_new_features_policy == 'conservative' ? t('simple_form.labels.defaults.setting_enable_reboost_off') : t('simple_form.labels.defaults.setting_enable_reboost_on')) }, hint: true, as: :radio_buttons, collection_wrapper_tag: 'ul', item_wrapper_tag: 'li', wrapper: :with_floating_label, fedibird_features: true
+
+  .fields-group
     = f.input :setting_show_navigation_panel, as: :boolean, wrapper: :with_label, fedibird_features: true
 
   .fields-group
@@ -122,18 +126,6 @@
 
   .fields-group
     = f.input :setting_enable_personal_timeline, as: :boolean, wrapper: :with_label, fedibird_features: true
-
-  .fields-group
-    = f.input :setting_enable_reaction, as: :boolean, wrapper: :with_label, fedibird_features: true
-
-  .fields-group
-    = f.input :setting_compact_reaction, as: :boolean, wrapper: :with_label, fedibird_features: true
-
-  .fields-group
-    = f.input :setting_hide_reaction_counter, as: :boolean, wrapper: :with_label, fedibird_features: true
-
-  .fields-group
-    = f.input :setting_disable_reaction_streaming, as: :boolean, wrapper: :with_label, fedibird_features: true
 
   .fields-group
     = f.input :setting_show_reply_tree_button, as: :boolean, wrapper: :with_label, fedibird_features: true
@@ -181,9 +173,6 @@
     = f.input :setting_hide_joined_date_from_yourself, as: :boolean, wrapper: :with_label, fedibird_features: true
 
   .fields-group
-    = f.input :setting_hide_list_of_emoji_reactions_to_posts, as: :boolean, wrapper: :with_label, fedibird_features: true
-
-  .fields-group
     = f.input :setting_hide_list_of_favourites_to_posts, as: :boolean, wrapper: :with_label, fedibird_features: true
 
   .fields-group
@@ -202,12 +191,6 @@
   - if current_user&.setting_new_features_policy == 'tester'
     .fields-group
       = f.input :setting_enable_status_polling_intersection, as: :boolean, wrapper: :with_label, beta_features: true
-
-  .fields-group
-    = f.input :setting_disable_auto_focus_to_emoji_search, as: :boolean, wrapper: :with_label, fedibird_features: true
-
-  .fields-group
-    = f.input :setting_max_frequently_used_emojis, wrapper: :with_label, label: t('simple_form.labels.defaults.setting_max_frequently_used_emojis'), hint: t('simple_form.hints.defaults.setting_max_frequently_used_emojis', count: CustomEmoji::FREQUENTLY_USED_EMOJIS_LIMIT), fedibird_features: true
 
   %h4= t 'preferences.public_timelines'
 

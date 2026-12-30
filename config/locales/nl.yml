@@ -342,7 +342,7 @@ nl:
       enable: Inschakelen
       enabled: Ingeschakeld
       enabled_msg: Inschakelen van deze emoji geslaagd
-      image_hint: PNG van max. 50KB
+      image_hint: "%{types} kleiner dan %{kbsize} KiB"
       list: In lijst
       listed: Weergegeven
       new:
@@ -1052,8 +1052,8 @@ nl:
         one: Je hebt trouwens sinds je weg was er ook een nieuwe volger bijgekregen! Hoera!
         other: Je hebt trouwens sinds je weg was er ook %{count} nieuwe volgers bijgekregen! Fantastisch!
       subject:
-        one: "1 nieuwe melding sinds jouw laatste bezoek \U0001F418"
-        other: "%{count} nieuwe meldingen sinds jouw laatste bezoek \U0001F418"
+        one: "1 nieuwe melding sinds jouw laatste bezoek 🐘"
+        other: "%{count} nieuwe meldingen sinds jouw laatste bezoek 🐘"
       title: Tijdens jouw afwezigheid...
     favourite:
       body: 'Jouw toot werd door %{name} aan hun favorieten toegevoegd:'

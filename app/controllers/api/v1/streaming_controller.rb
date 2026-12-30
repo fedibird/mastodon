@@ -2,7 +2,7 @@
 
 class Api::V1::StreamingController < Api::BaseController
   def index
-    if same_host?
+    if WebUiDomains::Middleware.strict_context(request) || same_host?
       not_found
     else
       redirect_to streaming_api_url, status: 301, allow_other_host: true

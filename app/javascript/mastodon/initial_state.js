@@ -1,8 +1,6 @@
 import { normalizeComposerToolbar } from './features/compose/composer_toolbar';
-import { normalizeTranslationBarVisibility, normalizeTranslationPreferredMode } from './utils/translation_view';
-
-const element = document.getElementById('initial-state');
-const initialState = element && JSON.parse(element.textContent);
+import { normalizeTranslationBarVisibility, normalizeTranslationPreferredMode } from './utils/translation_view_preferences';
+import initialState from './initial_state_data';
 
 const getMeta = (prop) => initialState && initialState.meta && initialState.meta[prop];
 
@@ -80,6 +78,7 @@ export const disableReactionStreaming = getMeta('disable_reaction_streaming');
 export const show_reply_tree_button = getMeta('show_reply_tree_button');
 export const disable_joke_appearance = getMeta('disable_joke_appearance');
 export const new_features_policy = getMeta('new_features_policy');
+export const enableReboost = getMeta('enable_reboost') === true;
 export const showComposerPostingStyleSelector = getMeta('show_composer_posting_style_selector') !== false;
 export const composerToolbar = normalizeComposerToolbar(getMeta('composer_toolbar'));
 export const domain = getMeta('domain');
@@ -133,6 +132,17 @@ export const hideRebloggedBy = getMeta('hide_reblogged_by');
 export const enableStatusPolling = getMeta('enable_status_polling');
 export const enableStatusPollingIntersection = getMeta('enable_status_polling_intersection');
 export const disableAutoFocusToEmojiSearch = getMeta('disable_auto_focus_to_emoji_search');
+// Missing meta uses the settings.yml defaults. Explicit false stays false.
+export const emojiPickerPreferPersonal = getMeta('emoji_picker_prefer_personal') === true;
+export const emojiPickerDisablePersonal = getMeta('emoji_picker_disable_personal') === true;
+export const emojiPickerDisableStandard = getMeta('emoji_picker_disable_standard') === true;
+export const emojiPickerDisabled = emojiPickerDisablePersonal && emojiPickerDisableStandard;
+export const emojiPickerDisableActions = getMeta('emoji_picker_disable_actions') === true;
+export const emojiActionsDisablePersonalRemove = getMeta('emoji_actions_disable_personal_remove') === true;
+export const emojiMuteDisableActions = getMeta('emoji_mute_disable_actions') === true;
+const previewClickAction = getMeta('emoji_preview_click_action');
+export const emojiPreviewClickAction = ['none', 'close', 'detail', 'copy'].includes(previewClickAction) ? previewClickAction : 'detail';
+export const emojiPickerLazyLoadStandard = getMeta('emoji_picker_lazy_load_standard') === true;
 
 export const languages = initialState?.languages;
 export const maxChars = initialState?.max_toot_chars ?? 500;

@@ -85,8 +85,8 @@ class StatusesIndex < Chewy::Index
           cjk_width
           sudachi_part_of_speech
           sudachi_ja_stop
-          sudachi_baseform
           search
+          sudachi_normalizedform
           lowercase
         ),
         tokenizer: 'sudachi_tokenizer',
@@ -204,7 +204,7 @@ class StatusesIndex < Chewy::Index
     end
 
     field :language, type: 'keyword'
-    field :tags, type: 'text', analyzer: 'hashtag', value: ->(status) { status.tags.map(&:display_name) }
+    field :tags, type: 'text', analyzer: 'hashtag', value: ->(status) { status.tags.select(&:within_index_length?).map(&:display_name) }
     field :urls, type: 'keyword', normalizer: 'url_normalizer'
     field :properties, type: 'keyword', value: ->(status) { status.searchable_properties }
     field :generator, type: 'keyword', normalizer: 'generator_normalizer', value: ->(status) {(status.account.local? ? status.application : status.generator)&.name.presence || 'none' }

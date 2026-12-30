@@ -24,12 +24,14 @@ export class DropdownMenu extends React.PureComponent {
     menuRole: PropTypes.string,
     loading: PropTypes.bool,
     scrollable: PropTypes.bool,
+    listMaxHeight: PropTypes.number,
     onClose: PropTypes.func.isRequired,
     style: PropTypes.object,
     openedViaKeyboard: PropTypes.bool,
     renderItem: PropTypes.func,
     renderHeader: PropTypes.func,
     onItemClick: PropTypes.func.isRequired,
+    isEventInside: PropTypes.func,
   };
 
   static defaultProps = {
@@ -37,7 +39,7 @@ export class DropdownMenu extends React.PureComponent {
   };
 
   handleDocumentClick = e => {
-    if (this.node && !this.node.contains(e.target)) {
+    if (this.node && !this.node.contains(e.target) && !(this.props.isEventInside && this.props.isEventInside(e))) {
       this.props.onClose();
     }
   }
@@ -67,7 +69,16 @@ export class DropdownMenu extends React.PureComponent {
   }
 
   handleKeyDown = e => {
-    const items = Array.from(this.node.querySelectorAll('.dropdown-menu__item a, .dropdown-menu__item button'));
+    // A detached privacy portal keeps this listener, but Tab must reach the
+    // retry controls in the visible document. The trap resumes when the same
+    // menu node is attached again.
+    if (!this.node || !this.node.isConnected) {
+      return;
+    }
+
+    const items = Array.from(this.node.querySelectorAll(
+      '.dropdown-menu__item a:not([aria-disabled="true"]), .dropdown-menu__item button:not([aria-disabled="true"])',
+    ));
     const index = items.indexOf(document.activeElement);
     let element = null;
 
@@ -94,7 +105,7 @@ export class DropdownMenu extends React.PureComponent {
     case 'Escape':
       claimEscape(e);
       this.props.onClose();
-      break;
+      return;
     }
 
     if (element) {
@@ -111,20 +122,42 @@ export class DropdownMenu extends React.PureComponent {
   }
 
   handleClick = e => {
+    const index = Number(e.currentTarget.getAttribute('data-index'));
+    const option = this.props.items[index];
+
+    if (option && option.disabled) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+
     const { onItemClick } = this.props;
     onItemClick(e);
   }
 
-  renderItem (option, i, { onClick, onKeyPress, setRef }) {
+  renderItem (option, i, { onClick, onKeyPress, setRef, menuRole }) {
     if (option === null) {
       return <li key={`sep-${i}`} className='dropdown-menu__separator' />;
     }
 
-    const { text, href = '#', target = '_blank', method, dangerous } = option;
+    const { text, href = '#', target = '_blank', method, dangerous, disabled } = option;
+    const isDisabled = Boolean(disabled);
 
     return (
-      <li className={classNames('dropdown-menu__item', { 'dropdown-menu__item--dangerous': dangerous })} key={`${text}-${i}`}>
-        <a href={href === null ? undefined : href} target={target} data-method={method} rel='noopener noreferrer' role='button' tabIndex='0' ref={setRef} onClick={onClick} onKeyPress={onKeyPress} data-index={i}>
+      <li role={menuRole === 'menu' ? 'none' : undefined} className={classNames('dropdown-menu__item', { 'dropdown-menu__item--dangerous': dangerous, 'dropdown-menu__item--disabled': isDisabled })} key={`${text}-${i}`}>
+        <a
+          href={isDisabled || href === null ? undefined : href}
+          target={isDisabled ? undefined : target}
+          data-method={isDisabled ? undefined : method}
+          rel='noopener noreferrer'
+          role={menuRole === 'menu' ? 'menuitem' : 'button'}
+          tabIndex={isDisabled ? '-1' : '0'}
+          aria-disabled={isDisabled ? 'true' : undefined}
+          ref={setRef}
+          onClick={onClick}
+          onKeyPress={isDisabled ? undefined : onKeyPress}
+          data-index={i}
+        >
           {text}
         </a>
       </li>
@@ -132,12 +165,13 @@ export class DropdownMenu extends React.PureComponent {
   }
 
   render () {
-    const { items, scrollable, renderHeader, loading, menuId, menuRole } = this.props;
+    const { items, scrollable, renderHeader, loading, menuId, menuRole, listMaxHeight } = this.props;
 
     let renderItem = this.props.renderItem || this.renderItem;
+    const focusIndex = items.findIndex(option => option && !option.disabled);
 
     return (
-      <div className={classNames('dropdown-menu__container', { 'dropdown-menu__container--loading': loading })} ref={this.setRef}>
+      <div className={classNames('dropdown-menu__container', { 'dropdown-menu__container--loading': loading, 'dropdown-menu__container--scrollable': scrollable && !loading })} ref={this.setRef}>
         {loading && (
           <CircularProgress size={30} strokeWidth={3.5} />
         )}
@@ -149,8 +183,13 @@ export class DropdownMenu extends React.PureComponent {
         )}
 
         {!loading && (
-          <ul id={menuId} role={menuRole} className={classNames('dropdown-menu__container__list', { 'dropdown-menu__container__list--scrollable': scrollable })}>
-            {items.map((option, i) => renderItem(option, i, { onClick: this.handleClick, onKeyPress: this.handleItemKeyPress, setRef: i === 0 ? this.setFocusRef : null }))}
+          <ul id={menuId} role={menuRole} style={listMaxHeight ? { maxHeight: listMaxHeight } : undefined} className={classNames('dropdown-menu__container__list', { 'dropdown-menu__container__list--scrollable': scrollable })}>
+            {items.map((option, i) => renderItem(option, i, {
+              menuRole,
+              onClick: this.handleClick,
+              onKeyPress: this.handleItemKeyPress,
+              setRef: i === (focusIndex === -1 ? 0 : focusIndex) ? this.setFocusRef : null,
+            }))}
           </ul>
         )}
       </div>
@@ -243,6 +282,11 @@ class Dropdown extends React.PureComponent {
     const { onItemClick } = this.props;
     const i = Number(e.currentTarget.getAttribute('data-index'));
     const item = this.props.items[i];
+
+    if (item && item.disabled) {
+      e.preventDefault();
+      return;
+    }
 
     if (this.props.closeOnSelect) this.handleClose();
 

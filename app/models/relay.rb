@@ -14,7 +14,7 @@
 class Relay < ApplicationRecord
   validates :inbox_url, presence: true, uniqueness: true, url: true, if: :will_save_change_to_inbox_url?
 
-  enum state: [:idle, :pending, :accepted, :rejected]
+  enum :state, [:idle, :pending, :accepted, :rejected]
 
   scope :enabled, -> { accepted }
 

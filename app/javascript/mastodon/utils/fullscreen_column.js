@@ -35,7 +35,11 @@ export const initialFullscreenPresentation = (layoutMode, media) => {
 
   return {
     appearance: parsed.appearance,
-    columns: parsed.columns,
+    columns: parsed.appearance === 'normal' ? 2 : parsed.columns,
+    normalColumns: 2,
+    cardColumns: parsed.appearance === 'card' ? parsed.columns : 3,
+    browseMode: 'grid',
+    readerSize: 'medium',
     scale: 'small',
     mediaShape: media && media.shape ? media.shape : 'square',
     mediaSize: media && media.size ? media.size : 'small',

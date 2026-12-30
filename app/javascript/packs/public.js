@@ -1,3 +1,4 @@
+import { browserHref, projectLinks } from 'mastodon/web_ui_origin';
 import './public-path';
 import escapeTextContentForBrowser from 'escape-html';
 import loadPolyfills from '../mastodon/load_polyfills';
@@ -8,8 +9,11 @@ import 'cocoon-js-vanilla';
 import { initializeExternalServiceHelp } from '../mastodon/features/external_service_help/help';
 import { initializeFilterForms } from '../mastodon/features/filters/filter_form';
 import { initExternalServiceIconFallback } from '../mastodon/external_service_icon_fallback';
+import { guardLoginForm } from '../mastodon/login_form';
+import { createThemePreview } from '../mastodon/theme_preview';
 
 start();
+ready(guardLoginForm);
 initExternalServiceIconFallback();
 
 window.addEventListener('message', e => {
@@ -72,6 +76,7 @@ function main() {
   };
 
   ready(() => {
+    projectLinks(document);
     const locale = document.documentElement.lang;
 
     const dateTimeFormat = new Intl.DateTimeFormat(locale, {
@@ -205,7 +210,7 @@ function main() {
     if (button !== 0) {
       return true;
     }
-    window.location.href = target.href;
+    window.location.href = browserHref(target.closest('a').href);
     return false;
   });
 
@@ -306,16 +311,9 @@ function main() {
     input.readonly = oldReadOnly;
   });
 
-  delegate(document, '#user_setting_theme, #form_admin_settings_theme', 'change', (evt) => {
-    const themeTags = document.querySelectorAll('link[data-theme-preview]');
-
-    for (const themeTag of themeTags) {
-      if (themeTag.getAttribute('data-theme-preview') === evt.target.value) {
-        themeTag.setAttribute('rel', 'stylesheet');
-      } else {
-        themeTag.setAttribute('rel', 'preload');
-      }
-    }
+  const previewTheme = createThemePreview(document);
+  delegate(document, '#user_setting_theme, #form_admin_settings_theme', 'change', ({ target }) => {
+    previewTheme(target.value);
   });
 
   delegate(document, '.sidebar__toggle__icon', 'click', () => {

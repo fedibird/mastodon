@@ -6,6 +6,8 @@ import ImmutablePureComponent from 'react-immutable-pure-component';
 import { me, hideJoinedDateFromYourself } from 'mastodon/initial_state';
 import Icon from 'mastodon/components/icon';
 import Content from 'mastodon/components/content';
+import EmojiMutedHtml, { EmojiMutedTitle, bindCustomEmojiClick, unbindCustomEmojiClick, customEmojiTarget } from 'mastodon/components/emoji_muted_html';
+import { attachInlineEmojiMenus, handleInlineEmojiClick } from 'mastodon/features/emoji/emoji_actions/inline_emoji';
 import AccountNoteContainer from '../containers/account_note_container';
 import age from 's-age';
 import classNames from 'classnames';
@@ -56,31 +58,26 @@ class HeaderExtra extends ImmutablePureComponent {
     this._updateEmojiLinks();
   }
 
-  _updateEmojiLinks () {
-    const node = this.node;
-
-    if (!node) {
-      return;
-    }
-
-    const emojis = node.querySelectorAll('.custom-emoji');
-
-    for (var i = 0; i < emojis.length; i++) {
-      let emoji = emojis[i];
-      emoji.addEventListener('click', this.handleEmojiClick, false);
-      emoji.style.cursor = 'pointer';
-    }
+  componentWillUnmount () {
+    this.detachInlineEmojiMenus?.();
+    unbindCustomEmojiClick(this.node, this.handleEmojiClick);
   }
 
+  _updateEmojiLinks () {
+    bindCustomEmojiClick(this.node, this.handleEmojiClick);
+    this.detachInlineEmojiMenus?.();
+    const context = { source: 'inline_account_header', accountId: this.props.account?.get('id') };
+    const detachMain = attachInlineEmojiMenus(this.node, context);
+    this.detachInlineEmojiMenus = () => {
+      detachMain();
+    };
+  }
   handleEmojiClick = e => {
-    const shortcode = e.target.dataset.shortcode;
-    const domain = e.target.dataset.domain;
-
-    if (this.context.router) {
-      e.preventDefault();
-      e.stopPropagation();
-      this.context.router.history.push(`/emoji_detail/${shortcode}${domain ? `@${domain}` : ''}`);
-    }
+    const emoji = customEmojiTarget(e);
+    handleInlineEmojiClick(e, emoji, this.context.router, {
+      source: 'inline_account_header',
+      accountId: this.props.account?.get('id'),
+    });
   }
 
   setRef = (c) => {
@@ -105,7 +102,6 @@ class HeaderExtra extends ImmutablePureComponent {
     const suspended = account.get('suspended');
     const following = account.getIn(['relationship', 'following']);
 
-    const contentHtml = { __html: account.get('note_emojified') };
     const followed_message = account.get('followed_message_emojified');
 
     const fields  = account.get('fields');
@@ -168,11 +164,11 @@ class HeaderExtra extends ImmutablePureComponent {
                 ))}
                 {fields.map((pair, i) => (
                   <dl key={i}>
-                    <dt dangerouslySetInnerHTML={{ __html: pair.get('name_emojified') }} title={pair.get('name')} className='translate' />
+                    <EmojiMutedHtml tag='dt' className='translate' html={pair.get('name_emojified') || ''} plain={pair.get('name')} />
 
-                    <dd className={`${pair.get('verified_at') ? 'verified' : ''} translate`} title={pair.get('value_plain')}>
+                    <EmojiMutedTitle tag='dd' className={`${pair.get('verified_at') ? 'verified' : ''} translate`} plain={pair.get('value_plain')} html={pair.get('value_emojified') || ''}>
                       {pair.get('verified_at') && <span title={intl.formatMessage(messages.linkVerifiedOn, { date: intl.formatDate(pair.get('verified_at'), dateFormatOptions) })}><Icon id='check' className='verified__mark' /></span>} <Content contentHtml={{ __html: pair.get('value_emojified') }} />
-                    </dd>
+                    </EmojiMutedTitle>
                   </dl>
                 ))}
               </div>
@@ -180,7 +176,7 @@ class HeaderExtra extends ImmutablePureComponent {
 
             {account.get('id') !== me && !suspended && <AccountNoteContainer account={account} />}
 
-            {account.get('note').length > 0 && account.get('note') !== '<p></p>' && <div className='account__header__content translate'><Content contentHtml={contentHtml} /></div>}
+            {account.get('note').length > 0 && account.get('note') !== '<p></p>' && <div className='account__header__content translate'><Content contentHtml={{ __html: account.get('note_emojified') }} /></div>}
 
             <div className='account__header__personal--wrapper'>
               <table className='account__header__personal'>

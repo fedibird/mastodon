@@ -1,3 +1,5 @@
+import { readWebUIData } from 'mastodon/web_ui_assets';
+import { webUIFetch } from 'mastodon/web_ui_origin';
 import React from 'react';
 import PropTypes from 'prop-types';
 import { FormattedMessage, injectIntl } from 'react-intl';
@@ -52,7 +54,7 @@ class PublicStatusHistory extends React.PureComponent {
   loadHistory () {
     this.setState({ loading: true });
 
-    fetch(this.props.historyUrl, {
+    webUIFetch(this.props.historyUrl, {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     }).then(response => {
@@ -60,7 +62,7 @@ class PublicStatusHistory extends React.PureComponent {
         throw new Error(response.status);
       }
 
-      return response.json();
+      return readWebUIData(response);
     }).then(data => {
       const revisions = Array.isArray(data) ? data : [];
       const items = revisions.map((item, index) => ({

@@ -13,6 +13,10 @@
     %p= t('user_posting_contexts.required_empty')
   - else
     %ul
+      -# i18n-tasks-use t('user_posting_contexts.rules.audience')
+      -# i18n-tasks-use t('user_posting_contexts.rules.following')
+      -# i18n-tasks-use t('user_posting_contexts.rules.hashtag')
+      -# i18n-tasks-use t('user_posting_contexts.rules.mention')
       - @preview.required_rules.each do |rule|
         %li{ dir: 'auto' }= t("user_posting_contexts.rules.#{rule['kind']}", label: rule['label'])
   %p.user-posting-context-card__label= t('user_posting_contexts.preview_labels.recommended')

@@ -4,7 +4,9 @@ import { FILTER_SETTINGS_ROUTE, POSTING_STYLES_SETTINGS_ROUTE } from '../embedde
 import { trackSettingsOrigin } from '../embedded_rails_settings/navigation';
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import { HotKeys } from 'react-hotkeys';
-import { defineMessages, injectIntl } from 'react-intl';
+import { injectIntl } from 'react-intl';
+import { sessionLocked } from 'mastodon/web_ui_session';
+import { draftExitGuard } from './draft_exit_guard';
 import { connect } from 'react-redux';
 import { Redirect, withRouter } from 'react-router-dom';
 import PropTypes from 'prop-types';
@@ -40,6 +42,7 @@ import { WrappedSwitch, WrappedRoute } from './util/react_router_helpers';
 import UploadArea from './components/upload_area';
 import AppearancePreferences from './components/appearance_preferences';
 import HashtagMenuController from './components/hashtag_menu_controller';
+import EmojiActionsMenuController from './components/emoji_actions_menu_controller';
 import ColumnsAreaContainer from './containers/columns_area_container';
 import DocumentTitle from './components/document_title';
 import PictureInPicture from 'mastodon/features/picture_in_picture';
@@ -107,10 +110,6 @@ import { setFullscreenComposerOpen } from '../../actions/fullscreen_column';
 // Dummy import, to make sure that <Status /> ends up in the application bundle.
 // Without this it ends up in ~8 very commonly used bundles.
 import '../../components/status';
-
-const messages = defineMessages({
-  beforeUnload: { id: 'ui.beforeunload', defaultMessage: 'Your draft will be lost if you leave Mastodon.' },
-});
 
 const mapStateToProps = state => ({
   layout: state.getIn(['meta', 'layout']),
@@ -283,6 +282,7 @@ class SwitchingColumnsArea extends React.PureComponent {
           <WrappedRoute path='/mixes' exact component={Mixes} content={children} />
           <WrappedRoute path='/circles' component={Circles} content={children} />
           <WrappedRoute path='/scheduled_statuses' component={ScheduledStatuses} content={children} />
+          <WrappedRoute path='/emoji_detail/unicode/:native' component={EmojiDetail} content={children} />
           <WrappedRoute path='/emoji_detail/:shortcode_with_domain' component={EmojiDetail} content={children} />
 
           <WrappedRoute path='/empty' component={EmptyColumn} content={children} />
@@ -332,17 +332,8 @@ class UI extends React.PureComponent {
   };
 
   handleBeforeUnload = e => {
-    const { intl, dispatch, isComposing, hasComposingText, hasMediaAttachments } = this.props;
-
-    dispatch(synchronouslySubmitMarkers());
-
-    if (isComposing && (hasComposingText || hasMediaAttachments)) {
-      e.preventDefault();
-      // Setting returnValue to any string causes confirmation dialog.
-      // Many browsers no longer display this text to users,
-      // but we set user-friendly message for other browsers, e.g. Edge.
-      e.returnValue = intl.formatMessage(messages.beforeUnload);
-    }
+    if (!sessionLocked()) this.props.dispatch(synchronouslySubmitMarkers());
+    draftExitGuard(this.props)?.(e);
   }
 
   handleWindowFocus = () => {
@@ -565,6 +556,12 @@ class UI extends React.PureComponent {
     window.removeEventListener('focus', this.handleWindowFocus);
     window.removeEventListener('blur', this.handleWindowBlur);
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
+    if (sessionLocked()) {
+      // The locked document outlives this UI. Keep only the warning, even
+      // after a cancelled navigation, without retaining the viewer or dispatch.
+      const guard = draftExitGuard(this.props);
+      if (guard) window.addEventListener('beforeunload', guard);
+    }
     window.removeEventListener('resize', this.handleResize);
 
     document.removeEventListener('dragenter', this.handleDragEnter);
@@ -788,7 +785,7 @@ class UI extends React.PureComponent {
     };
 
     return (
-      <HotKeys keyMap={keyMap} handlers={handlers} ref={this.setHotkeysRef} attach={window} focused>
+      <HotKeys className='emoji-mutes-webui-hotkeys' keyMap={keyMap} handlers={handlers} ref={this.setHotkeysRef} attach={window} focused>
         <div className={classNames('ui', { 'is-composing': isComposing })} ref={this.setRef} style={{ pointerEvents: dropdownMenuIsOpen ? 'none' : null }}>
           <div className='ui__background' data-fullscreen-background='true'>
             <AppearancePreferences />
@@ -808,6 +805,8 @@ class UI extends React.PureComponent {
           <UploadArea active={draggingOver} onClose={this.closeUploadModal} />
           <DocumentTitle />
         </div>
+        {/* Outside `.ui`: desktop pickers set dropdownMenuIsOpen → pointer-events:none on `.ui`. */}
+        <EmojiActionsMenuController />
       </HotKeys>
     );
   }

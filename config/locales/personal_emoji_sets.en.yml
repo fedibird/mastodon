@@ -1,0 +1,10 @@
+---
+en:
+  personal_emoji_sets:
+    appearance_link: Edit your personal emoji set under Custom emoji → Personal set
+    javascript_required: Enable JavaScript to edit your personal set.
+    loading: Loading your personal set…
+    title: Personal set
+  settings:
+    custom_emojis: Custom emoji
+    personal_emoji_set: Personal set

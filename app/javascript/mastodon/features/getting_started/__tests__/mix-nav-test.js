@@ -87,7 +87,8 @@ describe('getting started mix link', () => {
     expect(links[links.indexOf('/lists') + 1]).toBe('/mixes');
     expect(links[links.indexOf('/mixes') + 1]).toBe('/circles');
     expect(screen.getByRole('link', { name: 'Mix' }).querySelector('.fa-random')).toBeTruthy();
-    expect(single.container.querySelector('.getting-started__wrapper').style.height).toBe('622px');
+    expect(links).toContain('/settings/filters');
+    expect(single.container.querySelector('.getting-started__wrapper').style.height).toBe('670px');
     single.unmount();
 
     policy.value = 'conservative';
@@ -97,6 +98,7 @@ describe('getting started mix link', () => {
     expect(screen.getAllByRole('link', { name: 'Mix' })).toHaveLength(1);
     expect(links[links.indexOf('/lists') + 1]).toBe('/mixes');
     expect(links[links.indexOf('/mixes') + 1]).toBe('/circles');
-    expect(multi.container.querySelector('.getting-started__wrapper').style.height).toBe('630px');
+    expect(links).toContain('/settings/filters');
+    expect(multi.container.querySelector('.getting-started__wrapper').style.height).toBe('678px');
   });
 });

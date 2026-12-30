@@ -698,7 +698,16 @@ RSpec.describe AccountsController, type: :controller do
     def capture_sql(&block)
       statements = []
       callback = lambda do |*_args, payload|
-        statements << payload[:sql].to_s
+        sql = payload[:sql].to_s
+        if sql.include?('(statuses.account_id, statuses.id) >')
+          # Active Record can bind tuple values instead of interpolating them.
+          sql = sql.gsub(/\$(\d+)/) do |placeholder|
+            value = payload.fetch(:binds).fetch(Regexp.last_match(1).to_i - 1)
+            value = value.value_for_database if value.respond_to?(:value_for_database)
+            value.is_a?(Integer) ? value.to_s : placeholder
+          end
+        end
+        statements << sql
       end
       ActiveSupport::Notifications.subscribed(callback, 'sql.active_record', &block)
       statements

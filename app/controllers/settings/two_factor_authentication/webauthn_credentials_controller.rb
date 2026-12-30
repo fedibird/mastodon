@@ -15,7 +15,7 @@ module Settings
       def options
         current_user.update(webauthn_id: WebAuthn.generate_user_id) unless current_user.webauthn_id
 
-        options_for_create = WebAuthn::Credential.options_for_create(
+        options_for_create = registration.party.options_for_registration(
           user: {
             name: current_user.account.username,
             display_name: current_user.account.username,
@@ -24,15 +24,16 @@ module Settings
           exclude: current_user.webauthn_credentials.pluck(:external_id)
         )
 
-        session[:webauthn_challenge] = options_for_create.challenge
+        return head :service_unavailable unless registration.issue(options_for_create.challenge)
 
         render json: options_for_create, status: :ok
       end
 
       def create
-        webauthn_credential = WebAuthn::Credential.from_create(params[:credential])
+        webauthn_credential = WebAuthn::Credential.from_create(params[:credential], relying_party: registration.party)
 
-        if webauthn_credential.verify(session[:webauthn_challenge])
+        challenge = registration.consume
+        if challenge.present? && webauthn_credential.verify(challenge)
           user_credential = current_user.webauthn_credentials.build(
             external_id: webauthn_credential.id,
             public_key: webauthn_credential.public_key,
@@ -54,11 +55,12 @@ module Settings
             status = :unprocessable_entity
           end
         else
-          flash[:error] = t('webauthn_credentials.create.error')
-          status = :unauthorized
+          return render_webauthn_creation_error
         end
 
         render json: { redirect_path: settings_two_factor_authentication_methods_path }, status: status
+      rescue WebAuthn::Error
+        render_webauthn_creation_error
       end
 
       def destroy
@@ -83,6 +85,16 @@ module Settings
       end
 
       private
+
+      def registration
+        @registration ||= WebUiDomains::Ceremony.new(request.get_header(WebUiDomains::Entrance::ORIGIN), :registration,
+                                                      current_user.id, current_session&.id, session)
+      end
+
+      def render_webauthn_creation_error
+        flash[:error] = t('webauthn_credentials.create.error')
+        render json: { error: t('webauthn_credentials.create.error') }, status: :unprocessable_entity
+      end
 
       def require_otp_enabled
         unless current_user.otp_enabled?

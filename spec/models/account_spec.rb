@@ -92,6 +92,19 @@ RSpec.describe Account, type: :model do
     end
   end
 
+  describe '#blurhash=' do
+    it 'normalizes the legacy string default before storing the color' do
+      account = described_class.new(settings: '{}', blurhash: '000000')
+      expect(account.settings).to include('cat_ears_color' => '#000000')
+    end
+
+    it 'preserves existing account settings' do
+      account = described_class.new(settings: { 'is_cat' => true })
+      account.blurhash = '000000'
+      expect(account.settings).to include('is_cat' => true, 'cat_ears_color' => '#000000')
+    end
+  end
+
   describe '#save_with_optional_media!' do
     before do
       stub_request(:get, 'https://remote.test/valid_avatar').to_return(request_fixture('avatar.txt'))
@@ -125,11 +138,12 @@ RSpec.describe Account, type: :model do
         account.save_with_optional_media!
       end
 
-      it 'sets default avatar, header, avatar_remote_url, and header_remote_url' do
+      it 'drops only the invalid avatar and keeps the valid header' do
         expect(account.avatar_remote_url).to eq 'https://remote.test/invalid_avatar'
         expect(account.header_remote_url).to eq expectation.header_remote_url
         expect(account.avatar_file_name).to  eq nil
-        expect(account.header_file_name).to  eq nil
+        expect(account.header_file_name).to eq expectation.header_file_name
+        expect(account.header_file_name).to be_present
       end
     end
   end
@@ -635,40 +649,13 @@ RSpec.describe Account, type: :model do
       it 'returns accounts which start with the value' do
         results = described_class.matches_uri_prefix('https://host.example')
 
-        expect(results.size)
-          .to eq(1)
-        expect(results)
-          .to include(alice)
-          .and not_include(bob)
+        expect(results).to contain_exactly(alice)
       end
 
       it 'returns accounts which equal the value' do
         results = described_class.matches_uri_prefix('https://top-level.example')
 
-        expect(results.size)
-          .to eq(1)
-        expect(results)
-          .to include(bob)
-          .and not_include(alice)
-      end
-    end
-
-    describe 'auditable' do
-      let!(:alice) { Fabricate :account }
-      let!(:bob) { Fabricate :account }
-
-      before do
-        2.times { Fabricate :action_log, account: alice }
-      end
-
-      it 'returns distinct accounts with action log records' do
-        results = described_class.auditable
-
-        expect(results.size)
-          .to eq(1)
-        expect(results)
-          .to include(alice)
-          .and not_include(bob)
+        expect(results).to contain_exactly(bob)
       end
     end
 
