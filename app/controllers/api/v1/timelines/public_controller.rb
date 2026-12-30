@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Api::V1::Timelines::PublicController < Api::BaseController
+  include AnonymousTimelineCaching
+
   before_action -> { authorize_if_got_token! :read, :'read:statuses' }
   before_action :require_user!, only: [:show], if: :require_auth?
   after_action :insert_pagination_headers, if: -> { @page_ids.present? }
@@ -14,36 +16,17 @@ class Api::V1::Timelines::PublicController < Api::BaseController
       cache_if_unauthenticated!
     end
 
-    page = cache&.read
-    ActiveSupport::Notifications.instrument('anonymous_page.public_feed', hit: page.present?) if cache
-
-    if page
-      @page_ids = page.fetch(:ids)
-      render body: page.fetch(:body), content_type: 'application/json'
-      return
-    end
-
-    @statuses = load_statuses
-    @page_ids = @statuses.map(&:id)
-    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, preload_emojis: anonymous_federated_page?) do
-      cache&.prepare(@statuses)
-      render_statuses
-    end
-
-    cache&.write(response.body) if response.status == 200
+    render_timeline_page(cache, 'anonymous_page.public_feed', preload_emojis: anonymous_federated_page?)
   end
 
   private
 
   def page_cache_enabled?
-    ENV['FEDIBIRD_PUBLIC_TIMELINE_CACHE'] == 'true' && ['', 'limit=20', 'limit=40'].include?(request.query_string)
+    ENV['FEDIBIRD_PUBLIC_TIMELINE_CACHE'] == 'true' && first_page_query?
   end
 
   def anonymous_page_cache
-    return unless request.get? && !request.head? && request.path_info == '/api/v1/timelines/public'
-    return if %w(HTTP_AUTHORIZATION HTTP_COOKIE HTTP_SIGNATURE HTTP_SIGNATURE_INPUT HTTP_TRANSFER_ENCODING).any? { |name| request.get_header(name).present? }
-    return unless request.content_length.zero? && request.request_parameters.empty?
-    return if request.authorization.present? || whitelist_mode? || user_signed_in? || current_account || !anonymous_federated_page?
+    return unless request.path_info == '/api/v1/timelines/public' && anonymous_page_request? && anonymous_federated_page?
 
     # Localized sets session[:locale]. Do not turn a cookie-free API call into
     # a session, and never share the response headers themselves.
