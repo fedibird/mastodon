@@ -10,11 +10,7 @@ class Api::V1::Timelines::PublicController < Api::BaseController
   around_action :measure_profile_cache, only: :show
 
   def show
-    if page_cache_enabled?
-      cache = anonymous_page_cache
-    else
-      cache_if_unauthenticated!
-    end
+    cache = anonymous_page_cache if page_cache_enabled?
 
     render_timeline_page(cache, 'anonymous_page.public_feed', preload_emojis: anonymous_federated_page?)
   end
