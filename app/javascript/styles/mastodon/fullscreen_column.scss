@@ -365,7 +365,7 @@
     .timeline-media-tile__source { box-sizing: border-box; }
   }
 
-  &[data-shape='original']:not(&--read) &__tiles {
+  &[data-shape='original']:not(&--read) &__tiles:not(&__tiles--incoming) {
     display: flex;
     flex-wrap: wrap;
   }
