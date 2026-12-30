@@ -19,6 +19,7 @@ class Api::BaseController < ApplicationController
   before_action :require_authenticated_user!, if: :disallow_unauthenticated_api_access?
   before_action :require_not_suspended!
   before_action :set_cache_headers
+  around_action :measure_status_cache, if: -> { ENV['FEDIBIRD_API_CACHE_METRICS'] == 'true' }
   after_action :record_online_activity, if: -> { OnlineActivity.enabled? }
 
   protect_from_forgery with: :null_session
@@ -125,6 +126,30 @@ class Api::BaseController < ApplicationController
 
   def params_slice(*keys)
     params.slice(*keys).permit(*keys)
+  end
+
+  def measure_status_cache(&block)
+    group = ProfileCacheMetrics::GROUPS[controller_path]
+    return yield unless group && request.get? && !request.head?
+
+    ProfileCacheMetrics.set(counts: ProfileCacheMetrics::Counts.new) do
+      block.call.tap { report_status_cache(group) if response.successful? }
+    end
+  end
+
+  def report_status_cache(group)
+    viewer = if current_user
+               :authenticated
+             elsif doorkeeper_token
+               :application
+             else
+               :anonymous
+             end
+    probes = ProfileCacheMetrics.counts
+    Rails.logger.info("api_cache_v1 group=#{group} viewer=#{viewer} #{probes.summary} #{probes.ratio(:page)}")
+  rescue StandardError
+    # A metrics failure must not affect the response or retry the action.
+    nil
   end
 
   def record_online_activity
