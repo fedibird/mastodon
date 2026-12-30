@@ -1,20 +1,38 @@
 # frozen_string_literal: true
 
 class Api::V1::Timelines::PublicController < Api::BaseController
+  include AnonymousTimelineCaching
+
   before_action -> { authorize_if_got_token! :read, :'read:statuses' }
   before_action :require_user!, only: [:show], if: :require_auth?
-  after_action :insert_pagination_headers, unless: -> { @statuses.empty? }
+  after_action :insert_pagination_headers, if: -> { @page_ids.present? }
 
   around_action :measure_profile_cache, only: :show
 
   def show
-    cache_if_unauthenticated!
-    @statuses = load_statuses
+    if page_cache_enabled?
+      cache = anonymous_page_cache
+    else
+      cache_if_unauthenticated!
+    end
 
-    TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, preload_emojis: anonymous_federated_page?) { render_statuses }
+    render_timeline_page(cache, 'anonymous_page.public_feed', preload_emojis: anonymous_federated_page?)
   end
 
   private
+
+  def page_cache_enabled?
+    ENV['FEDIBIRD_PUBLIC_TIMELINE_CACHE'] == 'true' && first_page_query?
+  end
+
+  def anonymous_page_cache
+    return unless request.path_info == '/api/v1/timelines/public' && anonymous_page_request? && anonymous_federated_page?
+
+    # Localized sets session[:locale]. Do not turn a cookie-free API call into
+    # a session, and never share the response headers themselves.
+    request.session_options[:skip] = true
+    PublicFeed::AnonymousPageCache.new(public_feed, request.base_url, request.script_name, request.format.symbol, limit_param(DEFAULT_STATUSES_LIMIT))
+  end
 
   def anonymous_federated_page?
     !(doorkeeper_token || current_user || compact? || truthy_param?(:local) || truthy_param?(:remote) || params[:domain])
@@ -23,7 +41,7 @@ class Api::V1::Timelines::PublicController < Api::BaseController
   def measure_profile_cache(&block)
     return yield unless anonymous_federated_page?
 
-    ProfileCacheMetrics.measure(-> { @statuses.size }, &block)
+    ProfileCacheMetrics.measure(-> { @page_ids.size }, &block)
   end
 
   def render_statuses
@@ -102,10 +120,10 @@ class Api::V1::Timelines::PublicController < Api::BaseController
   end
 
   def pagination_max_id
-    @statuses.last.id
+    @page_ids.last
   end
 
   def pagination_since_id
-    @statuses.first.id
+    @page_ids.first
   end
 end
