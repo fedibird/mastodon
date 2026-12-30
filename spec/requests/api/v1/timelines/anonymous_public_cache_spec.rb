@@ -177,6 +177,26 @@ RSpec.describe 'Anonymous public timeline page cache' do
     expect(TimelineLinkLookups).to have_received(:for_page).exactly(3).times
   end
 
+  it 'counts only anonymous page reads and reports app credentials separately' do
+    Fabricate(:status)
+    token = Fabricate(:accessible_access_token, resource_owner_id: nil, scopes: 'read:statuses')
+    lines = []
+    allow(Rails.logger).to receive(:info).and_wrap_original do |original, *args, &block|
+      lines << args.first if args.first.to_s.start_with?('api_cache_v1 ')
+      original.call(*args, &block)
+    end
+
+    ClimateControl.modify FEDIBIRD_API_CACHE_METRICS: 'true' do
+      2.times { get page }
+      get page, headers: { 'Authorization' => "Bearer #{token.token}" }
+      head page
+    end
+    expect(lines.size).to eq(3)
+    expect(lines[0]).to include('viewer=anonymous', 'page=0/1')
+    expect(lines[1]).to include('viewer=anonymous', 'page=1/1')
+    expect(lines[2]).to include('viewer=application', 'page=0/0')
+  end
+
   it 'never includes the time spent rendering in a fresh five-second window' do
     status = Fabricate(:status)
     freeze_time do
