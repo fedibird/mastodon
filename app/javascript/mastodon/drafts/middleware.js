@@ -40,7 +40,7 @@ function collectComposers (state) {
 export function composerDraftMiddleware (options = {}) {
   let storeRef = null;
   let session = options.session || null;
-  const backend = options.backend || (session ? null : createIndexedDbDraftBackend());
+  const backend = options.backend || (session ? null : createIndexedDbDraftBackend({ enableServerSync: Boolean(options.enableServerSync || options.serverSync) }));
   const serverSync = options.serverSync || (options.enableServerSync ? createPostDraftSync({
     ledger: options.ledger || createIndexedDbSyncLedger(),
     request: (spec) => browserPostDraftRequest(() => storeRef && storeRef.getState(), spec),

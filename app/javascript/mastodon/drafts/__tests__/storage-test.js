@@ -359,6 +359,82 @@ describe('composer draft storage', () => {
     expect(created).toEqual(['sync']);
   });
 
+  it('opens local recovery without a version and creates only the v1 draft store', async () => {
+    const opened = [];
+    const names = new Set();
+    const db = {
+      objectStoreNames: { contains: name => names.has(name) },
+      createObjectStore (name) {
+        names.add(name);
+
+        return { createIndex () {} };
+      },
+    };
+    const factory = {
+      open (...args) {
+        opened.push(args);
+        const request = { result: db };
+
+        Promise.resolve().then(() => {
+          request.onupgradeneeded();
+          request.onsuccess();
+        }).catch(() => undefined);
+
+        return request;
+      },
+    };
+
+    await expect(openComposerDraftDatabase(factory, { enableServerSync: false })).resolves.toBe(db);
+    expect(opened).toEqual([['fedibird-composer-drafts']]);
+    expect(Array.from(names)).toEqual(['drafts']);
+    await expect(openComposerDraftDatabase(factory)).resolves.toBe(db);
+    expect(opened[1]).toEqual(['fedibird-composer-drafts', 2]);
+    expect(Array.from(names)).toEqual(['drafts', 'sync']);
+  });
+
+  it('uses the versionless open for a local-only backend, keeping explicit sync on v2', async () => {
+    const opened = [];
+    const factory = fakeDatabase();
+    const indexedDBImpl = {
+      open (...args) {
+        opened.push(args);
+
+        return factory.open();
+      },
+    };
+    await createIndexedDbDraftBackend({ indexedDBImpl }).listDrafts('42');
+    await createIndexedDbDraftBackend({ indexedDBImpl, enableServerSync: true }).listDrafts('42');
+
+    expect(opened).toEqual([['fedibird-composer-drafts'], ['fedibird-composer-drafts', 2]]);
+  });
+
+  it('releases a local-only connection for a version upgrade and reopens without losing drafts', async () => {
+    const factory = fakeDatabase();
+    const connections = [];
+    const openDatabase = async () => {
+      const db = await openComposerDraftDatabase(factory, { enableServerSync: false });
+
+      db.close = jest.fn();
+      connections.push(db);
+
+      return db;
+    };
+    const backend = createIndexedDbDraftBackend({ openDatabase });
+
+    await backend.writeDraft({
+      schema_version: 1,
+      account_id: '42',
+      client_draft_uuid: 'draft-1',
+      content_hash: 'one',
+      input: { text: 'one' },
+    }, { baseRevision: 0 });
+    expect(connections).toHaveLength(1);
+    connections[0].onversionchange();
+    expect(connections[0].close).toHaveBeenCalledTimes(1);
+    expect((await backend.readDraft('42', 'draft-1')).input.text).toBe('one');
+    expect(connections).toHaveLength(2);
+  });
+
   it('reports an unavailable database without throwing to the caller of open', async () => {
     await expect(openComposerDraftDatabase(null)).rejects.toMatchObject({ reason: 'unavailable' });
     await expect(openComposerDraftDatabase({
