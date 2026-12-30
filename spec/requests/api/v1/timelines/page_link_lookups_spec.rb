@@ -43,7 +43,7 @@ RSpec.describe 'List timeline page loading', type: :request do
         original.call if optimized
       end
       allow(REST::StatusSerializer).to receive(:new).and_wrap_original do |original, record, options = {}|
-        original.call(record, optimized ? options : options.except(:list_accounts))
+        original.call(record, optimized ? options : options.except(:page_accounts))
       end
 
       expected = page(compact)
