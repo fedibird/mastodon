@@ -84,7 +84,7 @@ jobs:
         node: [24, 26]
     services:
       redis:
-        image: public.ecr.aws/docker/library/redis:8
+        image: docker.io/library/redis:8
         ports:
           - 6379/tcp
         options: >-
