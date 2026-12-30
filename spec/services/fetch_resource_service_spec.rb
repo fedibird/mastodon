@@ -106,6 +106,22 @@ RSpec.describe FetchResourceService, type: :service do
         it { is_expected.to eq ['http://example.com/foo', { prefetched_body: json }] }
       end
 
+      context 'when the response has multiple Link fields' do
+        let(:headers) do
+          {
+            'Link' => [
+              '<http://example.com/foo>; rel="alternate"; type="application/activity+json"',
+              '<http://example.com/other>; rel="alternate"; type="application/activity+json"',
+            ],
+          }
+        end
+
+        it 'uses only the first field' do
+          expect(subject).to eq ['http://example.com/foo', { prefetched_body: json }]
+          expect(a_request(:get, 'http://example.com/other')).not_to have_been_made
+        end
+      end
+
       context 'when a different-origin HTML page advertises its AP alternate' do
         let(:url) { 'https://publisher.test/articles/42' }
         let(:ap_url) { 'https://aggregator.test/objects/42' }

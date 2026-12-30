@@ -70,7 +70,7 @@ class FetchResourceService < BaseService
 
       [@url, { prefetched_body: body }]
     elsif !terminal
-      link_header = response['Link'] && parse_link_header(response)
+      link_header = parse_link_header(response)
 
       if link_header&.find_link(%w(rel alternate))
         process_link_headers(link_header)
@@ -98,6 +98,7 @@ class FetchResourceService < BaseService
   end
 
   def parse_link_header(response)
-    LinkHeader.parse(response['Link'].is_a?(Array) ? response['Link'].first : response['Link'])
+    value = response.headers['Link']
+    LinkHeader.parse(Array(value).first) if value
   end
 end
