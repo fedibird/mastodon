@@ -82,7 +82,7 @@ BrowseProvider.propTypes = {
   onBrowse: PropTypes.func.isRequired,
 };
 
-const PostDescriptions = ({ intl, id, media, allowReader }) => {
+const PostDescriptions = ({ intl, id, media, rowKey, allowReader }) => {
   const context = useContext(BrowseContext);
   if (!context || !id || !media) return null;
 
@@ -98,7 +98,7 @@ const PostDescriptions = ({ intl, id, media, allowReader }) => {
     context.toggle({ id });
   }
   function read() {
-    context.onBrowse('read', tall.get('id'));
+    context.onBrowse('read', rowKey || tall.get('id'));
   }
 
   return (
@@ -124,6 +124,7 @@ PostDescriptions.propTypes = {
   intl: PropTypes.object.isRequired,
   id: PropTypes.string,
   media: PropTypes.object,
+  rowKey: PropTypes.string,
   allowReader: PropTypes.bool,
 };
 

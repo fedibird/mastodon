@@ -106,6 +106,39 @@ it('drops a previously selected sensitive preview immediately and opens a tall i
   expect(onBrowse).toHaveBeenCalledWith('read', 'p2');
 });
 
+it('navigates distinct occurrences of a boosted image in preview and reader', () => {
+  const keys = ['media:boost:0:p2', 'media:b:0:p2', 'media:a:0:p1'];
+  const sequence = {
+    media: fromJS([attachments.last(), attachments.last(), attachments.first()]),
+    statusIds: fromJS(['b', 'b', 'a']),
+    positions: Object.fromEntries(keys.map((key, index) => [key, index])),
+  };
+  const gallery = (selectedMedia, browseMode = 'preview') => (
+    <IntlProvider locale='en'>
+      <BrowseProvider onBrowse={onBrowse} presentation={fromJS({ selectedMedia, browseMode })}>
+        <div className='scrollable'>
+          <Gallery shape='original' size='medium' sequence={sequence}>
+            {keys.map(key => <div key={key}><Tile mediaRowKey={key} /></div>)}
+          </Gallery>
+        </div>
+      </BrowseProvider>
+    </IntlProvider>
+  );
+  const { rerender, container } = render(gallery('p2'));
+  const next = () => fireEvent.click(screen.getByLabelText('Next image'));
+  next();
+  expect(onBrowse).toHaveBeenLastCalledWith('preview', keys[1]);
+  rerender(gallery(keys[1]));
+  next();
+  expect(onBrowse).toHaveBeenLastCalledWith('preview', keys[2]);
+  fireEvent.click(screen.getByLabelText('Previous image'));
+  expect(onBrowse).toHaveBeenLastCalledWith('preview', keys[0]);
+  rerender(gallery(keys[0], 'read'));
+  container.querySelectorAll('[data-attachment]')[1].getBoundingClientRect = () => ({ bottom: 120 });
+  next();
+  expect(onBrowse).toHaveBeenLastCalledWith('read', keys[2]);
+});
+
 it('limits only extreme thumbnail ratios in original mode', () => {
   expect([0.1, 0.75, 1.77, 4].map(value => thumbnailRatio(value, true))).toEqual([0.5, 0.75, 1.77, 2.4]);
   expect(thumbnailRatio(0.75, false)).toBe(1);

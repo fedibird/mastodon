@@ -15,6 +15,7 @@ export default class FullscreenDetail extends React.PureComponent {
 
   static propTypes = {
     path: PropTypes.string.isRequired,
+    composerId: PropTypes.string,
   };
 
   render () {
@@ -35,6 +36,7 @@ export default class FullscreenDetail extends React.PureComponent {
       return (
         <AccountTimeline
           params={{ accountId, tagged: matchPath(path, /^\/accounts\/[^/]+\/(?:about|posts|with_replies)\/([^/]+)/) }}
+          composerId={this.props.composerId}
           withReplies={withReplies}
           posts={posts}
           about={about}
@@ -44,11 +46,11 @@ export default class FullscreenDetail extends React.PureComponent {
     }
 
     if (tagId) {
-      return <HashtagTimeline params={{ id: tagId }} multiColumn />;
+      return <HashtagTimeline params={{ id: tagId }} composerId={this.props.composerId} multiColumn />;
     }
 
     if (listId) {
-      return <ListTimeline params={{ id: listId }} multiColumn />;
+      return <ListTimeline params={{ id: listId }} composerId={this.props.composerId} multiColumn />;
     }
 
     return (

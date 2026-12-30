@@ -76,6 +76,7 @@ class ListTimeline extends React.PureComponent {
   };
 
   static propTypes = {
+    composerId: PropTypes.string,
     params: PropTypes.object.isRequired,
     dispatch: PropTypes.func.isRequired,
     columnId: PropTypes.string,
@@ -346,6 +347,7 @@ class ListTimeline extends React.PureComponent {
     if (!split.isSplit) {
       timeline = (
         <StatusListContainer
+          composerId={this.props.composerId}
           columnId={columnId}
           layoutScope='list'
           trackScroll={!pinned}
@@ -364,6 +366,7 @@ class ListTimeline extends React.PureComponent {
         <div className='timeline-split' style={{ '--timeline-split-ratio': split.ratio }}>
           <div className='timeline-split__pane timeline-split__pane--live'>
             <StatusListContainer
+              composerId={this.props.composerId}
               columnId={columnId}
               layoutScope='list'
               timelineId={sourceTimelineId}
@@ -385,6 +388,7 @@ class ListTimeline extends React.PureComponent {
 
           <div className='timeline-split__pane timeline-split__pane--history'>
             <StatusListContainer
+              composerId={this.props.composerId}
               columnId={columnId}
               layoutScope='list'
               trackScroll={multiColumn ? !pinned : false}

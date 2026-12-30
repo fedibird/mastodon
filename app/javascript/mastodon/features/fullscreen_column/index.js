@@ -416,7 +416,7 @@ class FullscreenColumnHost extends React.PureComponent {
           const bounds = cell.getBoundingClientRect();
           return bounds.bottom > frame.top + 48 && bounds.top < frame.bottom;
         });
-        if (visible) selectedMedia = visible.dataset.attachment;
+        if (visible) selectedMedia = visible.dataset.mediaRow;
       }
     }
     this.updatePresentation({ appearance: 'media', browseMode, selectedMedia });
@@ -535,7 +535,7 @@ class FullscreenColumnHost extends React.PureComponent {
                   </div>
                   {covered && (
                     <div className='fullscreen-column__detail'>
-                      <FullscreenDetail path={path} />
+                      <FullscreenDetail path={path} composerId={session.get('composerId')} />
                     </div>
                   )}
                 </div>

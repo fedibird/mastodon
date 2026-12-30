@@ -29,7 +29,7 @@ export function galleryRows (children, sequence) {
     }
     const item = Number.isInteger(index) ? sequence.media.get(index) : null;
 
-    return { child, tile, item, id: item && item.get('id'), statusId: item && sequence.statusIds.get(index) };
+    return { child, tile, item, rowKey: item && (props.mediaRowKey || item.get('id')), id: item && item.get('id'), statusId: item && sequence.statusIds.get(index) };
   });
 }
 
@@ -53,11 +53,11 @@ const GalleryCell = ({ row, mode, original, active, onSelect }) => {
 
     event.preventDefault();
     event.stopPropagation();
-    onSelect(mode === 'grid' && aspect && aspect < 0.8 ? 'read' : 'preview', id);
+    onSelect(mode === 'grid' && aspect && aspect < 0.8 ? 'read' : 'preview', row.rowKey);
   }
 
   return (
-    <div className='fullscreen-gallery__cell' style={style} data-attachment={id} aria-current={active || undefined} onClickCapture={select} role='presentation'>
+    <div className='fullscreen-gallery__cell' style={style} data-attachment={id} data-media-row={row.rowKey} aria-current={active || undefined} onClickCapture={select} role='presentation'>
       {contents}
     </div>
   );
@@ -77,7 +77,9 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
   const requested = presentation.get('selectedMedia');
   const rows = galleryRows(children, sequence);
   const photos = rows.filter(row => !!row.id);
-  const position = photos.findIndex(row => row.id === requested);
+  // Boosts can repeat an attachment. Other layouts enter with only its ID.
+  const selected = photos.find(row => row.rowKey === requested) || photos.find(row => row.id === requested);
+  const position = photos.indexOf(selected);
   const current = photos[position < 0 ? 0 : position];
   const preview = mode === 'preview' && !!current;
   const read = mode === 'read';
@@ -99,16 +101,16 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
       const scroller = root.current.closest('.scrollable');
       const top = scroller.getBoundingClientRect().top + 48;
       const visible = Array.from(root.current.querySelectorAll('[data-attachment]')).find(cell => cell.getBoundingClientRect().bottom > top);
-      if (visible) index = photos.findIndex(row => row.id === visible.dataset.attachment);
+      if (visible) index = photos.findIndex(row => row.rowKey === visible.dataset.mediaRow);
     }
 
     const target = photos[index + step];
     if (!target) return;
-    if (read && target.id === requested) {
+    if (read && target.rowKey === requested) {
       const cells = root.current.querySelectorAll('[data-attachment]');
       cells[index + step]?.scrollIntoView({ block: 'start' });
     } else {
-      onBrowse(mode, target.id);
+      onBrowse(mode, target.rowKey);
     }
   };
   function prev() {
@@ -125,7 +127,7 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
     const from = previous.current;
     previous.current = { mode, requested };
     if (!requested || (from && from.mode === mode && from.requested === requested)) return;
-    const node = Array.from(root.current.querySelectorAll('[data-attachment]')).find(cell => cell.dataset.attachment === requested);
+    const node = Array.from(root.current.querySelectorAll('[data-attachment]')).find(cell => cell.dataset.mediaRow === selected?.rowKey);
     if (!node) return;
 
     const frame = scroller.getBoundingClientRect();
@@ -137,7 +139,7 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
       const focus = preview ? root.current.querySelector('.fullscreen-gallery__image') : node.querySelector('.timeline-media-tile__open');
       focus?.focus({ preventScroll: true });
     }
-  }, [mode, requested, preview, photos.length]);
+  }, [mode, requested, preview, photos.length, selected?.rowKey]);
 
   useEffect(() => {
     if (!preview || !expanded) return undefined;
@@ -185,7 +187,7 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
           </div>
           <div className='fullscreen-gallery__caption' aria-live='polite'>
             <span>{label(messages.position, { index: index + 1, count })}</span>
-            <PostAlt id={current.statusId} media={List([current.item])} allowReader />
+            <PostAlt id={current.statusId} rowKey={current.rowKey} media={List([current.item])} allowReader />
           </div>
         </section>
       )}
