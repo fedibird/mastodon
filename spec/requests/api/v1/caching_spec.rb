@@ -34,11 +34,12 @@ RSpec.describe 'REST API cache headers' do
   describe 'GET /api/v1/statuses/:id' do
     let(:status) { Fabricate(:status, visibility: :public) }
 
-    it 'publicly caches an anonymous public status' do
+    it 'prevents downstream caching of an anonymous public status' do
       get "/api/v1/statuses/#{status.id}"
 
       expect(response).to have_http_status(200)
-      expect(cache_control).to include('public', 'max-age=15')
+      expect(cache_control).to include('no-store')
+      expect(cache_control).not_to match(/public|stale/)
       expect(response.headers['Vary']).to include('Authorization')
     end
 
@@ -48,6 +49,34 @@ RSpec.describe 'REST API cache headers' do
       expect(response).to have_http_status(200)
       expect(cache_control).not_to include('public')
       expect(cache_control).to include('no-store')
+    end
+  end
+
+  describe 'status-related responses' do
+    let(:status) { Fabricate(:status, visibility: :public) }
+
+    it 'keeps status data out of HTTP caches even on the default and paginated paths' do
+      ClimateControl.modify FEDIBIRD_PUBLIC_TIMELINE_CACHE: nil, FEDIBIRD_TAG_TIMELINE_CACHE: nil do
+        %W(
+          timelines/public timelines/public?limit=1 timelines/tag/example timelines/tag/example?limit=1
+          accounts/#{status.account_id}/statuses statuses/#{status.id}/context statuses/#{status.id}/history
+          statuses/#{status.id}/favourited_by statuses/#{status.id}/reblogged_by trends/statuses
+        ).each do |path|
+          get "/api/v1/#{path}"
+          expect(response).to have_http_status(200), path
+          expect(cache_control).to include('no-store'), path
+          expect(cache_control).not_to match(/public|stale/), path
+        end
+      end
+    end
+
+    it 'also prevents caching poll totals' do
+      poll = Fabricate(:poll, status: status, account: status.account)
+      status.update_column(:poll_id, poll.id)
+      get "/api/v1/polls/#{poll.id}"
+      expect(response).to have_http_status(200)
+      expect(cache_control).to include('no-store')
+      expect(cache_control).not_to match(/public|stale/)
     end
   end
 

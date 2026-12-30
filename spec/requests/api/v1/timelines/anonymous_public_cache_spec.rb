@@ -317,11 +317,11 @@ RSpec.describe 'Anonymous public timeline page cache' do
     expect(TimelineLinkLookups).to have_received(:for_page).twice
   end
 
-  it 'leaves the existing behavior intact by default' do
+  it 'skips internal reuse but still prevents downstream caching by default' do
     ENV.delete('FEDIBIRD_PUBLIC_TIMELINE_CACHE')
     Fabricate(:status)
     2.times { get page }
-    expect(response.headers['Cache-Control']).to include('max-age=15')
+    expect(response.headers['Cache-Control']).to include('no-store')
     expect(TimelineLinkLookups).to have_received(:for_page).twice
   end
 end

@@ -9,11 +9,7 @@ class Api::V1::Timelines::TagController < Api::BaseController
   after_action :insert_pagination_headers, if: -> { @page_ids.present? }
 
   def show
-    if ENV['FEDIBIRD_TAG_TIMELINE_CACHE'] == 'true' && first_page_query?
-      cache = anonymous_tag_cache
-    else
-      cache_if_unauthenticated!
-    end
+    cache = anonymous_tag_cache if ENV['FEDIBIRD_TAG_TIMELINE_CACHE'] == 'true' && first_page_query?
 
     render_timeline_page(cache, 'anonymous_page.tag_feed', preload_emojis: cache.present?, skip_empty: true)
   end
