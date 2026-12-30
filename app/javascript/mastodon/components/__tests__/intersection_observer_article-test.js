@@ -57,11 +57,11 @@ describe('IntersectionObserverArticle masonry virtualization', () => {
     });
   };
 
-  const renderRow = (ref) => {
+  const renderRow = (ref, contentScale) => {
     const wrapper = new IntersectionObserverWrapper();
     const view = render(
       <div data-layout-key='card:1'>
-        <IntersectionObserverArticle ref={ref} intersectionObserverWrapper={wrapper} id='1' index={0} listLength={1}>
+        <IntersectionObserverArticle ref={ref} contentScale={contentScale} intersectionObserverWrapper={wrapper} id='1' index={0} listLength={1}>
           <div className='status__wrapper status__wrapper--compact'>card</div>
         </IntersectionObserverArticle>
       </div>,
@@ -99,6 +99,12 @@ describe('IntersectionObserverArticle masonry virtualization', () => {
 
     expect(view.article.style.height).toBe('101.75px');
     expect(view.article.style.overflow).toBe('hidden');
+  });
+
+  it.each([1.25, 1.5, 2])('stores the unzoomed slot height at %sx', scale => {
+    const view = renderRow(null, scale);
+    leaveView(view);
+    expect(parseFloat(view.article.style.height) * scale).toBeCloseTo(101.75, 2);
   });
 
   it('does not replace a preserved slot with the collapsed placeholder height', () => {

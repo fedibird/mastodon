@@ -900,6 +900,10 @@ class ScrollableList extends PureComponent {
   }
 
   getSnapshotBeforeUpdate (prevProps) {
+    // FullscreenGallery owns its grid, preview and reader. A second
+    // scrollHeight correction here would also count older pages below it.
+    if (this.props.layoutMode === 'media' && this.props.suppressMediaControls) return null;
+
     const someItemInserted = React.Children.count(prevProps.children) > 0 &&
       React.Children.count(prevProps.children) < React.Children.count(this.props.children) &&
       this.getFirstChildKey(prevProps) !== this.getFirstChildKey(this.props);
@@ -1022,7 +1026,18 @@ class ScrollableList extends PureComponent {
     }
 
     const anchor = this.captureVisibleMasonryItem();
-    return anchor ? { ...anchor, scrollTop: this.getScrollTop() } : null;
+    if (!anchor) return null;
+
+    // At 125%, the estimated and measured heights can both move a card
+    // by half a pixel. Reusing the rounded position as a new target on
+    // each pass would accumulate a whole pixel of drift per arrival.
+    const scrollTop = this.getScrollTop();
+    const pending = this._zoomedAnchor;
+    if (pending && pending.key === anchor.key && pending.scrollTop === scrollTop &&
+        Math.abs(pending.top - anchor.top) <= 1) {
+      return { ...anchor, top: pending.top, scrollTop };
+    }
+    return { ...anchor, scrollTop };
   }
 
   restoreMasonryLayoutAnchor = snapshot => {
@@ -1050,6 +1065,9 @@ class ScrollableList extends PureComponent {
     const scrollSerial = this._userScrollSerial;
     this._cancelAnchorCorrection();
 
+    if (this.props.contentScale > 1) {
+      this._zoomedAnchor = { key: snapshot.key, top: snapshot.top, scrollTop: this.getScrollTop() };
+    }
     const cursor = { top: this.getScrollTop() };
     const locationKey = this._currentLocationKey();
     this._anchorCancel = scheduleTimelineAnchorFrames({
@@ -1190,6 +1208,7 @@ class ScrollableList extends PureComponent {
   };
 
   _cancelAnchorCorrection = () => {
+    this._zoomedAnchor = null;
     if (this._anchorCancel) {
       this._anchorCancel();
       this._anchorCancel = null;
@@ -1601,6 +1620,7 @@ class ScrollableList extends PureComponent {
           statusId={identity.statusId}
           index={index}
           listLength={childrenCount}
+          contentScale={this.props.contentScale}
           intersectionObserverWrapper={this.intersectionObserverWrapper}
           // Cached heights from the old full-width list cannot be used for cards.
           saveHeightKey={cacheHeights ? `${this.context.router.route.location.key}:${scrollKey}` : null}

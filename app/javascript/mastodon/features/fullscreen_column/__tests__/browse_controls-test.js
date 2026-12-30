@@ -164,3 +164,59 @@ it('fills up to three pages without repeating a cursor or advancing during a req
   check('5');
   expect(load).toHaveBeenCalledTimes(4);
 });
+
+const stream = (ids, browseMode, selectedMedia) => {
+  const items = fromJS(ids.map(id => ({ id, type: 'image', url: '/' + id, status: { id } })));
+  return (
+    <IntlProvider locale='en'>
+      <BrowseProvider onBrowse={onBrowse} presentation={fromJS({ browseMode, selectedMedia })}>
+        <div className='scrollable'>
+          <Gallery shape='original' size='medium' sequence={accountMediaTimelineSequence(items, 'show_all')}>
+            {items.map(item => <Tile key={item.get('id')} attachment={item} />)}
+          </Gallery>
+        </div>
+      </BrowseProvider>
+    </IntlProvider>
+  );
+};
+
+it.each(['grid', 'preview', 'read'])('preserves a visible tile independently of the older page in %s', mode => {
+  const { container, rerender } = render(stream(['a', 'b'], mode));
+  const scroller = container.querySelector('.scrollable');
+  scroller.scrollTop = mode === 'grid' ? 300 : 0;
+  scroller.getBoundingClientRect = () => ({ top: 80, bottom: 740 });
+  const tile = container.querySelector('[data-attachment="b"]');
+  const original = tile.parentElement;
+  tile.getBoundingClientRect = () => {
+    const offset = container.querySelector('.fullscreen-gallery__tiles--incoming') ? 150 : 0;
+    return { top: 60 + offset, bottom: 210 + offset, height: 150 };
+  };
+
+  rerender(stream(['new', 'a', 'b', 'older'], mode));
+  expect(scroller.scrollTop).toBe(mode === 'grid' ? 450 : 150);
+  expect(tile.parentElement).toBe(original);
+  expect(original.querySelector('[data-attachment="older"]')).not.toBeNull();
+  expect(original.querySelector('[data-attachment="new"]')).toBeNull();
+  rerender(stream(['latest', 'new', 'a', 'b', 'older', 'last'], mode));
+  expect(scroller.scrollTop).toBe(mode === 'grid' ? 450 : 150);
+  expect(Array.from(container.querySelectorAll('[data-attachment]'), cell => cell.dataset.attachment)).toEqual(['latest', 'new', 'a', 'b', 'older', 'last']);
+  if (mode === 'preview') {
+    expect(container.querySelector('.fullscreen-gallery__image img')).toHaveAttribute('src', '/a');
+    fireEvent.click(screen.getByLabelText('Previous image'));
+    expect(onBrowse).toHaveBeenCalledWith('preview', 'new');
+  }
+});
+
+it('keeps the live grid at the top and removes deleted media from both groups', () => {
+  const { container, rerender } = render(stream(['a', 'b'], 'grid'));
+  const scroller = container.querySelector('.scrollable');
+  scroller.getBoundingClientRect = () => ({ top: 0, bottom: 740 });
+  const first = container.querySelector('[data-attachment]');
+  first.getBoundingClientRect = () => ({ top: first === container.querySelector('[data-attachment]') ? 0 : 120, bottom: 240, height: 120 });
+  rerender(stream(['new', 'a', 'b'], 'grid'));
+  expect(scroller.scrollTop).toBe(0);
+  rerender(stream(['b', 'c'], 'grid'));
+  expect(container.querySelector('.fullscreen-gallery__tiles--incoming')).toBeNull();
+  expect(container.querySelector('[data-attachment="a"]')).toBeNull();
+  expect(container.querySelector('[data-attachment="new"]')).toBeNull();
+});

@@ -263,6 +263,27 @@ describe('ScrollableList timeline anchor', () => {
     });
   });
 
+  it('keeps the pre-rounding position across zoomed layout passes only until the reader moves', () => {
+    const ref = React.createRef();
+    const { container } = render(
+      <Provider store={store()}>
+        <ScrollableList ref={ref} scrollKey='fullscreen:1' layoutMode='normal' flowColumns={3} contentScale={1.25} trackScroll={false} hasMore={false}>
+          {rows(['100'])}
+        </ScrollableList>
+      </Provider>,
+    );
+    const list = container.querySelector('.scrollable');
+    list.scrollTop = 120;
+    jest.spyOn(ref.current, 'captureVisibleMasonryItem').mockReturnValue({ key: '100', top: -20.5 });
+    ref.current._scheduleMasonryAnchorCorrection({ key: '100', top: -20 });
+    expect(ref.current.captureMasonryLayoutAnchor().top).toBe(-20);
+    list.scrollTop = 121;
+    expect(ref.current.captureMasonryLayoutAnchor().top).toBe(-20.5);
+    ref.current._cancelAnchorCorrection();
+    list.scrollTop = 120;
+    expect(ref.current.captureMasonryLayoutAnchor().top).toBe(-20.5);
+  });
+
   it('corrects a late masonry height measurement for two frames but cancels on user intent', () => {
     const ref = React.createRef();
     const { container } = render(

@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 
 import PropTypes from 'prop-types';
 import { List } from 'immutable';
 import { injectIntl } from 'react-intl';
+import { isProgrammaticTopScroll } from 'mastodon/scroll';
 import Icon from 'mastodon/components/icon';
 import { mediaAspectRatio } from 'mastodon/utils/media_display';
 import { isTopOverlayLayer, registerOverlayLayer } from 'mastodon/utils/overlay_layers';
@@ -33,12 +34,12 @@ export function galleryRows (children, sequence) {
   });
 }
 
-const GalleryCell = ({ row, mode, original, active, onSelect }) => {
+const GalleryCell = ({ row, mode, original, active, order, onSelect }) => {
   const { child, tile, item, id } = row;
   const read = mode === 'read';
   const aspect = item && mediaAspectRatio(item);
   const ratio = thumbnailRatio(aspect, original);
-  const style = { '--tile-ratio': ratio };
+  const style = { '--tile-ratio': ratio, order };
   let contents = child;
   if (tile && (tile.props?.mediaRowKey || tile.props?.attachment)) {
     const props = { fullscreenTile: true, fullscreenReader: read };
@@ -68,8 +69,78 @@ GalleryCell.propTypes = {
   mode: PropTypes.string,
   original: PropTypes.bool,
   active: PropTypes.bool,
+  order: PropTypes.number,
   onSelect: PropTypes.func,
 };
+
+// Keep the original grid's line breaks independent of live arrivals. The
+// incoming group fills backwards from the boundary, but its DOM, tab order
+// and photo sequence all remain newest first. Retain only keys, never tiles.
+class GalleryTiles extends React.Component {
+
+  static propTypes = {
+    rows: PropTypes.array.isRequired,
+    mode: PropTypes.string,
+    shape: PropTypes.string,
+    size: PropTypes.string,
+    requested: PropTypes.string,
+    active: PropTypes.object,
+    onSelect: PropTypes.func.isRequired,
+  };
+
+  state = { base: new Set() };
+  root = React.createRef();
+
+  static getDerivedStateFromProps ({ rows }, { base }) {
+    const keys = rows.map(row => row.child.key);
+    const first = rows.findIndex(row => !row.tile?.props.featured);
+    const start = first < 0 ? rows.length : first;
+    const boundary = keys.findIndex((key, index) => index >= start && base.has(key));
+    const end = boundary < 0 ? start : boundary;
+    return { start, end, base: new Set(keys.slice(end)) };
+  }
+
+  getSnapshotBeforeUpdate (prev) {
+    const { rows, mode, shape, size, requested } = this.props;
+    if (prev.mode !== mode || prev.shape !== shape || prev.size !== size || prev.requested !== requested ||
+        (prev.rows.length === rows.length && prev.rows[this.state.start]?.child.key === rows[this.state.start]?.child.key)) return null;
+
+    const scroller = this.root.current.closest('.scrollable');
+    if (!scroller || isProgrammaticTopScroll(scroller) || (mode === 'grid' && scroller.scrollTop <= 0)) return null;
+
+    const frame = scroller.getBoundingClientRect();
+    for (const cell of this.root.current.querySelectorAll('.fullscreen-gallery__cell')) {
+      const box = cell.getBoundingClientRect();
+      if (box.bottom > frame.top && box.top < frame.bottom && box.height > 0) {
+        return { scroller, cell, top: box.top };
+      }
+    }
+    return null;
+  }
+
+  componentDidUpdate (prevProps, prevState, snapshot) {
+    if (!snapshot || !this.root.current.contains(snapshot.cell)) return;
+    const delta = snapshot.cell.getBoundingClientRect().top - snapshot.top;
+    if (Math.abs(delta) > 0.5) snapshot.scroller.scrollTop += delta;
+  }
+
+  render () {
+    const { rows, mode, shape, active, onSelect } = this.props;
+    const { start, end } = this.state;
+    const cells = (items, incoming = false) => items.map((row, index) => (
+      <GalleryCell key={row.child.key} row={row} mode={mode} original={shape === 'original'} active={active === row} order={incoming ? -index : undefined} onSelect={onSelect} />
+    ));
+
+    return (
+      <div className='fullscreen-gallery__groups' ref={this.root}>
+        {start > 0 && <div className='fullscreen-gallery__tiles'>{cells(rows.slice(0, start))}</div>}
+        {end > start && <div className='fullscreen-gallery__tiles fullscreen-gallery__tiles--incoming'>{cells(rows.slice(start, end), true)}</div>}
+        <div className='fullscreen-gallery__tiles'>{cells(rows.slice(end))}</div>
+      </div>
+    );
+  }
+
+}
 
 const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
   const { presentation, onBrowse } = useContext(BrowseContext);
@@ -78,7 +149,9 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
   const rows = galleryRows(children, sequence);
   const photos = rows.filter(row => !!row.id);
   // Boosts can repeat an attachment. Other layouts enter with only its ID.
-  const selected = photos.find(row => row.rowKey === requested) || photos.find(row => row.id === requested);
+  const lastPreview = useRef(null);
+  const retained = mode === 'preview' && lastPreview.current?.requested === requested && lastPreview.current?.key;
+  const selected = photos.find(row => row.rowKey === requested) || photos.find(row => row.rowKey === retained) || photos.find(row => row.id === requested);
   const position = photos.indexOf(selected);
   const current = photos[position < 0 ? 0 : position];
   const preview = mode === 'preview' && !!current;
@@ -121,6 +194,7 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
   }
 
   useLayoutEffect(() => {
+    lastPreview.current = preview ? { requested, key: current.rowKey } : null;
     if (!preview) setExpanded(false);
     const scroller = root.current.closest('.scrollable');
     if (!scroller) return;
@@ -139,7 +213,7 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
       const focus = preview ? root.current.querySelector('.fullscreen-gallery__image') : node.querySelector('.timeline-media-tile__open');
       focus?.focus({ preventScroll: true });
     }
-  }, [mode, requested, preview, photos.length, selected?.rowKey]);
+  }, [mode, requested, preview, photos.length, selected?.rowKey, current?.rowKey]);
 
   useEffect(() => {
     if (!preview || !expanded) return undefined;
@@ -191,11 +265,7 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
           </div>
         </section>
       )}
-      <div className='fullscreen-gallery__tiles'>
-        {rows.map(row => (
-          <GalleryCell key={row.child.key} row={row} mode={mode} original={shape === 'original'} active={preview && current === row} onSelect={onBrowse} />
-        ))}
-      </div>
+      <GalleryTiles rows={rows} mode={mode} shape={shape} size={size} requested={requested} active={preview ? current : undefined} onSelect={onBrowse} />
     </div>
   );
 };

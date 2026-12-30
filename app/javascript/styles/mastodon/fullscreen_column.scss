@@ -339,6 +339,13 @@
   max-width: 1416px;
   padding: 12px;
 
+  &__groups {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
   &__tiles {
     display: grid;
     gap: 10px;
@@ -361,16 +368,23 @@
   &[data-shape='original']:not(&--read) &__tiles {
     display: flex;
     flex-wrap: wrap;
-    &::after { content: ''; flex: 10 1 0; }
   }
 
   &[data-shape='original']:not(&--read):not([data-size='max']) &__cell {
-    flex: var(--tile-ratio) 1 calc(var(--tile-ratio) * var(--thumb-width));
+    // Appending to the last line must not resize its existing photos.
+    flex: 0 1 calc(var(--tile-ratio) * var(--thumb-width));
     max-width: 100%;
     width: min(100%, calc(var(--tile-ratio) * var(--thumb-width)));
 
     // Keep Japanese ALT paragraphs readable even under a narrow portrait.
     &:has(.fullscreen-alt p) { min-width: min(100%, 148px); }
+  }
+
+  &:not(&--read) &__tiles--incoming {
+    display: flex;
+    flex-flow: row-reverse wrap-reverse;
+    align-items: flex-start;
+    > .fullscreen-gallery__cell { width: min(100%, var(--thumb-width)); }
   }
 
   &:not(&--read) .timeline-media-tile__open {
@@ -395,7 +409,12 @@
     grid-template-columns: minmax(0, 1fr) clamp(190px, 26vw, 440px);
     gap: 14px;
     align-items: start;
-    .fullscreen-gallery__tiles { gap: 7px; }
+
+    .fullscreen-gallery__groups,
+    .fullscreen-gallery__tiles {
+      gap: 7px;
+    }
+
     .fullscreen-gallery__cell .timeline-media-tile__source { font-size: 11px; }
   }
 
