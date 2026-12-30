@@ -408,6 +408,33 @@ describe('composer draft storage', () => {
     expect(opened).toEqual([['fedibird-composer-drafts'], ['fedibird-composer-drafts', 2]]);
   });
 
+  it('releases a local-only connection for a version upgrade and reopens without losing drafts', async () => {
+    const factory = fakeDatabase();
+    const connections = [];
+    const openDatabase = async () => {
+      const db = await openComposerDraftDatabase(factory, { enableServerSync: false });
+
+      db.close = jest.fn();
+      connections.push(db);
+
+      return db;
+    };
+    const backend = createIndexedDbDraftBackend({ openDatabase });
+
+    await backend.writeDraft({
+      schema_version: 1,
+      account_id: '42',
+      client_draft_uuid: 'draft-1',
+      content_hash: 'one',
+      input: { text: 'one' },
+    }, { baseRevision: 0 });
+    expect(connections).toHaveLength(1);
+    connections[0].onversionchange();
+    expect(connections[0].close).toHaveBeenCalledTimes(1);
+    expect((await backend.readDraft('42', 'draft-1')).input.text).toBe('one');
+    expect(connections).toHaveLength(2);
+  });
+
   it('reports an unavailable database without throwing to the caller of open', async () => {
     await expect(openComposerDraftDatabase(null)).rejects.toMatchObject({ reason: 'unavailable' });
     await expect(openComposerDraftDatabase({

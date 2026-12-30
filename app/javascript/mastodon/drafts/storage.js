@@ -157,7 +157,19 @@ export function createIndexedDbDraftBackend ({ enableServerSync = false, indexed
 
   const database = () => {
     if (!databasePromise) {
-      databasePromise = openDatabase().catch((error) => {
+      databasePromise = openDatabase().then((db) => {
+        // A current local-only tab must not block an explicitly enabled v2
+        // sync client. Existing transactions finish when close() is requested;
+        // the next local operation opens the current version again.
+        if (!enableServerSync) {
+          db.onversionchange = () => {
+            db.close();
+            databasePromise = null;
+          };
+        }
+
+        return db;
+      }).catch((error) => {
         databasePromise = null;
         throw error;
       });
