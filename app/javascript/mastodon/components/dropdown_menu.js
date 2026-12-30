@@ -310,7 +310,7 @@ class Dropdown extends React.PureComponent {
     return this.target;
   }
 
-  overlayContainer = () => fullscreenOverlayContainer(this.findTarget());
+  findOverlayContainer = () => fullscreenOverlayContainer(this.findTarget());
 
   componentWillUnmount = () => {
     if (this.state.id === this.props.openDropdownId) {
@@ -390,7 +390,7 @@ class Dropdown extends React.PureComponent {
           {button}
         </span>
 
-        <Overlay show={open} offset={[5, 5]} placement='bottom' flip target={this.findTarget} container={this.overlayContainer} popperConfig={popperConfig}>
+        <Overlay show={open} offset={[5, 5]} placement='bottom' flip target={this.findTarget} container={this.findOverlayContainer} popperConfig={popperConfig}>
           {({ props, arrowProps, placement }) => (
             <div {...props}>
               <div className={`dropdown-animation dropdown-menu ${placement}`}>
