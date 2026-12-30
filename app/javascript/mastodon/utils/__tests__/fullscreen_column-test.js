@@ -1,12 +1,15 @@
 import React from 'react';
 import { fromJS } from 'immutable';
 import {
+  FULLSCREEN_CARD_MIN_WIDTH,
   fullscreenFlowColumns,
   fullscreenScaleFactor,
   initialFullscreenPresentation,
   layoutModeForPresentation,
   presentationFromLayoutMode,
 } from '../fullscreen_column';
+import { timelineCardColumnsForWidth } from '../timeline_layout';
+import FullscreenStream from '../../features/fullscreen_column/components/stream';
 import { resolveFullscreenSource, stripRouterBasename } from '../../features/fullscreen_column/sources';
 import { createOverlayHistory, createOverlayHref, FullscreenRouter, fullscreenLayerDepth } from '../../features/fullscreen_column/overlay_history';
 import { capturedComposerDestination, closeFullscreenColumn, dispatchFullscreenCompose, openFullscreenColumn, patchFullscreenColumn } from '../../actions/fullscreen_column';
@@ -42,6 +45,33 @@ const settingsState = (extra = {}) => fromJS({
 });
 
 describe('fullscreen presentation', () => {
+  it('lets flex stretch the zoomed stream to the full viewport on both axes', () => {
+    const Stream = FullscreenStream.WrappedComponent;
+    const { container } = render(
+      <Stream
+        dispatch={jest.fn()}
+        session={fromJS({})}
+        source={fromJS({ kind: 'status_list' })}
+        presentation={fromJS({ appearance: 'normal', columns: 2, scale: 'medium' })}
+      />,
+    );
+    const { style } = container.querySelector('.fullscreen-column__scale');
+    expect(Number(style.zoom)).toBe(1.25);
+    expect(style.width).toBe('');
+    expect(style.height).toBe('');
+  });
+
+  it('fits near misses without forcing a column or changing ordinary timelines', () => {
+    expect(fullscreenFlowColumns(2, 768, 'medium')).toBe(2);
+    expect(fullscreenFlowColumns(2, 820, 'medium')).toBe(2);
+    expect(fullscreenFlowColumns(2, 820, 'large')).toBe(1);
+    expect(fullscreenFlowColumns(3, 1194, 'medium')).toBe(3);
+    expect(fullscreenFlowColumns(1, 1194, 'medium')).toBe(1);
+    expect(timelineCardColumnsForWidth('card-3', 496, FULLSCREEN_CARD_MIN_WIDTH)).toBe(3);
+    expect(timelineCardColumnsForWidth('card-3', 495, FULLSCREEN_CARD_MIN_WIDTH)).toBe(2);
+    expect(timelineCardColumnsForWidth('card-3', 496)).toBe(2);
+  });
+
   it('keeps scale independent from the requested column count', () => {
     expect(fullscreenScaleFactor('small')).toBe(1);
     expect(fullscreenScaleFactor('medium')).toBe(1.25);

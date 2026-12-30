@@ -5,7 +5,7 @@ import { FormattedMessage } from 'react-intl';
 import { List as ImmutableList } from 'immutable';
 import StatusList from 'mastodon/components/status_list';
 import StatusListContainer from 'mastodon/features/ui/containers/status_list_container';
-import { layoutModeForPresentation, fullscreenScaleFactor } from 'mastodon/utils/fullscreen_column';
+import { FULLSCREEN_CARD_MIN_WIDTH, FULLSCREEN_FLOW_MIN_WIDTH, layoutModeForPresentation, fullscreenScaleFactor } from 'mastodon/utils/fullscreen_column';
 import { scrollTopDeltaForVisualDelta, usedCssZoom } from 'mastodon/utils/css_zoom';
 import { mixTimelineView } from 'mastodon/mix/view';
 import { accountGalleryAttachments } from 'mastodon/selectors';
@@ -175,6 +175,7 @@ class FullscreenStream extends React.PureComponent {
     return {
       layoutMode: layoutModeForPresentation(presentation.toJS()),
       flowColumns: appearance === 'normal' ? Number(presentation.get('columns')) || 1 : undefined,
+      columnMinWidth: appearance === 'card' ? FULLSCREEN_CARD_MIN_WIDTH : FULLSCREEN_FLOW_MIN_WIDTH,
       contentScale: appearance === 'media' ? 1 : scale,
       disableHeightCache: true,
       bindToDocument: false,
@@ -444,7 +445,8 @@ class FullscreenStream extends React.PureComponent {
       <div className='fullscreen-column__stream' ref={this.setRoot} data-appearance={appearance} data-columns={this.props.presentation.get('columns')}>
         <div
           className='fullscreen-column__scale'
-          style={scale === 1 ? undefined : { width: `${100 / scale}%`, height: `${100 / scale}%`, zoom: scale }}
+          // Flex stretch already accounts for zoom on both axes.
+          style={scale === 1 ? undefined : { zoom: scale }}
         >
           {body}
         </div>

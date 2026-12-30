@@ -13,6 +13,14 @@ const readerWidths = { small: 420, medium: 560, large: 720, max: 920 };
 
 export const thumbnailRatio = (aspect, original) => original ? Math.max(0.5, Math.min(2.4, aspect || 1)) : 1;
 
+// Size by available space and aspect ratio alone. A later arrival must
+// never change the widths of the photos already in the row.
+export function fittedThumbnailWidth (available, target) {
+  const gap = 10; // .fullscreen-gallery__tiles
+  const count = Math.floor((available + gap) / (target * 0.92 + gap));
+  return count > 1 ? Math.min(target, Math.floor((available + gap) / count) - gap) : target;
+}
+
 // The sequence excludes hidden, filtered and unacknowledged media. Never
 // navigate based on the unfiltered status store or retain a stale attachment.
 export function galleryRows (children, sequence) {
@@ -34,12 +42,15 @@ export function galleryRows (children, sequence) {
   });
 }
 
-const GalleryCell = ({ row, mode, original, active, order, onSelect }) => {
+const GalleryCell = ({ row, mode, original, gridWidth, size, active, order, onSelect }) => {
   const { child, tile, item, id } = row;
   const read = mode === 'read';
   const aspect = item && mediaAspectRatio(item);
   const ratio = thumbnailRatio(aspect, original);
   const style = { '--tile-ratio': ratio, order };
+  if (original && gridWidth) {
+    style['--thumb-width'] = fittedThumbnailWidth(gridWidth, widths[size] * ratio) / ratio + 'px';
+  }
   let contents = child;
   if (tile && (tile.props?.mediaRowKey || tile.props?.attachment)) {
     const props = { fullscreenTile: true, fullscreenReader: read };
@@ -68,6 +79,8 @@ GalleryCell.propTypes = {
   row: PropTypes.object.isRequired,
   mode: PropTypes.string,
   original: PropTypes.bool,
+  gridWidth: PropTypes.number,
+  size: PropTypes.string,
   active: PropTypes.bool,
   order: PropTypes.number,
   onSelect: PropTypes.func,
@@ -100,6 +113,19 @@ class GalleryTiles extends React.Component {
     return { start, end, base: new Set(keys.slice(end)) };
   }
 
+  componentDidMount () {
+    if (!window.ResizeObserver) return;
+    this.observer = new window.ResizeObserver(([entry]) => {
+      const width = Math.floor(entry.contentRect.width);
+      if (width !== this.state.width) this.setState({ width });
+    });
+    this.observer.observe(this.root.current);
+  }
+
+  componentWillUnmount () {
+    this.observer?.disconnect();
+  }
+
   getSnapshotBeforeUpdate (prev) {
     const { rows, mode, shape, size, requested } = this.props;
     if (prev.mode !== mode || prev.shape !== shape || prev.size !== size || prev.requested !== requested ||
@@ -125,14 +151,16 @@ class GalleryTiles extends React.Component {
   }
 
   render () {
-    const { rows, mode, shape, active, onSelect } = this.props;
+    const { rows, mode, shape, size, active, onSelect } = this.props;
+    const gridWidth = mode === 'grid' && size !== 'max' ? this.state.width : 0;
+    const style = gridWidth && shape !== 'original' ? { '--thumb-width': fittedThumbnailWidth(gridWidth, widths[size]) + 'px' } : undefined;
     const { start, end } = this.state;
     const cells = (items, incoming = false) => items.map((row, index) => (
-      <GalleryCell key={row.child.key} row={row} mode={mode} original={shape === 'original'} active={active === row} order={incoming ? -index : undefined} onSelect={onSelect} />
+      <GalleryCell key={row.child.key} row={row} mode={mode} gridWidth={gridWidth} size={size} original={shape === 'original'} active={active === row} order={incoming ? -index : undefined} onSelect={onSelect} />
     ));
 
     return (
-      <div className='fullscreen-gallery__groups' ref={this.root}>
+      <div className='fullscreen-gallery__groups' ref={this.root} style={style}>
         {start > 0 && <div className='fullscreen-gallery__tiles'>{cells(rows.slice(0, start))}</div>}
         {end > start && <div className='fullscreen-gallery__tiles fullscreen-gallery__tiles--incoming'>{cells(rows.slice(start, end), true)}</div>}
         <div className='fullscreen-gallery__tiles'>{cells(rows.slice(end))}</div>

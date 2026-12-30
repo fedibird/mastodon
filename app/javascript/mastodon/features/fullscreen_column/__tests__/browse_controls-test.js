@@ -4,7 +4,7 @@ import { IntlProvider } from 'react-intl';
 import { fireEvent, render, screen } from '@testing-library/react';
 import Bar from '../components/bar';
 import { BrowseProvider, PostAlt } from '../components/browse_controls';
-import Gallery, { thumbnailRatio } from '../components/gallery';
+import Gallery, { fittedThumbnailWidth, thumbnailRatio } from '../components/gallery';
 import MediaPrefetch from '../prefetch';
 import { accountMediaTimelineSequence } from 'mastodon/utils/media_timeline_sequence';
 
@@ -137,6 +137,14 @@ it('navigates distinct occurrences of a boosted image in preview and reader', ()
   container.querySelectorAll('[data-attachment]')[1].getBoundingClientRect = () => ({ bottom: 120 });
   next();
   expect(onBrowse).toHaveBeenLastCalledWith('read', keys[2]);
+});
+
+it('fits one more thumbnail only near a grid boundary, including landscape photos', () => {
+  expect(fittedThumbnailWidth(1000, 326)).toBe(326);
+  expect(fittedThumbnailWidth(960, 326)).toBe(313);
+  expect(fittedThumbnailWidth(870, 326)).toBe(326);
+  expect(fittedThumbnailWidth(960, 489)).toBe(475);
+  expect(fittedThumbnailWidth(796, 489)).toBe(489);
 });
 
 it('limits only extreme thumbnail ratios in original mode', () => {

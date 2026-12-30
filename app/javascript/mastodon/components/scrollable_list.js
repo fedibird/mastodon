@@ -108,6 +108,7 @@ class ScrollableList extends PureComponent {
     onMediaSizeChange: PropTypes.func,
     onMediaVisibilityChange: PropTypes.func,
     flowColumns: PropTypes.number,
+    columnMinWidth: PropTypes.number,
     contentScale: PropTypes.number,
     disableHeightCache: PropTypes.bool,
     suppressMediaControls: PropTypes.bool,
@@ -1652,6 +1653,7 @@ class ScrollableList extends PureComponent {
           key={this._masonrySourceId()}
           ref={this._setMasonry}
           mode={layoutMode}
+          columnMinWidth={this.props.columnMinWidth}
           requestedColumns={flowColumns > 1 ? flowColumns : undefined}
           onCaptureLayoutAnchor={this.captureMasonryLayoutAnchor}
           onRestoreLayoutAnchor={this.restoreMasonryLayoutAnchor}

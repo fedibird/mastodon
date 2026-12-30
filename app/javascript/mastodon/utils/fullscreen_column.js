@@ -60,11 +60,14 @@ export const layoutModeForPresentation = (presentation) => {
   return 'normal';
 };
 
-// Column count is requested independently of scale. Callers that zoom the
-// stream pass the pre-zoom width (viewport width / scale) so a large scale
-// shrinks the effective count without forgetting the request.
+// Allow about 8% narrower columns only in fullscreen. Keep the requested
+// count as an upper bound, so zooming out restores the user's preference.
+export const FULLSCREEN_FLOW_MIN_WIDTH = 294;
+export const FULLSCREEN_CARD_MIN_WIDTH = 160;
+
+// The list has 8px of padding on each side inside the zoomed container.
 export const fullscreenFlowColumns = (requested, viewportWidth, scale) => (
-  timelineFlowColumnsForWidth(requested, (Number(viewportWidth) || 0) / fullscreenScaleFactor(scale))
+  timelineFlowColumnsForWidth(requested, (Number(viewportWidth) || 0) / fullscreenScaleFactor(scale) - 16, FULLSCREEN_FLOW_MIN_WIDTH)
 );
 
 export const fullscreenComposerIdFor = (sourceKey) => `fullscreen:${sourceKey}`;

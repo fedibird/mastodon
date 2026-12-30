@@ -44,11 +44,11 @@ export const columnWidthForCardLayout = (layoutMode, currentWidth) => {
   return minimumPreset ? minimumPreset.id : currentWidth;
 };
 
-export const timelineCardColumnsForWidth = (mode, width) => {
+export const timelineCardColumnsForWidth = (mode, width, minWidth = CARD_MIN_WIDTH) => {
   const requested = Number(normalizeTimelineLayout(mode).replace('card-', '')) || 1;
   // 375px iPhone: two 172px cards plus 8px gutter. A usual 330px
   // multicolumn WebUI column still displays one card.
-  return Math.min(requested, Math.max(1, Math.floor((width + 8) / 180)));
+  return Math.min(requested, Math.max(1, Math.floor((width + CARD_GAP) / (minWidth + CARD_GAP))));
 };
 
 // Standard multi-column flow keeps the normal status appearance. Its minimum

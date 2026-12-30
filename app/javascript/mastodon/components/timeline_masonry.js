@@ -325,7 +325,7 @@ export default class TimelineMasonry extends React.PureComponent {
       } else if (this.props.mode === 'media') {
         columns = mediaColumnsForWidth(this.props.mediaSize, width);
       } else {
-        columns = timelineCardColumnsForWidth(this.props.mode, width);
+        columns = timelineCardColumnsForWidth(this.props.mode, width, this.props.columnMinWidth);
       }
     }
     const variant = this.props.mode + ':' + (this.props.mediaSize || '') + ':' + (this.props.requestedColumns || '');
