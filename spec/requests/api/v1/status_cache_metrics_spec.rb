@@ -30,6 +30,22 @@ RSpec.describe 'Status API cache measurements' do
     expect(ProfileCacheMetrics.counts).to be_nil
   end
 
+  it 'counts actual anonymous page cache probes while authenticated and extra-query requests bypass it' do
+    allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    Fabricate(:status)
+    ClimateControl.modify FEDIBIRD_API_CACHE_METRICS: 'true', FEDIBIRD_PUBLIC_TIMELINE_CACHE: 'true' do
+      2.times { get '/api/v1/timelines/public?limit=40' }
+      get '/api/v1/timelines/public?limit=40', headers: { 'Authorization' => "Bearer #{token.token}" }
+      get '/api/v1/timelines/public?limit=1'
+    end
+    expect(lines.size).to eq(4)
+    expect(lines[0]).to end_with('page=0/1')
+    expect(lines[1]).to end_with('page=1/1')
+    expect(lines[2]).to include('viewer=authenticated')
+    expect(lines[2]).to end_with('page=0/0')
+    expect(lines[3]).to end_with('page=0/0')
+  end
+
   it 'preserves the outer counters when profiling a nested render' do
     ProfileCacheMetrics.set(counts: ProfileCacheMetrics::Counts.new) do
       ProfileCacheMetrics.measure(-> { 2 }) do

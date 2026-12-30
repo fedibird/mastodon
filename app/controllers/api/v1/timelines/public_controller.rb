@@ -3,17 +3,50 @@
 class Api::V1::Timelines::PublicController < Api::BaseController
   before_action -> { authorize_if_got_token! :read, :'read:statuses' }
   before_action :require_user!, only: [:show], if: :require_auth?
-  after_action :insert_pagination_headers, unless: -> { @statuses.empty? }
+  after_action :insert_pagination_headers, if: -> { @page_ids.present? }
 
   around_action :measure_profile_cache, only: :show
 
   def show
-    @statuses = load_statuses
+    cache = anonymous_page_cache if page_cache_enabled?
 
+    page = cache&.read
+    if cache
+      ProfileCacheMetrics.counts&.record(:page, page.present?)
+      ActiveSupport::Notifications.instrument('anonymous_page.public_feed', hit: page.present?)
+    end
+
+    if page
+      @page_ids = page.fetch(:ids)
+      render body: page.fetch(:body), content_type: 'application/json'
+      return
+    end
+
+    @statuses = load_statuses
+    @page_ids = @statuses.map(&:id)
+    cache&.prepare(@statuses)
     TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, preload_emojis: anonymous_federated_page?) { render_statuses }
+
+    cache&.write(response.body) if response.status == 200
   end
 
   private
+
+  def page_cache_enabled?
+    ENV['FEDIBIRD_PUBLIC_TIMELINE_CACHE'] == 'true' && ['', 'limit=20', 'limit=40'].include?(request.query_string)
+  end
+
+  def anonymous_page_cache
+    return unless request.get? && !request.head? && request.path_info == '/api/v1/timelines/public'
+    return if %w(HTTP_AUTHORIZATION HTTP_COOKIE HTTP_SIGNATURE HTTP_SIGNATURE_INPUT HTTP_TRANSFER_ENCODING).any? { |name| request.get_header(name).present? }
+    return unless request.content_length.zero? && request.request_parameters.empty?
+    return if request.authorization.present? || whitelist_mode? || user_signed_in? || current_account || !anonymous_federated_page?
+
+    # Localized sets session[:locale]. Do not turn a cookie-free API call into
+    # a session, and never share the response headers themselves.
+    request.session_options[:skip] = true
+    PublicFeed::AnonymousPageCache.new(public_feed, request.base_url, request.script_name, request.format.symbol, limit_param(DEFAULT_STATUSES_LIMIT))
+  end
 
   def anonymous_federated_page?
     !(doorkeeper_token || current_user || compact? || truthy_param?(:local) || truthy_param?(:remote) || params[:domain])
@@ -22,7 +55,7 @@ class Api::V1::Timelines::PublicController < Api::BaseController
   def measure_profile_cache(&block)
     return yield unless anonymous_federated_page?
 
-    ProfileCacheMetrics.measure(-> { @statuses.size }, &block)
+    ProfileCacheMetrics.measure(-> { @page_ids.size }, &block)
   end
 
   def render_statuses
@@ -101,10 +134,10 @@ class Api::V1::Timelines::PublicController < Api::BaseController
   end
 
   def pagination_max_id
-    @statuses.last.id
+    @page_ids.last
   end
 
   def pagination_since_id
-    @statuses.first.id
+    @page_ids.first
   end
 end
