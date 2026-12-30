@@ -97,7 +97,7 @@ function requestToPromise (request) {
   });
 }
 
-export function ensureComposerDraftStores (db) {
+export function ensureComposerDraftStores (db, { enableServerSync = true } = {}) {
   if (!db.objectStoreNames.contains(COMPOSER_DRAFT_STORE)) {
     const store = db.createObjectStore(COMPOSER_DRAFT_STORE, {
       keyPath: ['account_id', 'client_draft_uuid'],
@@ -106,7 +106,7 @@ export function ensureComposerDraftStores (db) {
     store.createIndex('account_id', 'account_id', { unique: false });
   }
 
-  if (!db.objectStoreNames.contains(COMPOSER_DRAFT_SYNC_STORE)) {
+  if (enableServerSync && !db.objectStoreNames.contains(COMPOSER_DRAFT_SYNC_STORE)) {
     const sync = db.createObjectStore(COMPOSER_DRAFT_SYNC_STORE, {
       keyPath: ['account_id', 'client_uuid'],
     });
@@ -115,7 +115,7 @@ export function ensureComposerDraftStores (db) {
   }
 }
 
-export function openComposerDraftDatabase (indexedDBImpl) {
+export function openComposerDraftDatabase (indexedDBImpl, { enableServerSync = true } = {}) {
   const factory = indexedDBImpl === undefined ? indexedDB : indexedDBImpl;
 
   return new Promise((resolve, reject) => {
@@ -130,7 +130,9 @@ export function openComposerDraftDatabase (indexedDBImpl) {
     let request;
 
     try {
-      request = factory.open(COMPOSER_DRAFT_DB_NAME, COMPOSER_DRAFT_DB_VERSION);
+      // Local recovery must remain readable by v1 clients during a rolling
+      // deployment. Opening without a version also supports an existing v2.
+      request = enableServerSync ? factory.open(COMPOSER_DRAFT_DB_NAME, COMPOSER_DRAFT_DB_VERSION) : factory.open(COMPOSER_DRAFT_DB_NAME);
     } catch (error) {
       error.reason = error.reason || 'unavailable';
       reject(error);
@@ -144,13 +146,13 @@ export function openComposerDraftDatabase (indexedDBImpl) {
       reject(error);
     };
     request.onupgradeneeded = () => {
-      ensureComposerDraftStores(request.result);
+      ensureComposerDraftStores(request.result, { enableServerSync });
     };
     request.onsuccess = () => resolve(request.result);
   });
 }
 
-export function createIndexedDbDraftBackend ({ openDatabase = openComposerDraftDatabase } = {}) {
+export function createIndexedDbDraftBackend ({ enableServerSync = false, indexedDBImpl, openDatabase = () => openComposerDraftDatabase(indexedDBImpl, { enableServerSync }) } = {}) {
   let databasePromise = null;
 
   const database = () => {

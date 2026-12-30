@@ -359,6 +359,55 @@ describe('composer draft storage', () => {
     expect(created).toEqual(['sync']);
   });
 
+  it('opens local recovery without a version and creates only the v1 draft store', async () => {
+    const opened = [];
+    const names = new Set();
+    const db = {
+      objectStoreNames: { contains: name => names.has(name) },
+      createObjectStore (name) {
+        names.add(name);
+
+        return { createIndex () {} };
+      },
+    };
+    const factory = {
+      open (...args) {
+        opened.push(args);
+        const request = { result: db };
+
+        Promise.resolve().then(() => {
+          request.onupgradeneeded();
+          request.onsuccess();
+        }).catch(() => undefined);
+
+        return request;
+      },
+    };
+
+    await expect(openComposerDraftDatabase(factory, { enableServerSync: false })).resolves.toBe(db);
+    expect(opened).toEqual([['fedibird-composer-drafts']]);
+    expect([...names]).toEqual(['drafts']);
+    await expect(openComposerDraftDatabase(factory)).resolves.toBe(db);
+    expect(opened[1]).toEqual(['fedibird-composer-drafts', 2]);
+    expect([...names]).toEqual(['drafts', 'sync']);
+  });
+
+  it('uses the versionless open for a local-only backend, keeping explicit sync on v2', async () => {
+    const opened = [];
+    const factory = fakeDatabase();
+    const indexedDBImpl = {
+      open (...args) {
+        opened.push(args);
+
+        return factory.open();
+      },
+    };
+    await createIndexedDbDraftBackend({ indexedDBImpl }).listDrafts('42');
+    await createIndexedDbDraftBackend({ indexedDBImpl, enableServerSync: true }).listDrafts('42');
+
+    expect(opened).toEqual([['fedibird-composer-drafts'], ['fedibird-composer-drafts', 2]]);
+  });
+
   it('reports an unavailable database without throwing to the caller of open', async () => {
     await expect(openComposerDraftDatabase(null)).rejects.toMatchObject({ reason: 'unavailable' });
     await expect(openComposerDraftDatabase({
