@@ -34,7 +34,7 @@ jobs:
             ruby: '3.4.13'
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:18
+        image: docker.io/library/postgres:18
         env:
           POSTGRES_PASSWORD: ci-only
         ports:
@@ -43,7 +43,7 @@ jobs:
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 12
       redis:
-        image: public.ecr.aws/docker/library/redis:8
+        image: docker.io/library/redis:8
         ports:
           - 6379/tcp
         options: >-
