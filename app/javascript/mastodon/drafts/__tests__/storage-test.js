@@ -386,10 +386,10 @@ describe('composer draft storage', () => {
 
     await expect(openComposerDraftDatabase(factory, { enableServerSync: false })).resolves.toBe(db);
     expect(opened).toEqual([['fedibird-composer-drafts']]);
-    expect([...names]).toEqual(['drafts']);
+    expect(Array.from(names)).toEqual(['drafts']);
     await expect(openComposerDraftDatabase(factory)).resolves.toBe(db);
     expect(opened[1]).toEqual(['fedibird-composer-drafts', 2]);
-    expect([...names]).toEqual(['drafts', 'sync']);
+    expect(Array.from(names)).toEqual(['drafts', 'sync']);
   });
 
   it('uses the versionless open for a local-only backend, keeping explicit sync on v2', async () => {
