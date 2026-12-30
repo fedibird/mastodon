@@ -8,7 +8,6 @@ class Api::V1::Timelines::PublicController < Api::BaseController
   around_action :measure_profile_cache, only: :show
 
   def show
-    cache_if_unauthenticated!
     @statuses = load_statuses
 
     TimelineLinkLookups.for_page(@statuses, authenticated: current_user.present?, preload_emojis: anonymous_federated_page?) { render_statuses }
