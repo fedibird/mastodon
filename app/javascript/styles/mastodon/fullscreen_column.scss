@@ -263,6 +263,10 @@
     cursor: pointer;
   }
 
+  // Fixed reader controls and enlarged previews must stay in the viewport
+  // when the media scroller is several pages down.
+  &__stream[data-appearance='media'] .scrollable { contain: none; }
+
   &__stream[data-appearance='normal'] { --column-maximum: 670px; }
   &__stream[data-appearance='card'] { --column-maximum: 490px; }
 
@@ -355,6 +359,9 @@
     flex: var(--tile-ratio) 1 calc(var(--tile-ratio) * var(--thumb-width));
     max-width: 100%;
     width: min(100%, calc(var(--tile-ratio) * var(--thumb-width)));
+
+    // Keep Japanese ALT paragraphs readable even under a narrow portrait.
+    &:has(.fullscreen-alt p) { min-width: min(100%, 148px); }
   }
 
   &:not(&--read) .timeline-media-tile__open {
