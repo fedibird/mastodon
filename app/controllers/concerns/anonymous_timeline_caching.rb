@@ -17,6 +17,7 @@ module AnonymousTimelineCaching
 
   def render_timeline_page(cache, event, preload_emojis: false, skip_empty: false)
     page = cache&.read
+    ProfileCacheMetrics.counts&.record(:page, page) if cache
     ActiveSupport::Notifications.instrument(event, hit: page.present?) if cache
 
     if page
