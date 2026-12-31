@@ -325,7 +325,7 @@ describe('fullscreen source identity', () => {
     expect(publicTimeline.dataTimelineId).toBe('public:remote:bot');
   });
 
-  it('refuses to open from a mobile layout and does not rewrite settings', () => {
+  it('opens a supported mobile column without rewriting settings', () => {
     const state = settingsState().setIn(['meta', 'layout'], 'mobile');
     const actions = [];
     const viewId = openFullscreenColumn({ layoutScope: 'home' })(
@@ -333,7 +333,20 @@ describe('fullscreen source identity', () => {
       () => state,
     );
 
-    expect(viewId).toBeNull();
+    expect(viewId).toEqual(expect.any(String));
+    expect(actions).toEqual([expect.objectContaining({
+      type: 'FULLSCREEN_COLUMN_OPEN',
+      viewId,
+      source: expect.objectContaining({ dataTimelineId: 'home' }),
+    })]);
+    closeFullscreenColumn();
+  });
+
+  it('still rejects unsupported mobile columns', () => {
+    const state = settingsState().setIn(['meta', 'layout'], 'mobile');
+    const actions = [];
+    const open = openFullscreenColumn({ layoutScope: 'unsupported' });
+    expect(open(action => actions.push(action), () => state)).toBeNull();
     expect(actions).toEqual([]);
   });
 });

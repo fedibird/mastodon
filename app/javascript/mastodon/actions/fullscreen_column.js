@@ -51,10 +51,6 @@ export function openFullscreenColumn (input = {}) {
   return (dispatch, getState) => {
     const state = getState();
 
-    if (state.getIn(['meta', 'layout']) === 'mobile') {
-      return null;
-    }
-
     const source = resolveFullscreenSource(state, {
       ...input,
       pathname: stripRouterBasename(input.pathname || (typeof window !== 'undefined' ? window.location.pathname : '')),

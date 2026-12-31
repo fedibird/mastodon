@@ -38,7 +38,6 @@ const mapStateToProps = (state) => {
 
   return {
     session,
-    layout: state.getIn(['meta', 'layout']),
     postingContext,
     postingContextAccountId,
     modalOpen: !!(modalStack && modalStack.size),
@@ -54,7 +53,6 @@ class FullscreenColumnHost extends React.PureComponent {
   static propTypes = {
     dispatch: PropTypes.func.isRequired,
     session: ImmutablePropTypes.map,
-    layout: PropTypes.string,
     postingContext: PropTypes.object,
     postingContextAccountId: PropTypes.string,
     modalOpen: PropTypes.bool,
@@ -70,11 +68,6 @@ class FullscreenColumnHost extends React.PureComponent {
   }
 
   componentDidUpdate (prevProps) {
-    if (prevProps.layout !== 'mobile' && this.props.layout === 'mobile' && this.props.session) {
-      this.props.dispatch(closeFullscreenColumn());
-      return;
-    }
-
     if (prevProps.session === this.props.session) {
       return;
     }
