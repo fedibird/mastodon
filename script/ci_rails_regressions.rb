@@ -45,6 +45,7 @@ files = %w(
   spec/lib/request_pool_spec.rb
   spec/lib/request_spec.rb
   spec/lib/request_transport_spec.rb
+  spec/lib/http_uri_error_compatibility_spec.rb
   spec/lib/connection_pool/shared_connection_pool_spec.rb
   spec/lib/mastodon/premailer_stylesheet_spec.rb
   spec/lib/mastodon/sidekiq7_timestamps_spec.rb

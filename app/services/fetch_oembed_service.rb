@@ -51,7 +51,7 @@ class FetchOEmbedService
     end
 
     cache_endpoint!
-  rescue Addressable::URI::InvalidURIError
+  rescue Addressable::URI::InvalidURIError, HTTP::URI::InvalidError
     @endpoint_url = nil
   end
 
