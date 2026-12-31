@@ -1,5 +1,10 @@
 import { normalizeTimelineLayout, timelineFlowColumnsForWidth } from './timeline_layout';
 
+export const isFullscreenColumnEnabled = state => {
+  const layout = state.getIn(['meta', 'layout']);
+  return layout === 'single-column' || layout === 'multi-column' || state.getIn(['meta', 'enable_fullscreen_all_layouts']) === true;
+};
+
 export const FULLSCREEN_SCALES = {
   small: 1,
   medium: 1.25,

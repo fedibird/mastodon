@@ -108,6 +108,7 @@ ja:
         setting_emoji_size_middle: 中
         setting_emoji_size_standard: 標準
         setting_enable_empty_column: 最後のカラムを初期状態で非表示にし、任意に閉じられるようにします
+        setting_enable_fullscreen_all_layouts: 画面幅が630px以下でもカラムをフルスクリーンで開けます。オフの場合は631px以上でのみ利用できます。
         setting_enable_federated_timeline: 連合タイムラインを有効にします（デフォルト）
         setting_enable_limited_timeline: フォロワー限定・サークル・ダイレクトメッセージを表示する限定ホームを有効にします
         setting_enable_local_timeline: ローカルタイムラインを有効にします（デフォルト）
@@ -395,6 +396,7 @@ ja:
         setting_emoji_size_in_other: その他
         setting_emoji_size_in_single: 単独
         setting_enable_empty_column: 最終カラムを閉じられるようにする
+        setting_enable_fullscreen_all_layouts: すべての環境でフルスクリーン表示を有効にする
         setting_enable_federated_timeline: 連合タイムラインを有効にする
         setting_enable_limited_timeline: 限定ホームを有効にする
         setting_enable_local_timeline: ローカルタイムラインを有効にする

@@ -9,7 +9,7 @@ import { enableEmptyColumn, defaultColumnWidth } from 'mastodon/initial_state';
 import { changeTimelineLayout } from 'mastodon/actions/columns';
 import { openFullscreenColumn } from 'mastodon/actions/fullscreen_column';
 import { columnWidthForCardLayout, readTimelineLayout, TIMELINE_LAYOUT_OPTIONS } from 'mastodon/utils/timeline_layout';
-import { captureVisibleStatusId, rememberFullscreenOpener } from 'mastodon/utils/fullscreen_column';
+import { captureVisibleStatusId, isFullscreenColumnEnabled, rememberFullscreenOpener } from 'mastodon/utils/fullscreen_column';
 import { fullscreenScopeSupported } from 'mastodon/features/fullscreen_column/sources';
 import { FullscreenColumnContext } from 'mastodon/features/fullscreen_column/context';
 
@@ -37,6 +37,7 @@ const column_width_message = [
 ];
 
 const mapStateToProps = (state, { columnWidth, columnId, layoutScope }) => ({
+  fullscreenEnabled: isFullscreenColumnEnabled(state),
   columnWidth: columnWidth ?? defaultColumnWidth,
   layoutMode: layoutScope === 'account' && readTimelineLayout(state, columnId, layoutScope) === 'media'
     ? 'normal' : readTimelineLayout(state, columnId, layoutScope),
@@ -72,6 +73,7 @@ class ColumnHeader extends React.PureComponent {
     columnId: PropTypes.string,
     layoutMode: PropTypes.string,
     dispatch: PropTypes.func,
+    fullscreenEnabled: PropTypes.bool.isRequired,
     fullscreenKind: PropTypes.string,
     fullscreenParams: PropTypes.object,
   };
@@ -243,7 +245,7 @@ class ColumnHeader extends React.PureComponent {
   }
 
   renderHeader (fullscreenColumn) {
-    const { title, icon, active, children, pinned, multiColumn, extraButton, showBackButton, intl: { formatMessage }, placeholder, appendContent, collapseIssues, columnWidth, columnId, layoutScope, layoutMode, fullscreenKind } = this.props;
+    const { title, icon, active, children, pinned, multiColumn, extraButton, showBackButton, intl: { formatMessage }, placeholder, appendContent, collapseIssues, columnWidth, columnId, layoutScope, layoutMode, fullscreenEnabled, fullscreenKind } = this.props;
     const { collapsed, animating } = this.state;
 
     const wrapperClassName = classNames('column-header__wrapper', {
@@ -385,7 +387,7 @@ class ColumnHeader extends React.PureComponent {
           <div className='column-header__buttons'>
             {hasTitle && backButton}
             {extraButton}
-            {!fullscreenColumn && fullscreenScopeSupported(layoutScope, fullscreenKind) && (
+            {!fullscreenColumn && fullscreenEnabled && fullscreenScopeSupported(layoutScope, fullscreenKind) && (
               <button
                 type='button'
                 className='column-header__button'

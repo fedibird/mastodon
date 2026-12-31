@@ -17,9 +17,9 @@ meta:
   purpose: P1-0 audit catalog for a future Settings Service reader and schema. Not
     loaded by production.
   stats:
-    entries: 282
+    entries: 283
     by_disposition:
-      candidate_general: 136
+      candidate_general: 137
       candidate_high_risk: 29
       client: 21
       derived: 3
@@ -30,17 +30,17 @@ meta:
     by_audit_status:
       inferred: 23
       unresolved: 3
-      verified: 256
+      verified: 257
     by_owner:
       account: 16
       client: 21
       excluded: 12
       site: 59
-      user: 174
+      user: 175
     open_questions: 6
     form_inputs:
       appearance:
-        active: 52
+        active: 53
         commented: 0
         conditional: 0
       notifications:
@@ -105,7 +105,7 @@ entries:
   - app/lib/user_settings_decorator.rb:44
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:114
+  - app/views/settings/preferences/appearance/show.html.haml:117
   - app/serializers/initial_state_serializer.rb:103
   - app/javascript/mastodon/initial_state.js:29
   audit_status: verified
@@ -245,7 +245,7 @@ entries:
   - app/lib/user_settings_decorator.rb:48
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:64
+  - app/views/settings/preferences/appearance/show.html.haml:67
   - app/serializers/initial_state_serializer.rb:52
   - app/javascript/mastodon/initial_state.js:10
   audit_status: verified
@@ -353,7 +353,7 @@ entries:
   - app/lib/user_settings_decorator.rb:50
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:65
+  - app/views/settings/preferences/appearance/show.html.haml:68
   - app/serializers/initial_state_serializer.rb:54
   - app/javascript/mastodon/initial_state.js:12
   audit_status: verified
@@ -407,7 +407,7 @@ entries:
   - app/lib/user_settings_decorator.rb:51
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:66
+  - app/views/settings/preferences/appearance/show.html.haml:69
   - app/serializers/initial_state_serializer.rb:55
   - app/javascript/mastodon/initial_state.js:13
   audit_status: verified
@@ -458,7 +458,7 @@ entries:
   - app/lib/user_settings_decorator.rb:41
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:110
+  - app/views/settings/preferences/appearance/show.html.haml:113
   - app/serializers/initial_state_serializer.rb:49
   - app/javascript/mastodon/initial_state.js:26
   audit_status: verified
@@ -506,7 +506,7 @@ entries:
   - app/lib/user_settings_decorator.rb:97
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:77
+  - app/views/settings/preferences/appearance/show.html.haml:80
   - app/helpers/application_helper.rb:166
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -553,7 +553,7 @@ entries:
   - app/lib/user_settings_decorator.rb:67
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:88
+  - app/views/settings/preferences/appearance/show.html.haml:91
   - app/serializers/initial_state_serializer.rb:70
   - app/javascript/mastodon/initial_state.js:55
   audit_status: verified
@@ -707,7 +707,7 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:93
-  - app/lib/user_settings_decorator.rb:168
+  - app/lib/user_settings_decorator.rb:169
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:41
@@ -752,7 +752,7 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:94
-  - app/lib/user_settings_decorator.rb:169
+  - app/lib/user_settings_decorator.rb:170
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:42
@@ -802,7 +802,7 @@ entries:
   - app/lib/user_settings_decorator.rb:68
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:112
+  - app/views/settings/preferences/appearance/show.html.haml:115
   - app/serializers/initial_state_serializer.rb:73
   - app/javascript/mastodon/initial_state.js:59
   audit_status: verified
@@ -847,12 +847,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:158
-  - app/lib/user_settings_decorator.rb:100
+  - config/settings.yml:159
+  - app/lib/user_settings_decorator.rb:101
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:140
-  - app/serializers/initial_state_serializer.rb:122
+  - app/serializers/initial_state_serializer.rb:123
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group boolean. Getter is delegated to ScopedSettings with
@@ -896,11 +896,11 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:97
-  - app/lib/user_settings_decorator.rb:167
+  - app/lib/user_settings_decorator.rb:168
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:58
-  - app/serializers/initial_state_serializer.rb:112
+  - app/serializers/initial_state_serializer.rb:113
   - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -951,13 +951,13 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:91
-  - app/lib/user_settings_decorator.rb:165
+  - app/lib/user_settings_decorator.rb:166
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:39
-  - app/serializers/initial_state_serializer.rb:107
+  - app/serializers/initial_state_serializer.rb:108
   - app/javascript/mastodon/initial_state.js:8
   - app/helpers/accounts_helper.rb:130
   audit_status: verified
@@ -1009,7 +1009,7 @@ entries:
   - app/lib/user_settings_decorator.rb:65
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:87
+  - app/views/settings/preferences/appearance/show.html.haml:90
   - app/serializers/initial_state_serializer.rb:68
   - app/javascript/mastodon/initial_state.js:53
   - app/javascript/mastodon/components/status.js:1089
@@ -1066,7 +1066,7 @@ entries:
   - app/lib/user_settings_decorator.rb:64
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:82
+  - app/views/settings/preferences/appearance/show.html.haml:85
   - app/serializers/initial_state_serializer.rb:67
   - app/javascript/mastodon/initial_state.js:52
   audit_status: verified
@@ -1111,12 +1111,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:161
-  - app/lib/user_settings_decorator.rb:177
+  - config/settings.yml:162
+  - app/lib/user_settings_decorator.rb:178
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:56
-  - app/serializers/initial_state_serializer.rb:124
+  - app/views/settings/preferences/appearance/show.html.haml:59
+  - app/serializers/initial_state_serializer.rb:125
   - app/javascript/mastodon/initial_state.js:90
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -1159,12 +1159,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:163
-  - app/lib/user_settings_decorator.rb:179
+  - config/settings.yml:164
+  - app/lib/user_settings_decorator.rb:180
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:83
-  - app/serializers/initial_state_serializer.rb:206
+  - app/serializers/initial_state_serializer.rb:207
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -1203,12 +1203,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:162
-  - app/lib/user_settings_decorator.rb:178
+  - config/settings.yml:163
+  - app/lib/user_settings_decorator.rb:179
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:79
-  - app/serializers/initial_state_serializer.rb:205
+  - app/serializers/initial_state_serializer.rb:206
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -1261,9 +1261,9 @@ entries:
   configured_vs_effective: distinct
   form_status: active
   source_refs:
-  - app/lib/user_settings_decorator.rb:155
+  - app/lib/user_settings_decorator.rb:156
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/controllers/api/v1/accounts/credentials_controller.rb:30
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
@@ -1324,14 +1324,14 @@ entries:
   configured_vs_effective: distinct
   form_status: active
   source_refs:
-  - app/lib/user_settings_decorator.rb:154
+  - app/lib/user_settings_decorator.rb:155
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/controllers/api/v1/accounts/credentials_controller.rb:30
   - app/models/user.rb:334
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:66
-  - app/serializers/initial_state_serializer.rb:201
+  - app/serializers/initial_state_serializer.rb:202
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is an override on User and is not the
@@ -1373,12 +1373,12 @@ entries:
   configured_vs_effective: distinct
   form_status: active
   source_refs:
-  - config/settings.yml:159
-  - app/lib/user_settings_decorator.rb:176
+  - config/settings.yml:160
+  - app/lib/user_settings_decorator.rb:177
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:88
-  - app/serializers/initial_state_serializer.rb:227
+  - app/serializers/initial_state_serializer.rb:228
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -1438,12 +1438,12 @@ entries:
   - config/settings.yml:19
   - app/lib/user_settings_decorator.rb:34
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/controllers/api/v1/accounts/credentials_controller.rb:30
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:72
-  - app/serializers/initial_state_serializer.rb:203
+  - app/serializers/initial_state_serializer.rb:204
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group boolean. Getter is delegated to ScopedSettings with
@@ -1489,7 +1489,7 @@ entries:
   - app/lib/user_settings_decorator.rb:42
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:111
+  - app/views/settings/preferences/appearance/show.html.haml:114
   - app/serializers/initial_state_serializer.rb:50
   - app/javascript/mastodon/initial_state.js:27
   audit_status: verified
@@ -1541,7 +1541,7 @@ entries:
   - app/lib/user_settings_decorator.rb:46
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:116
+  - app/views/settings/preferences/appearance/show.html.haml:119
   - app/serializers/initial_state_serializer.rb:105
   - app/javascript/mastodon/initial_state.js:31
   audit_status: verified
@@ -1588,12 +1588,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:175
-  - app/lib/user_settings_decorator.rb:109
+  - config/settings.yml:176
+  - app/lib/user_settings_decorator.rb:110
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/safety/show.html.haml:50
-  - app/serializers/initial_state_serializer.rb:134
+  - app/serializers/initial_state_serializer.rb:135
   - app/javascript/mastodon/initial_state.js:102
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -1639,12 +1639,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:208
-  - app/lib/user_settings_decorator.rb:140
+  - config/settings.yml:209
+  - app/lib/user_settings_decorator.rb:141
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:66
-  - app/serializers/initial_state_serializer.rb:161
+  - app/serializers/initial_state_serializer.rb:162
   - app/javascript/mastodon/initial_state.js:134
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -1690,12 +1690,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:171
-  - app/lib/user_settings_decorator.rb:106
+  - config/settings.yml:172
+  - app/lib/user_settings_decorator.rb:107
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/safety/show.html.haml:38
-  - app/serializers/initial_state_serializer.rb:130
+  - app/serializers/initial_state_serializer.rb:131
   - app/javascript/mastodon/initial_state.js:99
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -1742,12 +1742,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:174
-  - app/lib/user_settings_decorator.rb:108
+  - config/settings.yml:175
+  - app/lib/user_settings_decorator.rb:109
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/safety/show.html.haml:47
-  - app/serializers/initial_state_serializer.rb:133
+  - app/serializers/initial_state_serializer.rb:134
   - app/javascript/mastodon/initial_state.js:101
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -1793,12 +1793,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:172
-  - app/lib/user_settings_decorator.rb:107
+  - config/settings.yml:173
+  - app/lib/user_settings_decorator.rb:108
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/safety/show.html.haml:41
-  - app/serializers/initial_state_serializer.rb:131
+  - app/serializers/initial_state_serializer.rb:132
   - app/javascript/mastodon/initial_state.js:100
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -1845,12 +1845,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:169
-  - app/lib/user_settings_decorator.rb:104
+  - config/settings.yml:170
+  - app/lib/user_settings_decorator.rb:105
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/safety/show.html.haml:32
-  - app/serializers/initial_state_serializer.rb:128
+  - app/serializers/initial_state_serializer.rb:129
   - app/javascript/mastodon/initial_state.js:97
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -1902,7 +1902,7 @@ entries:
   - app/lib/user_settings_decorator.rb:91
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:74
+  - app/views/settings/preferences/appearance/show.html.haml:77
   - app/serializers/initial_state_serializer.rb:93
   - app/javascript/mastodon/initial_state.js:79
   - app/helpers/accounts_helper.rb:130
@@ -1951,12 +1951,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:164
-  - app/lib/user_settings_decorator.rb:102
+  - config/settings.yml:165
+  - app/lib/user_settings_decorator.rb:103
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/safety/show.html.haml:53
-  - app/serializers/initial_state_serializer.rb:125
+  - app/serializers/initial_state_serializer.rb:126
   - app/javascript/mastodon/initial_state.js:94
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2052,12 +2052,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:165
-  - app/lib/user_settings_decorator.rb:103
+  - config/settings.yml:166
+  - app/lib/user_settings_decorator.rb:104
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/safety/show.html.haml:15
-  - app/serializers/initial_state_serializer.rb:126
+  - app/serializers/initial_state_serializer.rb:127
   - app/javascript/mastodon/initial_state.js:95
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2103,12 +2103,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:178
-  - app/lib/user_settings_decorator.rb:110
+  - config/settings.yml:179
+  - app/lib/user_settings_decorator.rb:111
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:146
-  - app/serializers/initial_state_serializer.rb:135
+  - app/serializers/initial_state_serializer.rb:136
   - app/javascript/mastodon/initial_state.js:103
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2154,12 +2154,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:173
-  - app/lib/user_settings_decorator.rb:111
+  - config/settings.yml:174
+  - app/lib/user_settings_decorator.rb:112
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/safety/show.html.haml:44
-  - app/serializers/initial_state_serializer.rb:132
+  - app/serializers/initial_state_serializer.rb:133
   - app/javascript/mastodon/initial_state.js:104
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2209,7 +2209,7 @@ entries:
   - app/lib/user_settings_decorator.rb:54
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:68
+  - app/views/settings/preferences/appearance/show.html.haml:71
   - app/serializers/initial_state_serializer.rb:59
   - app/javascript/mastodon/initial_state.js:58
   audit_status: verified
@@ -2256,12 +2256,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:170
-  - app/lib/user_settings_decorator.rb:105
+  - config/settings.yml:171
+  - app/lib/user_settings_decorator.rb:106
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/safety/show.html.haml:35
-  - app/serializers/initial_state_serializer.rb:129
+  - app/serializers/initial_state_serializer.rb:130
   - app/javascript/mastodon/initial_state.js:98
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2308,10 +2308,10 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:34
-  - app/lib/user_settings_decorator.rb:159
+  - app/lib/user_settings_decorator.rb:160
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:129
+  - app/views/settings/preferences/appearance/show.html.haml:132
   - app/serializers/initial_state_serializer.rb:56
   - app/javascript/mastodon/initial_state.js:14
   audit_status: verified
@@ -2366,14 +2366,14 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:221
-  - app/lib/user_settings_decorator.rb:145
+  - config/settings.yml:222
+  - app/lib/user_settings_decorator.rb:146
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:79
-  - app/serializers/initial_state_serializer.rb:166
+  - app/serializers/initial_state_serializer.rb:167
   - app/javascript/mastodon/initial_state.js:141
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2423,12 +2423,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:223
-  - app/lib/user_settings_decorator.rb:146
+  - config/settings.yml:224
+  - app/lib/user_settings_decorator.rb:147
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:85
-  - app/serializers/initial_state_serializer.rb:167
+  - app/serializers/initial_state_serializer.rb:168
   - app/javascript/mastodon/initial_state.js:142
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2469,8 +2469,8 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:226
-  - app/lib/user_settings_decorator.rb:147
+  - config/settings.yml:227
+  - app/lib/user_settings_decorator.rb:148
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:83
@@ -2510,8 +2510,8 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:228
-  - app/lib/user_settings_decorator.rb:148
+  - config/settings.yml:229
+  - app/lib/user_settings_decorator.rb:149
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:84
@@ -2564,14 +2564,14 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:217
-  - app/lib/user_settings_decorator.rb:144
+  - config/settings.yml:218
+  - app/lib/user_settings_decorator.rb:145
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:78
-  - app/serializers/initial_state_serializer.rb:165
+  - app/serializers/initial_state_serializer.rb:166
   - app/javascript/mastodon/initial_state.js:140
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2629,14 +2629,14 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:212
-  - app/lib/user_settings_decorator.rb:142
+  - config/settings.yml:213
+  - app/lib/user_settings_decorator.rb:143
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:67
-  - app/serializers/initial_state_serializer.rb:163
+  - app/serializers/initial_state_serializer.rb:164
   - app/javascript/mastodon/initial_state.js:137
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2693,14 +2693,14 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:215
-  - app/lib/user_settings_decorator.rb:143
+  - config/settings.yml:216
+  - app/lib/user_settings_decorator.rb:144
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:68
-  - app/serializers/initial_state_serializer.rb:164
+  - app/serializers/initial_state_serializer.rb:165
   - app/javascript/mastodon/initial_state.js:138
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2758,14 +2758,14 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:235
-  - app/lib/user_settings_decorator.rb:149
+  - config/settings.yml:236
+  - app/lib/user_settings_decorator.rb:150
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:75
-  - app/serializers/initial_state_serializer.rb:174
+  - app/serializers/initial_state_serializer.rb:175
   - app/javascript/mastodon/initial_state.js:145
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2824,14 +2824,14 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: conditional
   source_refs:
-  - config/settings.yml:210
-  - app/lib/user_settings_decorator.rb:141
+  - config/settings.yml:211
+  - app/lib/user_settings_decorator.rb:142
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:72
-  - app/serializers/initial_state_serializer.rb:162
+  - app/serializers/initial_state_serializer.rb:163
   - app/javascript/mastodon/initial_state.js:136
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2878,12 +2878,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:230
-  - app/lib/user_settings_decorator.rb:157
+  - config/settings.yml:231
+  - app/lib/user_settings_decorator.rb:158
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:82
-  - app/serializers/initial_state_serializer.rb:173
+  - app/serializers/initial_state_serializer.rb:174
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -2933,12 +2933,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:168
-  - app/lib/user_settings_decorator.rb:156
+  - config/settings.yml:169
+  - app/lib/user_settings_decorator.rb:157
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/safety/show.html.haml:29
-  - app/serializers/initial_state_serializer.rb:127
+  - app/serializers/initial_state_serializer.rb:128
   - app/javascript/mastodon/initial_state.js:96
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -2989,11 +2989,11 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:98
-  - app/lib/user_settings_decorator.rb:170
+  - app/lib/user_settings_decorator.rb:171
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:19
-  - app/serializers/initial_state_serializer.rb:113
+  - app/serializers/initial_state_serializer.rb:114
   - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -3035,11 +3035,11 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:101
-  - app/lib/user_settings_decorator.rb:173
+  - app/lib/user_settings_decorator.rb:174
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:30
-  - app/serializers/initial_state_serializer.rb:116
+  - app/serializers/initial_state_serializer.rb:117
   - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -3081,11 +3081,11 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:100
-  - app/lib/user_settings_decorator.rb:172
+  - app/lib/user_settings_decorator.rb:173
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:28
-  - app/serializers/initial_state_serializer.rb:115
+  - app/serializers/initial_state_serializer.rb:116
   - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -3127,11 +3127,11 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:102
-  - app/lib/user_settings_decorator.rb:174
+  - app/lib/user_settings_decorator.rb:175
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:32
-  - app/serializers/initial_state_serializer.rb:117
+  - app/serializers/initial_state_serializer.rb:118
   - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -3173,11 +3173,11 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:99
-  - app/lib/user_settings_decorator.rb:171
+  - app/lib/user_settings_decorator.rb:172
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:26
-  - app/serializers/initial_state_serializer.rb:114
+  - app/serializers/initial_state_serializer.rb:115
   - app/helpers/accounts_helper.rb:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -3224,7 +3224,7 @@ entries:
   - app/lib/user_settings_decorator.rb:98
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:53
+  - app/views/settings/preferences/appearance/show.html.haml:56
   - app/serializers/initial_state_serializer.rb:106
   - app/javascript/mastodon/initial_state.js:88
   audit_status: verified
@@ -3287,6 +3287,52 @@ entries:
     6 import sites. Redux meta also receives the value on hydrate, but scanned selectors
     do not read it from state.meta. Changing the stored value does not by itself update
     the open WebUI.'
+- key: user.enable_fullscreen_all_layouts
+  category: appearance
+  owner: user
+  disposition: candidate_general
+  storage: settings(thing_type=User,thing_id=users.id,var=enable_fullscreen_all_layouts)
+    YAML text; default from config/settings.yml via ScopedSettings, except theme and
+    noindex which fall back to the unscoped Setting row
+  legacy_keys:
+    settings_var: enable_fullscreen_all_layouts
+    getter: setting_enable_fullscreen_all_layouts
+    form: setting_enable_fullscreen_all_layouts
+    initial_state_meta: enable_fullscreen_all_layouts
+  raw_type: boolean
+  effective_type: boolean
+  default_source: config/settings.yml defaults.enable_fullscreen_all_layouts=false
+    (boolean)
+  read_sources:
+  - InitialState meta via setting_*
+  - Rails preferences form getter
+  write_sources:
+  - rails preferences update (appearance)
+  normalization: ActiveModel::Type::Boolean on write. Simple Form sends 0 or 1. Read
+    returns the stored YAML boolean or the YAML default. No integer cast; INTEGER_KEYS
+    is empty.
+  availability: user preference
+  read_policy: general
+  write_policy: general
+  side_effects:
+  - settings row update and Rails.cache.write in ScopedSettings#[]=
+  apply_hint: reinitialize
+  client_reference:
+  - redux_meta
+  configured_vs_effective: effective_is_stored_or_yaml_default
+  form_status: active
+  source_refs:
+  - config/settings.yml:157
+  - app/lib/user_settings_decorator.rb:99
+  - app/models/user.rb:166
+  - app/controllers/settings/preferences_controller.rb:47
+  - app/views/settings/preferences/appearance/show.html.haml:53
+  - app/serializers/initial_state_serializer.rb:107
+  - app/javascript/mastodon/utils/fullscreen_column.js:5
+  audit_status: verified
+  notes: 'Recommendation only: read_policy and write_policy are not an approved API
+    contract. Decorator group boolean. Getter is delegated to ScopedSettings with
+    prefix setting. Changing the stored value does not by itself update the open WebUI.'
 - key: user.enable_limited_timeline
   category: timelines
   owner: user
@@ -3545,9 +3591,9 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:89
-  - app/lib/user_settings_decorator.rb:163
+  - app/lib/user_settings_decorator.rb:164
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:98
   - app/serializers/initial_state_serializer.rb:95
@@ -3599,12 +3645,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: conditional
   source_refs:
-  - config/settings.yml:206
-  - app/lib/user_settings_decorator.rb:138
+  - config/settings.yml:207
+  - app/lib/user_settings_decorator.rb:139
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:189
-  - app/serializers/initial_state_serializer.rb:159
+  - app/serializers/initial_state_serializer.rb:160
   - app/javascript/mastodon/initial_state.js:132
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -3652,12 +3698,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: conditional
   source_refs:
-  - config/settings.yml:207
-  - app/lib/user_settings_decorator.rb:139
+  - config/settings.yml:208
+  - app/lib/user_settings_decorator.rb:140
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:193
-  - app/serializers/initial_state_serializer.rb:160
+  - app/serializers/initial_state_serializer.rb:161
   - app/javascript/mastodon/initial_state.js:133
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -3757,11 +3803,11 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:104
-  - app/lib/user_settings_decorator.rb:119
+  - app/lib/user_settings_decorator.rb:120
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:35
-  - app/serializers/initial_state_serializer.rb:119
+  - app/serializers/initial_state_serializer.rb:120
   - app/javascript/mastodon/initial_state.js:92
   - app/helpers/accounts_helper.rb:130
   audit_status: verified
@@ -3811,11 +3857,11 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:105
-  - app/lib/user_settings_decorator.rb:120
+  - app/lib/user_settings_decorator.rb:121
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:51
-  - app/serializers/initial_state_serializer.rb:120
+  - app/serializers/initial_state_serializer.rb:121
   - app/javascript/mastodon/initial_state.js:93
   - app/helpers/accounts_helper.rb:130
   audit_status: verified
@@ -3868,7 +3914,7 @@ entries:
   - app/lib/user_settings_decorator.rb:52
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:135
+  - app/views/settings/preferences/appearance/show.html.haml:138
   - app/serializers/initial_state_serializer.rb:57
   - app/javascript/mastodon/initial_state.js:19
   audit_status: verified
@@ -3970,7 +4016,7 @@ entries:
   - app/lib/user_settings_decorator.rb:35
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:104
+  - app/views/settings/preferences/appearance/show.html.haml:107
   - app/serializers/initial_state_serializer.rb:43
   - app/javascript/mastodon/initial_state.js:20
   audit_status: verified
@@ -4021,7 +4067,7 @@ entries:
   - app/lib/user_settings_decorator.rb:39
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:106
+  - app/views/settings/preferences/appearance/show.html.haml:109
   - app/serializers/initial_state_serializer.rb:47
   - app/javascript/mastodon/initial_state.js:24
   audit_status: verified
@@ -4069,7 +4115,7 @@ entries:
   - app/lib/user_settings_decorator.rb:96
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:76
+  - app/views/settings/preferences/appearance/show.html.haml:79
   - app/helpers/application_helper.rb:165
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4113,7 +4159,7 @@ entries:
   - app/lib/user_settings_decorator.rb:95
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:75
+  - app/views/settings/preferences/appearance/show.html.haml:78
   - app/helpers/application_helper.rb:164
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4157,12 +4203,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:157
-  - app/lib/user_settings_decorator.rb:99
+  - config/settings.yml:158
+  - app/lib/user_settings_decorator.rb:100
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:198
-  - app/serializers/initial_state_serializer.rb:121
+  - app/serializers/initial_state_serializer.rb:122
   - app/javascript/mastodon/initial_state.js:112
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4210,12 +4256,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:179
-  - app/lib/user_settings_decorator.rb:112
+  - config/settings.yml:180
+  - app/lib/user_settings_decorator.rb:113
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:149
-  - app/serializers/initial_state_serializer.rb:136
+  - app/serializers/initial_state_serializer.rb:137
   - app/javascript/mastodon/initial_state.js:105
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4307,12 +4353,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:195
-  - app/lib/user_settings_decorator.rb:127
+  - config/settings.yml:196
+  - app/lib/user_settings_decorator.rb:128
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:28
-  - app/serializers/initial_state_serializer.rb:150
+  - app/serializers/initial_state_serializer.rb:151
   - app/javascript/mastodon/initial_state.js:123
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4360,12 +4406,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:198
-  - app/lib/user_settings_decorator.rb:130
+  - config/settings.yml:199
+  - app/lib/user_settings_decorator.rb:131
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:37
-  - app/serializers/initial_state_serializer.rb:147
+  - app/serializers/initial_state_serializer.rb:148
   - app/javascript/mastodon/initial_state.js:120
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4456,12 +4502,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:194
-  - app/lib/user_settings_decorator.rb:126
+  - config/settings.yml:195
+  - app/lib/user_settings_decorator.rb:127
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:25
-  - app/serializers/initial_state_serializer.rb:149
+  - app/serializers/initial_state_serializer.rb:150
   - app/javascript/mastodon/initial_state.js:122
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4509,12 +4555,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:197
-  - app/lib/user_settings_decorator.rb:129
+  - config/settings.yml:198
+  - app/lib/user_settings_decorator.rb:130
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:34
-  - app/serializers/initial_state_serializer.rb:146
+  - app/serializers/initial_state_serializer.rb:147
   - app/javascript/mastodon/initial_state.js:119
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4561,12 +4607,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:199
-  - app/lib/user_settings_decorator.rb:131
+  - config/settings.yml:200
+  - app/lib/user_settings_decorator.rb:132
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:173
-  - app/serializers/initial_state_serializer.rb:152
+  - app/serializers/initial_state_serializer.rb:153
   - app/javascript/mastodon/initial_state.js:125
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4613,12 +4659,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:182
-  - app/lib/user_settings_decorator.rb:116
+  - config/settings.yml:183
+  - app/lib/user_settings_decorator.rb:117
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:140
-  - app/serializers/initial_state_serializer.rb:140
+  - app/views/settings/preferences/appearance/show.html.haml:143
+  - app/serializers/initial_state_serializer.rb:141
   - app/javascript/mastodon/initial_state.js:109
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4666,12 +4712,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:201
-  - app/lib/user_settings_decorator.rb:133
+  - config/settings.yml:202
+  - app/lib/user_settings_decorator.rb:134
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:48
-  - app/serializers/initial_state_serializer.rb:154
+  - app/serializers/initial_state_serializer.rb:155
   - app/javascript/mastodon/initial_state.js:127
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4719,12 +4765,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:202
-  - app/lib/user_settings_decorator.rb:134
+  - config/settings.yml:203
+  - app/lib/user_settings_decorator.rb:135
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:176
-  - app/serializers/initial_state_serializer.rb:155
+  - app/serializers/initial_state_serializer.rb:156
   - app/javascript/mastodon/initial_state.js:128
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4772,12 +4818,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:203
-  - app/lib/user_settings_decorator.rb:135
+  - config/settings.yml:204
+  - app/lib/user_settings_decorator.rb:136
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:179
-  - app/serializers/initial_state_serializer.rb:156
+  - app/serializers/initial_state_serializer.rb:157
   - app/javascript/mastodon/initial_state.js:129
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4825,12 +4871,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:204
-  - app/lib/user_settings_decorator.rb:136
+  - config/settings.yml:205
+  - app/lib/user_settings_decorator.rb:137
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:182
-  - app/serializers/initial_state_serializer.rb:157
+  - app/serializers/initial_state_serializer.rb:158
   - app/javascript/mastodon/initial_state.js:130
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4923,11 +4969,11 @@ entries:
   configured_vs_effective: unset_is_nil
   form_status: active
   source_refs:
-  - app/lib/user_settings_decorator.rb:114
+  - app/lib/user_settings_decorator.rb:115
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:155
-  - app/serializers/initial_state_serializer.rb:138
+  - app/serializers/initial_state_serializer.rb:139
   - app/javascript/mastodon/initial_state.js:107
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -4974,12 +5020,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:180
-  - app/lib/user_settings_decorator.rb:113
+  - config/settings.yml:181
+  - app/lib/user_settings_decorator.rb:114
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:152
-  - app/serializers/initial_state_serializer.rb:137
+  - app/serializers/initial_state_serializer.rb:138
   - app/javascript/mastodon/initial_state.js:106
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -5026,12 +5072,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:183
-  - app/lib/user_settings_decorator.rb:117
+  - config/settings.yml:184
+  - app/lib/user_settings_decorator.rb:118
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:143
-  - app/serializers/initial_state_serializer.rb:141
+  - app/views/settings/preferences/appearance/show.html.haml:146
+  - app/serializers/initial_state_serializer.rb:142
   - app/javascript/mastodon/initial_state.js:110
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -5078,12 +5124,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:181
-  - app/lib/user_settings_decorator.rb:115
+  - config/settings.yml:182
+  - app/lib/user_settings_decorator.rb:116
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:158
-  - app/serializers/initial_state_serializer.rb:139
+  - app/serializers/initial_state_serializer.rb:140
   - app/javascript/mastodon/initial_state.js:108
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -5130,12 +5176,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:200
-  - app/lib/user_settings_decorator.rb:132
+  - config/settings.yml:201
+  - app/lib/user_settings_decorator.rb:133
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:45
-  - app/serializers/initial_state_serializer.rb:153
+  - app/serializers/initial_state_serializer.rb:154
   - app/javascript/mastodon/initial_state.js:126
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -5182,12 +5228,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:205
-  - app/lib/user_settings_decorator.rb:137
+  - config/settings.yml:206
+  - app/lib/user_settings_decorator.rb:138
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:185
-  - app/serializers/initial_state_serializer.rb:158
+  - app/serializers/initial_state_serializer.rb:159
   - app/javascript/mastodon/initial_state.js:131
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -5279,12 +5325,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:193
-  - app/lib/user_settings_decorator.rb:125
+  - config/settings.yml:194
+  - app/lib/user_settings_decorator.rb:126
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:60
-  - app/serializers/initial_state_serializer.rb:148
+  - app/serializers/initial_state_serializer.rb:149
   - app/javascript/mastodon/initial_state.js:121
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -5332,12 +5378,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:196
-  - app/lib/user_settings_decorator.rb:128
+  - config/settings.yml:197
+  - app/lib/user_settings_decorator.rb:129
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:31
-  - app/serializers/initial_state_serializer.rb:151
+  - app/serializers/initial_state_serializer.rb:152
   - app/javascript/mastodon/initial_state.js:124
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -5384,12 +5430,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:184
-  - app/lib/user_settings_decorator.rb:118
+  - config/settings.yml:185
+  - app/lib/user_settings_decorator.rb:119
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:146
-  - app/serializers/initial_state_serializer.rb:142
+  - app/views/settings/preferences/appearance/show.html.haml:149
+  - app/serializers/initial_state_serializer.rb:143
   - app/javascript/mastodon/initial_state.js:111
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -5443,13 +5489,13 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:92
-  - app/lib/user_settings_decorator.rb:166
+  - app/lib/user_settings_decorator.rb:167
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:40
-  - app/serializers/initial_state_serializer.rb:111
+  - app/serializers/initial_state_serializer.rb:112
   - app/javascript/mastodon/initial_state.js:9
   - app/helpers/accounts_helper.rb:130
   audit_status: verified
@@ -5550,12 +5596,12 @@ entries:
   configured_vs_effective: type_may_diverge_after_form_save
   form_status: active
   source_refs:
-  - config/settings.yml:250
-  - app/lib/user_settings_decorator.rb:184
+  - config/settings.yml:251
+  - app/lib/user_settings_decorator.rb:185
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:88
-  - app/serializers/initial_state_serializer.rb:175
+  - app/serializers/initial_state_serializer.rb:176
   - app/javascript/mastodon/initial_state.js:149
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -5602,10 +5648,10 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:59
-  - app/lib/user_settings_decorator.rb:180
+  - app/lib/user_settings_decorator.rb:181
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:93
+  - app/views/settings/preferences/appearance/show.html.haml:96
   - app/serializers/initial_state_serializer.rb:71
   - app/javascript/mastodon/initial_state.js:56
   audit_status: verified
@@ -5656,10 +5702,10 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:60
-  - app/lib/user_settings_decorator.rb:181
+  - app/lib/user_settings_decorator.rb:182
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:94
+  - app/views/settings/preferences/appearance/show.html.haml:97
   - app/serializers/initial_state_serializer.rb:72
   - app/javascript/mastodon/initial_state.js:57
   audit_status: verified
@@ -5713,7 +5759,7 @@ entries:
   - app/lib/user_settings_decorator.rb:47
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:117
+  - app/views/settings/preferences/appearance/show.html.haml:120
   - app/serializers/initial_state_serializer.rb:51
   - app/javascript/mastodon/initial_state.js:32
   audit_status: verified
@@ -5762,9 +5808,9 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:86
-  - app/lib/user_settings_decorator.rb:162
+  - app/lib/user_settings_decorator.rb:163
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:94
@@ -5861,10 +5907,10 @@ entries:
   form_status: absent
   source_refs:
   - config/settings.yml:103
-  - app/lib/user_settings_decorator.rb:175
+  - app/lib/user_settings_decorator.rb:176
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/serializers/initial_state_serializer.rb:118
+  - app/serializers/initial_state_serializer.rb:119
   - app/javascript/mastodon/initial_state.js:91
   - app/helpers/accounts_helper.rb:130
   audit_status: verified
@@ -5966,7 +6012,7 @@ entries:
   - app/lib/user_settings_decorator.rb:43
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:113
+  - app/views/settings/preferences/appearance/show.html.haml:116
   - app/serializers/initial_state_serializer.rb:102
   - app/javascript/mastodon/initial_state.js:28
   audit_status: verified
@@ -6011,11 +6057,11 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:176
-  - app/lib/user_settings_decorator.rb:182
+  - config/settings.yml:177
+  - app/lib/user_settings_decorator.rb:183
   - app/models/user.rb:166
   - app/views/settings/preferences/safety/show.html.haml:58
-  - app/serializers/initial_state_serializer.rb:207
+  - app/serializers/initial_state_serializer.rb:208
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -6056,12 +6102,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:177
-  - app/lib/user_settings_decorator.rb:183
+  - config/settings.yml:178
+  - app/lib/user_settings_decorator.rb:184
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/safety/show.html.haml:61
-  - app/serializers/initial_state_serializer.rb:208
+  - app/serializers/initial_state_serializer.rb:209
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -6112,10 +6158,10 @@ entries:
   - config/settings.yml:41
   - app/lib/user_settings_decorator.rb:53
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:67
+  - app/views/settings/preferences/appearance/show.html.haml:70
   - app/serializers/initial_state_serializer.rb:58
   - app/javascript/mastodon/initial_state.js:7
   - app/helpers/application_helper.rb:162
@@ -6258,7 +6304,7 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:96
-  - app/lib/user_settings_decorator.rb:150
+  - app/lib/user_settings_decorator.rb:151
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:43
@@ -6516,12 +6562,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:160
-  - app/lib/user_settings_decorator.rb:101
+  - config/settings.yml:161
+  - app/lib/user_settings_decorator.rb:102
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:143
-  - app/serializers/initial_state_serializer.rb:123
+  - app/serializers/initial_state_serializer.rb:124
   - app/javascript/mastodon/initial_state.js:89
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -6832,13 +6878,13 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:38
-  - app/lib/user_settings_decorator.rb:161
+  - app/lib/user_settings_decorator.rb:162
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:344
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:122
-  - app/serializers/initial_state_serializer.rb:109
+  - app/views/settings/preferences/appearance/show.html.haml:125
+  - app/serializers/initial_state_serializer.rb:110
   - app/javascript/mastodon/initial_state.js:16
   - app/lib/translation_preferences.rb:11
   audit_status: verified
@@ -6889,7 +6935,7 @@ entries:
   - app/lib/user_settings_decorator.rb:37
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:105
+  - app/views/settings/preferences/appearance/show.html.haml:108
   - app/serializers/initial_state_serializer.rb:45
   - app/javascript/mastodon/initial_state.js:22
   audit_status: verified
@@ -6937,7 +6983,7 @@ entries:
   - app/lib/user_settings_decorator.rb:55
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:69
+  - app/views/settings/preferences/appearance/show.html.haml:72
   - app/helpers/application_helper.rb:161
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -6979,7 +7025,7 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:46
-  - app/lib/user_settings_decorator.rb:158
+  - app/lib/user_settings_decorator.rb:159
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:28
@@ -7024,7 +7070,7 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:47
-  - app/lib/user_settings_decorator.rb:164
+  - app/lib/user_settings_decorator.rb:165
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:31
@@ -7124,13 +7170,13 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:35
-  - app/lib/user_settings_decorator.rb:160
+  - app/lib/user_settings_decorator.rb:161
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:292
+  - app/lib/user_settings_decorator.rb:293
   - app/models/user.rb:357
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:123
-  - app/serializers/initial_state_serializer.rb:108
+  - app/views/settings/preferences/appearance/show.html.haml:126
+  - app/serializers/initial_state_serializer.rb:109
   - app/javascript/mastodon/initial_state.js:15
   - app/lib/translation_preferences.rb:36
   audit_status: verified
@@ -7181,7 +7227,7 @@ entries:
   - app/lib/user_settings_decorator.rb:63
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:99
+  - app/views/settings/preferences/appearance/show.html.haml:102
   - app/serializers/initial_state_serializer.rb:65
   - app/serializers/initial_state_serializer.rb:66
   audit_status: verified
@@ -7229,7 +7275,7 @@ entries:
   - app/lib/user_settings_decorator.rb:36
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:107
+  - app/views/settings/preferences/appearance/show.html.haml:110
   - app/serializers/initial_state_serializer.rb:44
   - app/javascript/mastodon/initial_state.js:21
   audit_status: verified
@@ -7280,7 +7326,7 @@ entries:
   - app/lib/user_settings_decorator.rb:40
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:109
+  - app/views/settings/preferences/appearance/show.html.haml:112
   - app/serializers/initial_state_serializer.rb:48
   - app/javascript/mastodon/initial_state.js:25
   audit_status: verified
@@ -7325,7 +7371,7 @@ entries:
   form_status: active
   source_refs:
   - config/settings.yml:106
-  - app/lib/user_settings_decorator.rb:121
+  - app/lib/user_settings_decorator.rb:122
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:161
@@ -7374,7 +7420,7 @@ entries:
   - app/lib/user_settings_decorator.rb:45
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:115
+  - app/views/settings/preferences/appearance/show.html.haml:118
   - app/serializers/initial_state_serializer.rb:104
   - app/javascript/mastodon/initial_state.js:30
   audit_status: verified
@@ -7425,7 +7471,7 @@ entries:
   - app/lib/user_settings_decorator.rb:38
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:108
+  - app/views/settings/preferences/appearance/show.html.haml:111
   - app/serializers/initial_state_serializer.rb:46
   - app/javascript/mastodon/initial_state.js:23
   audit_status: verified
@@ -7476,7 +7522,7 @@ entries:
   - app/lib/user_settings_decorator.rb:61
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:132
+  - app/views/settings/preferences/appearance/show.html.haml:135
   - app/serializers/initial_state_serializer.rb:61
   - app/javascript/mastodon/initial_state.js:47
   audit_status: verified
@@ -7525,12 +7571,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:191
-  - app/lib/user_settings_decorator.rb:123
+  - config/settings.yml:192
+  - app/lib/user_settings_decorator.rb:124
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:167
-  - app/serializers/initial_state_serializer.rb:144
+  - app/serializers/initial_state_serializer.rb:145
   - app/javascript/mastodon/initial_state.js:117
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -7577,12 +7623,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:192
-  - app/lib/user_settings_decorator.rb:124
+  - config/settings.yml:193
+  - app/lib/user_settings_decorator.rb:125
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:170
-  - app/serializers/initial_state_serializer.rb:145
+  - app/serializers/initial_state_serializer.rb:146
   - app/javascript/mastodon/initial_state.js:118
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -7629,12 +7675,12 @@ entries:
   configured_vs_effective: effective_is_stored_or_yaml_default
   form_status: active
   source_refs:
-  - config/settings.yml:190
-  - app/lib/user_settings_decorator.rb:122
+  - config/settings.yml:191
+  - app/lib/user_settings_decorator.rb:123
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:164
-  - app/serializers/initial_state_serializer.rb:143
+  - app/serializers/initial_state_serializer.rb:144
   - app/javascript/mastodon/initial_state.js:116
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
@@ -7684,7 +7730,7 @@ entries:
   - app/lib/user_settings_decorator.rb:62
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
-  - app/views/settings/preferences/appearance/show.html.haml:61
+  - app/views/settings/preferences/appearance/show.html.haml:64
   - app/serializers/initial_state_serializer.rb:62
   - app/javascript/mastodon/initial_state.js:48
   audit_status: verified
@@ -9352,7 +9398,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:300
+  - config/settings.yml:301
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/models/form/action_review_settings.rb,
     app/services/action_review/policy_settings.rb. Not a user preference candidate.'
@@ -9430,7 +9476,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:185
+  - config/settings.yml:186
   - app/models/form/admin_settings.rb:6
   audit_status: verified
   notes: Instance setting. It shares config/settings.yml with user defaults. Listed
@@ -9477,7 +9523,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:188
+  - config/settings.yml:189
   - app/models/form/admin_settings.rb:6
   audit_status: verified
   notes: Instance setting. It shares config/settings.yml with user defaults. Listed
@@ -9659,7 +9705,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:265
+  - config/settings.yml:266
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/services/external_bridge/atproto/feature.rb.
     Not a user preference candidate.'
@@ -9693,7 +9739,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:266
+  - config/settings.yml:267
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/services/external_bridge/atproto/feature.rb.
     Not a user preference candidate.'
@@ -9728,7 +9774,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:273
+  - config/settings.yml:274
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/services/external_bridge/visibility_switch.rb.
     Not a user preference candidate.'
@@ -9762,7 +9808,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:281
+  - config/settings.yml:282
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/services/external_bridge/feeds/feature.rb.
     Not a user preference candidate.'
@@ -9796,7 +9842,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:282
+  - config/settings.yml:283
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/services/external_bridge/feeds/feature.rb.
     Not a user preference candidate.'
@@ -9830,7 +9876,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:289
+  - config/settings.yml:290
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/services/external_bridge/link_sharing/feature.rb.
     Not a user preference candidate.'
@@ -9865,7 +9911,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:290
+  - config/settings.yml:291
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/services/external_bridge/link_sharing/feature.rb.
     Not a user preference candidate.'
@@ -9899,7 +9945,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:256
+  - config/settings.yml:257
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/services/external_bridge/feature.rb.
     Not a user preference candidate.'
@@ -9934,7 +9980,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:258
+  - config/settings.yml:259
   - app/services/external_bridge/rss/activity_pub/schedule.rb:10
   audit_status: verified
   notes: Read by ExternalBridge::RSS::ActivityPub::Schedule.enabled?, and only when
@@ -9973,7 +10019,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:259
+  - config/settings.yml:260
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/services/external_bridge/feature.rb.
     Not a user preference candidate.'
@@ -10013,7 +10059,7 @@ entries:
   configured_vs_effective: out_of_range_reads_as_default_20
   form_status: absent
   source_refs:
-  - config/settings.yml:299
+  - config/settings.yml:300
   - app/models/form/admin_external_content_settings.rb:7
   - app/services/external_bridge/rss/media/policy.rb:34
   - app/controllers/admin/external_content_settings_controller.rb:12
@@ -10056,7 +10102,7 @@ entries:
   configured_vs_effective: unknown_stored_string_reads_as_remote
   form_status: absent
   source_refs:
-  - config/settings.yml:298
+  - config/settings.yml:299
   - app/models/form/admin_external_content_settings.rb:7
   - app/services/external_bridge/rss/media/policy.rb:18
   - app/controllers/admin/external_content_settings_controller.rb:12
@@ -10097,7 +10143,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:311
+  - config/settings.yml:312
   - app/services/group_creation_requests/feature.rb:10
   - app/services/group_creation_requests/approve_service.rb:22
   - app/controllers/settings/group_creation_requests_controller.rb:100
@@ -10142,7 +10188,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:319
+  - config/settings.yml:320
   - app/services/group_registration_invites/update_site_defaults.rb:19
   - app/services/group_registration_invites/site_defaults.rb:12
   - app/controllers/admin/group_registration_invite_defaults_controller.rb:14
@@ -10189,7 +10235,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:325
+  - config/settings.yml:326
   - app/services/group_registration_invites/update_site_defaults.rb:19
   - app/services/group_registration_invites/site_defaults.rb:37
   - app/controllers/admin/group_registration_invite_defaults_controller.rb:14
@@ -10238,7 +10284,7 @@ entries:
   configured_vs_effective: nil_on_read_when_indefinite
   form_status: absent
   source_refs:
-  - config/settings.yml:324
+  - config/settings.yml:325
   - app/services/group_registration_invites/update_site_defaults.rb:19
   - app/services/group_registration_invites/site_defaults.rb:17
   - app/controllers/admin/group_registration_invite_defaults_controller.rb:14
@@ -10288,7 +10334,7 @@ entries:
   configured_vs_effective: nil_on_read_when_unlimited_uses
   form_status: absent
   source_refs:
-  - config/settings.yml:322
+  - config/settings.yml:323
   - app/services/group_registration_invites/update_site_defaults.rb:19
   - app/services/group_registration_invites/site_defaults.rb:15
   - app/controllers/admin/group_registration_invite_defaults_controller.rb:14
@@ -10336,7 +10382,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:323
+  - config/settings.yml:324
   - app/services/group_registration_invites/update_site_defaults.rb:19
   - app/services/group_registration_invites/site_defaults.rb:33
   - app/controllers/admin/group_registration_invite_defaults_controller.rb:14
@@ -10384,7 +10430,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:320
+  - config/settings.yml:321
   - app/services/group_registration_invites/update_site_defaults.rb:19
   - app/services/group_registration_invites/site_defaults.rb:13
   - app/controllers/admin/group_registration_invite_defaults_controller.rb:14
@@ -10432,7 +10478,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:321
+  - config/settings.yml:322
   - app/services/group_registration_invites/update_site_defaults.rb:19
   - app/services/group_registration_invites/site_defaults.rb:14
   - app/controllers/admin/group_registration_invite_defaults_controller.rb:14
@@ -10592,7 +10638,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:189
+  - config/settings.yml:190
   - app/models/form/admin_settings.rb:6
   audit_status: verified
   notes: Instance setting. It shares config/settings.yml with user defaults. Listed
@@ -10632,7 +10678,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:186
+  - config/settings.yml:187
   - app/models/form/admin_settings.rb:6
   audit_status: verified
   notes: Instance setting. It shares config/settings.yml with user defaults. Listed
@@ -10668,7 +10714,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:246
+  - config/settings.yml:247
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/services/post_drafts/feature.rb.
     Not a user preference candidate.'
@@ -10702,7 +10748,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:247
+  - config/settings.yml:248
   audit_status: verified
   notes: 'Read as an unscoped Setting. Readers: app/services/post_drafts/feature.rb.
     Not a user preference candidate.'
@@ -10821,7 +10867,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:187
+  - config/settings.yml:188
   - app/models/form/admin_settings.rb:6
   audit_status: verified
   notes: Instance setting. It shares config/settings.yml with user defaults. Listed
@@ -10904,7 +10950,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:249
+  - config/settings.yml:250
   - app/models/form/admin_settings.rb:6
   audit_status: verified
   notes: Instance setting. It shares config/settings.yml with user defaults. Listed
@@ -10942,7 +10988,7 @@ entries:
   configured_vs_effective: site_default_shared_with_scoped_fallback
   form_status: absent
   source_refs:
-  - config/settings.yml:248
+  - config/settings.yml:249
   - app/models/form/admin_settings.rb:6
   audit_status: verified
   notes: Instance setting. It shares config/settings.yml with user defaults. Listed
@@ -12364,7 +12410,7 @@ entries:
   - app/helpers/languages_helper.rb:266
   - app/serializers/rest/preferences_serializer.rb:20
   - app/serializers/rest/credential_account_serializer.rb:18
-  - app/serializers/initial_state_serializer.rb:204
+  - app/serializers/initial_state_serializer.rb:205
   audit_status: verified
   notes: Preferences API and InitialState compose use this cascade. Credentials source.language
     and the Rails form use setting_default_language, the raw stored value, which can
@@ -12431,7 +12477,7 @@ entries:
   form_status: absent
   source_refs:
   - app/lib/translation_service.rb:70
-  - app/serializers/initial_state_serializer.rb:110
+  - app/serializers/initial_state_serializer.rb:111
   - app/javascript/mastodon/initial_state.js:18
   audit_status: verified
   notes: Capability flag, not a preference. Personal DeepL versus the instance backend

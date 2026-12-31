@@ -39,9 +39,9 @@ import ColumnHeader from '../column_header';
 
 const noop = () => {};
 
-const makeStore = (layout = 'multi-column') => {
+const makeStore = (layout = 'multi-column', allLayouts = false) => {
   const initialState = fromJS({
-    meta: { layout },
+    meta: { layout, enable_fullscreen_all_layouts: allLayouts },
     settings: {
       home: { layoutMode: 'card-1', columnWidth: 'x100', other: { preserve: true } },
       columns: [
@@ -123,10 +123,15 @@ const renderHeader = (store, columnId, multiColumn) => {
 };
 
 describe('ColumnHeader fullscreen entry', () => {
-  it.each(['mobile', 'single-column', 'multi-column'])('offers fullscreen on %s without a role check', layout => {
-    const store = makeStore(layout);
+  it.each([
+    ['mobile', false, false],
+    ['mobile', true, true],
+    ['single-column', false, true],
+    ['multi-column', false, true],
+  ])('checks the %s layout and all-layouts preference (%s)', (layout, allLayouts, visible) => {
+    const store = makeStore(layout, allLayouts);
     renderHeader(store, null, layout === 'multi-column');
-    expect(screen.getByRole('button', { name: 'Open fullscreen' })).not.toBeNull();
+    expect(!!screen.queryByRole('button', { name: 'Open fullscreen' })).toBe(visible);
   });
 });
 

@@ -3,7 +3,7 @@ import PropTypes from 'prop-types';
 import { connect } from 'react-redux';
 import ImmutablePropTypes from 'react-immutable-proptypes';
 import { closeFullscreenColumn, patchFullscreenColumn, popFullscreenPath, pushFullscreenPath, setFullscreenComposerOpen } from 'mastodon/actions/fullscreen_column';
-import { restoreFullscreenOpener, setActiveFullscreenComposerId } from 'mastodon/utils/fullscreen_column';
+import { isFullscreenColumnEnabled, restoreFullscreenOpener, setActiveFullscreenComposerId } from 'mastodon/utils/fullscreen_column';
 import { isTopOverlayLayer, registerOverlayLayer } from 'mastodon/utils/overlay_layers';
 import { selectPostingContextForAccount } from 'mastodon/selectors/posting_contexts';
 import { buildHashtagTimelinePostingContext } from 'mastodon/posting_context/hashtag';
@@ -38,6 +38,7 @@ const mapStateToProps = (state) => {
 
   return {
     session,
+    fullscreenEnabled: isFullscreenColumnEnabled(state),
     postingContext,
     postingContextAccountId,
     modalOpen: !!(modalStack && modalStack.size),
@@ -53,6 +54,7 @@ class FullscreenColumnHost extends React.PureComponent {
   static propTypes = {
     dispatch: PropTypes.func.isRequired,
     session: ImmutablePropTypes.map,
+    fullscreenEnabled: PropTypes.bool.isRequired,
     postingContext: PropTypes.object,
     postingContextAccountId: PropTypes.string,
     modalOpen: PropTypes.bool,
@@ -68,6 +70,11 @@ class FullscreenColumnHost extends React.PureComponent {
   }
 
   componentDidUpdate (prevProps) {
+    if (prevProps.fullscreenEnabled && !this.props.fullscreenEnabled && this.props.session) {
+      this.props.dispatch(closeFullscreenColumn());
+      return;
+    }
+
     if (prevProps.session === this.props.session) {
       return;
     }

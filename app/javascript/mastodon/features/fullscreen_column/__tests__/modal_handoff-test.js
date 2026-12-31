@@ -79,9 +79,10 @@ const openColumn = (store) => {
   });
 };
 
-const mountColumn = () => {
+const mountColumn = (allLayouts = false) => {
   const history = createMemoryHistory({ initialEntries: ['/timelines/home'] });
-  const store = createStore(rootReducer, sessionState(), applyMiddleware(thunk));
+  const initial = sessionState().setIn(['meta', 'enable_fullscreen_all_layouts'], allLayouts);
+  const store = createStore(rootReducer, initial, applyMiddleware(thunk));
 
   activeStore = store;
   const view = render(<Harness store={store} history={history} />);
@@ -101,8 +102,18 @@ describe('fullscreen handoff from a media modal', () => {
     resetOverlayLayersForTests();
   });
 
-  it('keeps the same fullscreen session and history when the viewport narrows', () => {
-    const { history, store, view } = mountColumn();
+  it('closes fullscreen on entering the mobile layout by default', () => {
+    const { store, view } = mountColumn();
+    expect(store.getState().get('fullscreenColumn')).not.toBeNull();
+    act(() => {
+      store.dispatch(changeLayout('mobile'));
+    });
+    expect(store.getState().get('fullscreenColumn')).toBeNull();
+    view.unmount();
+  });
+
+  it('keeps the same fullscreen session and history when opted in and the viewport narrows', () => {
+    const { history, store, view } = mountColumn(true);
     const session = store.getState().get('fullscreenColumn');
     const location = history.location;
     act(() => {

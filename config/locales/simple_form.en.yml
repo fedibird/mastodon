@@ -112,6 +112,7 @@ en:
         setting_emoji_size_middle: Middle
         setting_emoji_size_standard: Standard
         setting_enable_empty_column: The last column is initially hidden and can be closed at will
+        setting_enable_fullscreen_all_layouts: Open columns in fullscreen even when the window is 630px wide or narrower. When off, fullscreen is available only at widths above 630px.
         setting_enable_federated_timeline: 'Enable a federated timeline (default: enable)'
         setting_enable_limited_timeline: Enable a limited home to display private and circle and direct message
         setting_enable_local_timeline: 'Enable a local timeline (default: enable)'
@@ -399,6 +400,7 @@ en:
         setting_emoji_size_in_other: Other
         setting_emoji_size_in_single: Single
         setting_enable_empty_column: Enable last column to be closed
+        setting_enable_fullscreen_all_layouts: Enable fullscreen in all layouts
         setting_enable_federated_timeline: Enable federated timeline
         setting_enable_limited_timeline: Enable limited timeline
         setting_enable_local_timeline: Enable local timeline

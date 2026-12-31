@@ -325,8 +325,16 @@ describe('fullscreen source identity', () => {
     expect(publicTimeline.dataTimelineId).toBe('public:remote:bot');
   });
 
-  it('opens a supported mobile column without rewriting settings', () => {
-    const state = settingsState().setIn(['meta', 'layout'], 'mobile');
+  it.each([undefined, false, 'false', '1'])('rejects mobile launch without a boolean opt-in (%s)', value => {
+    const meta = value === undefined ? { layout: 'mobile' } : { layout: 'mobile', enable_fullscreen_all_layouts: value };
+    const state = settingsState().set('meta', fromJS(meta));
+    const dispatch = jest.fn();
+    expect(openFullscreenColumn({ layoutScope: 'home' })(dispatch, () => state)).toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('opens a supported mobile column without rewriting settings after opt-in', () => {
+    const state = settingsState().set('meta', fromJS({ layout: 'mobile', enable_fullscreen_all_layouts: true }));
     const actions = [];
     const viewId = openFullscreenColumn({ layoutScope: 'home' })(
       (action) => actions.push(action),
@@ -343,7 +351,7 @@ describe('fullscreen source identity', () => {
   });
 
   it('still rejects unsupported mobile columns', () => {
-    const state = settingsState().setIn(['meta', 'layout'], 'mobile');
+    const state = settingsState().set('meta', fromJS({ layout: 'mobile', enable_fullscreen_all_layouts: true }));
     const actions = [];
     const open = openFullscreenColumn({ layoutScope: 'unsupported' });
     expect(open(action => actions.push(action), () => state)).toBeNull();

@@ -104,6 +104,7 @@ class InitialStateSerializer < ActiveModel::Serializer
       store[:unselect_reference_modal]              = object.current_account.user.setting_unselect_reference_modal
       store[:delete_scheduled_status_modal]         = object.current_account.user.setting_delete_scheduled_status_modal
       store[:enable_empty_column]                   = object.current_account.user.setting_enable_empty_column
+      store[:enable_fullscreen_all_layouts]         = object.current_account.user.setting_enable_fullscreen_all_layouts
       store[:content_font_size]                     = preference_effective('content_font_size')
       store[:translation_preferred_mode]            = preference_effective('translation_preferred_mode')
       store[:translation_bar_visibility]            = preference_effective('show_translation_bar')
