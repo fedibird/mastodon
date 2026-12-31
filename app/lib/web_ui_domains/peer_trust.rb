@@ -36,7 +36,7 @@ module WebUiDomains
       proxies = Rails.application.config.action_dispatch.trusted_proxies
       return listed?(proxies) unless proxies.nil?
 
-      !Rack::Request.ip_filter.call(@remote_addr).nil?
+      !!Rack::Request.ip_filter.call(@remote_addr)
     end
 
     def listed?(proxies)

@@ -3,10 +3,8 @@
 module WebUiDomains
   # Records the request context and always continues.
   #
-  # P1 does not insert this middleware. When a later phase does, it belongs
-  # immediately before ActionDispatch::Cookies, which is before the cookie
-  # session store. It must not rewrite config, default_url_options, or the
-  # session cookie key. The gate passed here is always closed.
+  # This classifier alone cannot admit an entrance. The installed Entrance
+  # middleware supplies the boot gate before the cookie session store.
   class Middleware
     CONTEXT_KEY = 'web_ui_domains.context'
 

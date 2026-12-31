@@ -1969,6 +1969,7 @@ __metadata:
     pg: "npm:^8.5.0"
     redis: "npm:^3.1.2"
     throng: "npm:^4.0.0"
+    tldts: "npm:^6.1.32"
     utf-8-validate: "npm:^5.0.5"
     uuid: "npm:^8.3.1"
     ws: "npm:^8.23.4"
