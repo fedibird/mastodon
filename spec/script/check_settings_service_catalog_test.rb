@@ -15,15 +15,26 @@ class CheckSettingsServiceCatalogTest < Minitest::Test
   def test_real_catalog_passes_without_booting_rails
     output, status = run_check(CATALOG)
     assert status.success?, output
-    assert_match(/entries: 282\b/, output)
+    assert_match(/entries: 283\b/, output)
     assert_match(/duplicate keys: 0/, output)
     assert_match(/"site"\s*=>\s*56\b/, output)
     assert_match(/"inferred"\s*=>\s*23\b/, output)
-    assert_match(/"verified"\s*=>\s*256\b/, output)
+    assert_match(/"verified"\s*=>\s*257\b/, output)
     assert_match(/unresolved_entries: 3/, output)
     assert_match(/unresolved_questions: 6/, output)
     assert_match(/not treated as successes|unresolved/, output)
     refute_match(/error:/, output)
+  end
+
+  def test_fullscreen_layout_opt_in
+    catalog = YAML.safe_load(File.read(CATALOG), aliases: true)
+    preference = entry(catalog, 'user.enable_fullscreen_all_layouts')
+    assert_equal 'appearance', preference['category']
+    assert_includes preference['default_source'], 'enable_fullscreen_all_layouts=false'
+    assert_equal 'boolean', preference['effective_type']
+    assert_equal 'active', preference['form_status']
+    assert_includes preference['client_reference'], 'redux_meta'
+    assert_source_anchor(preference, 'app/javascript/mastodon/utils/fullscreen_column.js', 'enable_fullscreen_all_layouts')
   end
 
   def test_catalog_keeps_configured_and_effective_distinct
