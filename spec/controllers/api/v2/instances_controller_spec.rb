@@ -16,6 +16,21 @@ RSpec.describe Api::V2::InstancesController, type: :controller do
       expect(response).to have_http_status(200)
     end
 
+    it 'isolates cached responses across revisions and reuses each revision on rollback' do
+      allow(REST::InstanceSerializer).to receive(:new).and_call_original
+
+      %w(previous current previous).each do |revision|
+        allow(Mastodon::Version).to receive(:source_tag).and_return(revision)
+
+        get :show
+
+        expect(response).to have_http_status(200)
+        expect(JSON.parse(response.body)['source_url']).to eq("#{Mastodon::Version.source_base_url}/tree/#{revision}")
+      end
+
+      expect(REST::InstanceSerializer).to have_received(:new).twice
+    end
+
     it 'includes the filter_v2 capability' do
       get :show
 
