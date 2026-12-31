@@ -43,6 +43,7 @@ const configure = env => {
     if (candidates.has(bare)) throw new Error('Web UI host overlaps an existing host');
     legacy.add(name);
     if (bare === name) legacy.add(bare + ':443');
+    if (name === bare + ':443') legacy.add(bare);
   }
   for (const host of candidates) {
     if (!domain || !host.endsWith('.' + parent) || getDomain(host, { allowPrivateDomains: true }) !== domain) {
