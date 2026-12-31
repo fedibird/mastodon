@@ -468,6 +468,27 @@ export function buildWebpackerRollbackWorker(worker) {
   return `${worker}\n;(${installViteAssets})(null);\n`;
 }
 
+// offline-plugin snapshots its lists synchronously, before entry.js runs.
+// Its install handler waits for every fetch before consuming any body.
+// An installing Chromium worker can exhaust its request slots on no-store
+// responses. Vite entrances need neither of the legacy precache passes.
+export function prepareEntranceWorker(worker) {
+  if (!worker.includes('__wpo')) return worker;
+  const end = worker.indexOf('\n') + 1;
+  const header = worker.slice(0, end);
+  const match = /^var __wpo = (.+);\r?\n$/.exec(header);
+  const assets = match && JSON.parse(match[1]).assets;
+  if (!Array.isArray(assets?.main) || !Array.isArray(assets?.additional)) {
+    throw new Error('Unexpected offline-plugin configuration');
+  }
+
+  return header + `if (new URL(self.location.href).searchParams.get('entrance') === '1') {
+  __wpo.assets.main = [];
+  __wpo.assets.additional = [];
+}
+` + worker.slice(end);
+}
+
 export function buildViteWorker(worker, path) {
   if (!isAbsolute(path) || !lstatSync(path).isFile()) throw new Error('Expected an absolute staged manifest file');
   const bytes = readFileSync(path);
@@ -482,7 +503,7 @@ export function buildViteWorker(worker, path) {
     }
   }
 
-  return `${worker}\n;(${installViteAssets})(${JSON.stringify(entries)});\n`;
+  return `${prepareEntranceWorker(worker)}\n;(${installViteAssets})(${JSON.stringify(entries)});\n`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

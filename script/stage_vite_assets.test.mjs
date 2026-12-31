@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 import { buildViteWorker } from './build_vite_worker.mjs';
 import { stageViteAssets } from './stage_vite_assets.mjs';
@@ -130,4 +131,19 @@ test('the optional worker accepts only a staged, hash-bound asset list', t => {
   const renamed = join(manifests, '0'.repeat(64) + '.json');
   writeFileSync(renamed, readFileSync(path));
   assert.throws(() => buildViteWorker('', renamed), /manifest digest/);
+});
+
+test('only a Vite entrance skips offline-plugin prefetch before initialization', t => {
+  const path = fixture(t).stage();
+  const assets = { main: ['legacy.js'], additional: ['emoji.svg'], optional: ['lazy.js'] };
+  const base = `var __wpo = ${JSON.stringify({ assets })};\nself.snapshot = JSON.stringify(__wpo.assets);`;
+  const built = buildViteWorker(base, path);
+  for (const query of ['', '?entrance=0', '?entrance=1', '?other=x&entrance=1']) {
+    const self = { location: new URL('https://ui.example.org/sw.js' + query), addEventListener() {} };
+    runInNewContext(built, { self, URL });
+    const entrance = self.location.searchParams.get('entrance') === '1';
+    assert.deepEqual(JSON.parse(self.snapshot), entrance ? { ...assets, main: [], additional: [] } : assets);
+    assert.equal(typeof self.fedibirdViteAssets.navigate, 'function');
+  }
+  assert.throws(() => buildViteWorker('var __wpo = {};\nstart()', path), /offline-plugin/);
 });
