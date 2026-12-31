@@ -1,5 +1,7 @@
 # WEB_UI_DOMAINS P4 認証と連合
 
+> この文書は P4 時点の仕様。現在の有効化条件・公開前の確認・停止手順は [P6 運用手順](web_ui_domains_p6.md) を参照。
+
 [#863](https://github.com/fedibird/mastodon/issues/863) の [設計](web_ui_domains_p0.md) に従い、公開ゲートを閉じたまま段階的に実装する。
 
 ## P4a トークンの発行と受理

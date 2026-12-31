@@ -1,5 +1,7 @@
 # WEB_UI_DOMAINS の基盤（P1）
 
+> この文書は P1 時点の仕様。現在の有効化条件・公開前の確認・停止手順は [P6 運用手順](web_ui_domains_p6.md) を参照。
+
 P0 の設計は [`docs/web_ui_domains_p0.md`](web_ui_domains_p0.md)、監査表は [`docs/web_ui_domains_p0_audit.md`](web_ui_domains_p0_audit.md)。この文書は P1 で実装した契約だけを書く。P2 以降（同一 Origin の API／Streaming／遷移、メディア、Cookie、WebAuthn のリクエストスコープ、連合の拒否、PWA）は実装しない。
 
 公開ゲートは閉じたままである。`WEB_UI_DOMAINS` を書いても、追加入口は開かない。`WEB_UI_DOMAINS_READY` のような環境変数は読まない。リクエストヘッダでも開かない。

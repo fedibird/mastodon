@@ -16,6 +16,9 @@ module WebUiDomains
       return @app.call(env) unless gate.enabled?
 
       request = ActionDispatch::Request.new(env)
+      # HostAuthorization excludes this liveness probe, including loopback checks.
+      return @app.call(env) if (request.get? || request.head?) && request.path == '/health'
+
       context = RequestContext.build(request, gate: gate)
       env[Middleware::CONTEXT_KEY] = context
       return denied(403) unless context.forwarding_consistent? && %i(legacy strict).include?(context.mode)

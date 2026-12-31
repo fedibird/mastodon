@@ -1,22 +1,23 @@
 # frozen_string_literal: true
 
 module WebUiDomains
-  # Strict mode for an additional entrance.
-  #
-  # The closed gate is the only one production code uses. Tests pass
-  # Gate.open_for_test into RequestContext.build. Nothing here reads ENV,
-  # request headers, or a production flag.
+  # Both the HTTP middleware and background Push jobs use the boot snapshot.
   class Gate
     def self.current
-      closed
+      Rails.configuration.x.web_ui_domains.strict_mode_enabled? ? opened : closed
     end
+
+    def self.opened
+      @opened ||= new(true).freeze
+    end
+    private_class_method :opened
 
     def self.closed
       @closed ||= new(false).freeze
     end
 
     def self.open_for_test
-      new(true).freeze
+      opened
     end
 
     def initialize(enabled)

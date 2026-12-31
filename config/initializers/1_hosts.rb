@@ -7,11 +7,11 @@ require_relative '../../app/lib/web_ui_domains/configured_domains'
 require_relative '../../app/lib/web_ui_domains/host_authorization_list'
 require_relative '../../app/lib/web_ui_domains/hostname'
 
-port     = ENV.fetch('PORT') { 3000 }
+port     = ENV.fetch('PORT', 3000)
 host     = ENV.fetch('LOCAL_DOMAIN') { "localhost:#{port}" }
 web_host = ENV.fetch('WEB_DOMAIN') { host }
 
-alternate_domains = ENV.fetch('ALTERNATE_DOMAINS') { '' }.split(/\s*,\s*/)
+alternate_domains = ENV.fetch('ALTERNATE_DOMAINS', '').split(/\s*,\s*/)
 
 Rails.application.configure do
   https = Rails.env.production? || ENV['LOCAL_HTTPS'] == 'true'
@@ -24,10 +24,11 @@ Rails.application.configure do
 
   config.x.alternate_domains = alternate_domains
 
-  # Candidates only. Strict mode is not an environment variable, and these
-  # hosts are not added to config.hosts, WebAuthn, or federation identity.
+  # A candidate list on its own never opens an entrance.
   config.x.web_ui_domains = WebUiDomains::Configuration.load!(
     ENV.fetch('WEB_UI_DOMAINS', nil),
+    enabled: ENV['WEB_UI_DOMAINS_ENABLED'] == 'true',
+    streaming_url: ENV.fetch('STREAMING_API_BASE_URL', nil),
     domains: WebUiDomains::ConfiguredDomains.new(
       local_domain: host,
       web_domain: web_host,
@@ -54,13 +55,12 @@ Rails.application.configure do
         alternate_domains: alternate_domains
       )
     )
+    config.hosts.concat(config.x.web_ui_domains.authorized_hosts)
     config.host_authorization = { exclude: ->(request) { request.path == '/health' } }
   end
 
   if config.x.web_ui_domains.additional_hosts.any?
-    Rails.logger.info(
-      "WEB_UI_DOMAINS parsed #{config.x.web_ui_domains.additional_hosts.size} candidate host(s). " \
-      'Strict mode is off, and these hosts were not added to config.hosts.'
-    )
+    domains = config.x.web_ui_domains
+    Rails.logger.info("WEB_UI_DOMAINS candidates=#{domains.additional_hosts.size} active=#{domains.authorized_hosts.size}")
   end
 end

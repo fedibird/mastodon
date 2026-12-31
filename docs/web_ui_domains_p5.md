@@ -1,5 +1,7 @@
 # WEB_UI_DOMAINS P5 — manifest と Web Push
 
+> この文書は P5 時点の仕様。現在の有効化条件・公開前の確認・停止手順は [P6 運用手順](web_ui_domains_p6.md) を参照。
+
 #863 の未公開部分。P5 を取り込んでも追加入口は開かない。既存の正規・別名ホストは従来の manifest と SW 登録を使う。VAPID 鍵の生成・更新は不要。
 
 ## 追加入口

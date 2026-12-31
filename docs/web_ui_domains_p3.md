@@ -1,5 +1,7 @@
 # WEB_UI_DOMAINS P3 のメディアと静的ファイル
 
+> この文書は P3 時点の仕様。現在の有効化条件・公開前の確認・停止手順は [P6 運用手順](web_ui_domains_p6.md) を参照。
+
 [#863](https://github.com/fedibird/mastodon/issues/863) と [P0 の設計](web_ui_domains_p0.md) の M1 と M2 を併用する。公開ゲートは閉じたまま。候補を設定しても Host 許可、ログイン、プロキシ設定は変わらない。
 
 ## 入口と専用配信先

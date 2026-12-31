@@ -4,8 +4,7 @@ module WebUiDomains
   # One request's host classification. It does not change process-wide config.
   #
   # HTTP Origin is not read. access_origin is set only for a verified strict
-  # entrance. P1 production code leaves the gate closed, so that origin stays
-  # empty outside tests.
+  # entrance. Only Entrance passes the boot gate to the builder.
   class RequestContext
     LEGACY_ROLES = %i(web_domain local_domain alternate_domain).freeze
 

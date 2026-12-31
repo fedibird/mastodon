@@ -10,11 +10,17 @@ module WebUiDomains
     attr_reader :additional_hosts, :alternate_hosts, :errors, :rp_id,
                 :canonical_origin, :web_host, :local_host
 
-    def self.load!(raw, domains:)
+    def self.load!(raw, domains:, enabled: false, streaming_url: nil)
       configuration = parse(raw, domains: domains)
-      return configuration unless configuration.rejected?
+      raise ConfigurationError, configuration.error_message if configuration.rejected?
+      return configuration unless enabled
 
-      raise ConfigurationError, configuration.error_message
+      hosts = configuration.additional_hosts
+      raise ConfigurationError, 'Enabling WEB_UI_DOMAINS requires HTTPS and at least one candidate' unless domains.use_https && hosts.any?
+      raise ConfigurationError, 'Use ASCII DNS names (punycode for IDNs) when enabling WEB_UI_DOMAINS' unless raw.ascii_only?
+      raise ConfigurationError, 'A dedicated Streaming host cannot be an additional entrance' if hosts.include?(Hostname.comparable(streaming_url))
+
+      new(domains: domains, additional_hosts: hosts, errors: [], enabled: true)
     end
 
     def self.parse(raw, domains:)
@@ -149,7 +155,8 @@ module WebUiDomains
     end
     private_class_method :invalid_type
 
-    def initialize(domains:, additional_hosts:, errors:)
+    def initialize(domains:, additional_hosts:, errors:, enabled: false)
+      @enabled = enabled
       @additional_hosts = additional_hosts.map(&:freeze).freeze
       @errors = errors.map(&:freeze).freeze
       @web_host = Hostname.comparable(domains.web_domain)&.freeze
@@ -164,9 +171,12 @@ module WebUiDomains
       errors.any?
     end
 
-    # Production never enables strict mode from this object.
     def strict_mode_enabled?
-      false
+      @enabled
+    end
+
+    def authorized_hosts
+      strict_mode_enabled? ? additional_hosts : []
     end
 
     def roles_for(host)
