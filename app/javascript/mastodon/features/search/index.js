@@ -5,13 +5,13 @@ import { FormattedMessage } from 'react-intl';
 import SearchContainer from 'mastodon/features/compose/containers/search_container';
 import SearchResultsContainer from 'mastodon/features/compose/containers/search_results_container';
 import { openFullscreenColumn } from 'mastodon/actions/fullscreen_column';
-import { rememberFullscreenOpener } from 'mastodon/utils/fullscreen_column';
+import { isFullscreenColumnEnabled, rememberFullscreenOpener } from 'mastodon/utils/fullscreen_column';
 
 class Search extends React.PureComponent {
 
   static propTypes = {
     dispatch: PropTypes.func.isRequired,
-    layout: PropTypes.string,
+    fullscreenEnabled: PropTypes.bool.isRequired,
   };
 
   handleOpen = (event) => {
@@ -20,12 +20,12 @@ class Search extends React.PureComponent {
   }
 
   render () {
-    const { layout } = this.props;
+    const { fullscreenEnabled } = this.props;
 
     return (
       <div className='column search-page'>
         <SearchContainer />
-        {layout && layout !== 'mobile' && (
+        {fullscreenEnabled && (
           <button
             type='button'
             className='fullscreen-column__search-open'
@@ -47,5 +47,5 @@ class Search extends React.PureComponent {
 }
 
 export default connect(state => ({
-  layout: state.getIn(['meta', 'layout']),
+  fullscreenEnabled: isFullscreenColumnEnabled(state),
 }))(Search);

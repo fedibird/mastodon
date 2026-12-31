@@ -559,7 +559,7 @@ module SettingsServiceCatalog
       return 'translation' if TRANSLATION.include?(var) || var == 'new_features_policy'
       return 'privacy' if PRIVACY.include?(var)
       return 'safety' if %w[disable_post disable_reactions emoji_reaction_fallback_policy disable_follow disable_unfollow disable_block disable_domain_block disable_report disable_clear_all_notifications disable_account_delete prohibited_visibilities prohibited_words confirm_domain_block confirm_follow_from_bot unlocked_for_official_app].include?(var)
-      return 'appearance' if var.start_with?('card_') || var.start_with?('media_display_') || var == 'crop_card_images'
+      return 'appearance' if var.start_with?('card_') || var.start_with?('media_display_') || %w[crop_card_images enable_fullscreen_all_layouts].include?(var)
       return 'timelines' if var.include?('timeline') || var == 'aggregate_reblogs' || var == 'hide_bot_on_public_timeline'
       return 'reactions' if var.include?('reaction') || var.include?('emoji')
       return 'notifications' if var.end_with?('_modal')
@@ -878,6 +878,8 @@ module SettingsServiceCatalog
     end
 
     def client_reference_for(var, js, css, html, initial)
+      return ['redux_meta'] if var == 'enable_fullscreen_all_layouts'
+
       refs = []
       sections = initial.map { |ref| ref['section'] }.compact.uniq
       refs << 'static_import' if js && js['importers'].positive?
@@ -944,6 +946,10 @@ module SettingsServiceCatalog
       forms.each { |field| refs << "#{field['path']}:#{field['line']}" }
       initial.each { |ref| refs << "app/serializers/initial_state_serializer.rb:#{ref['line']}" }
       refs << "app/javascript/mastodon/initial_state.js:#{js['line']}" if js
+      if var == 'enable_fullscreen_all_layouts'
+        path = 'app/javascript/mastodon/utils/fullscreen_column.js'
+        refs << "#{path}:#{read_line(path, var)}"
+      end
       refs << "app/helpers/accounts_helper.rb:#{@facts[:css_vars]['line']}" if css
       html.each { |row| refs << "app/helpers/application_helper.rb:#{row['line']}" }
       refs << "app/controllers/application_controller.rb:#{@facts[:html_classes]['theme_line']}" if var == 'theme'

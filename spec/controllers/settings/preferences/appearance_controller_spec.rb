@@ -72,6 +72,33 @@ describe Settings::Preferences::AppearanceController do
     end
   end
 
+  describe 'fullscreen on all layouts' do
+    let(:user) { Fabricate(:user, locale: 'ja') }
+
+    before { sign_in user, scope: :user }
+
+    it 'shows the opt-in unchecked by default' do
+      get :show
+
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css('label[for="user_setting_enable_fullscreen_all_layouts"]').text).to include('すべての環境でフルスクリーン表示を有効にする')
+      expect(page.at_css('#user_setting_enable_fullscreen_all_layouts')['checked']).to be_nil
+    end
+
+    it 'saves both values and leaves the preference alone when omitted' do
+      expect(user.setting_enable_fullscreen_all_layouts).to be false
+      put :update, params: { user: { setting_enable_fullscreen_all_layouts: '1' } }
+      expect(response).to redirect_to(settings_preferences_appearance_path)
+      expect(user.reload.setting_enable_fullscreen_all_layouts).to be true
+
+      put :update, params: { user: { setting_advanced_layout: '0' } }
+      expect(user.reload.setting_enable_fullscreen_all_layouts).to be true
+
+      put :update, params: { user: { setting_enable_fullscreen_all_layouts: '0' } }
+      expect(user.reload.setting_enable_fullscreen_all_layouts).to be false
+    end
+  end
+
   describe 'PUT #update (theme preference)' do
     let(:user) { Fabricate(:user, locale: 'en') }
 

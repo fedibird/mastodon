@@ -13,6 +13,7 @@ import {
   fullscreenComposerIdFor,
   getActiveFullscreenComposerId,
   initialFullscreenPresentation,
+  isFullscreenColumnEnabled,
   setActiveFullscreenComposerId,
 } from '../utils/fullscreen_column';
 import { resolveFullscreenSource, stripRouterBasename } from '../features/fullscreen_column/sources';
@@ -51,9 +52,7 @@ export function openFullscreenColumn (input = {}) {
   return (dispatch, getState) => {
     const state = getState();
 
-    if (state.getIn(['meta', 'layout']) === 'mobile') {
-      return null;
-    }
+    if (!isFullscreenColumnEnabled(state)) return null;
 
     const source = resolveFullscreenSource(state, {
       ...input,

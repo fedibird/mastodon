@@ -9,6 +9,8 @@ import { createMemoryHistory } from 'history';
 import { List as ImmutableList, Map as ImmutableMap, fromJS } from 'immutable';
 import { unstable_batchedUpdates } from 'react-dom';
 import ModalRoot from 'mastodon/components/modal_root';
+import { changeLayout } from 'mastodon/actions/app';
+import meta from 'mastodon/reducers/meta';
 import { closeModal, openModal } from 'mastodon/actions/modal';
 import { dismissFullscreenModals, pushFullscreenPath, setFullscreenComposerOpen } from 'mastodon/actions/fullscreen_column';
 import fullscreenColumn from 'mastodon/reducers/fullscreen_column';
@@ -23,14 +25,15 @@ jest.mock('mastodon/features/fullscreen_column/components/bar', () => () => null
 import FullscreenColumnHost from 'mastodon/features/fullscreen_column';
 
 const rootReducer = (state, action) => {
+  const nextMeta = meta(state.get('meta'), action);
   const nextFullscreen = fullscreenColumn(state.get('fullscreenColumn'), action);
   const nextModal = modal(state.get('modal'), action);
 
-  if (nextFullscreen === state.get('fullscreenColumn') && nextModal === state.get('modal')) {
+  if (nextMeta === state.get('meta') && nextFullscreen === state.get('fullscreenColumn') && nextModal === state.get('modal')) {
     return state;
   }
 
-  return state.set('fullscreenColumn', nextFullscreen).set('modal', nextModal);
+  return state.set('meta', nextMeta).set('fullscreenColumn', nextFullscreen).set('modal', nextModal);
 };
 
 const sessionState = () => ImmutableMap({
@@ -76,9 +79,10 @@ const openColumn = (store) => {
   });
 };
 
-const mountColumn = () => {
+const mountColumn = (allLayouts = false) => {
   const history = createMemoryHistory({ initialEntries: ['/timelines/home'] });
-  const store = createStore(rootReducer, sessionState(), applyMiddleware(thunk));
+  const initial = sessionState().setIn(['meta', 'enable_fullscreen_all_layouts'], allLayouts);
+  const store = createStore(rootReducer, initial, applyMiddleware(thunk));
 
   activeStore = store;
   const view = render(<Harness store={store} history={history} />);
@@ -96,6 +100,29 @@ const mountColumn = () => {
 describe('fullscreen handoff from a media modal', () => {
   afterEach(() => {
     resetOverlayLayersForTests();
+  });
+
+  it('closes fullscreen on entering the mobile layout by default', () => {
+    const { store, view } = mountColumn();
+    expect(store.getState().get('fullscreenColumn')).not.toBeNull();
+    act(() => {
+      store.dispatch(changeLayout('mobile'));
+    });
+    expect(store.getState().get('fullscreenColumn')).toBeNull();
+    view.unmount();
+  });
+
+  it('keeps the same fullscreen session and history when opted in and the viewport narrows', () => {
+    const { history, store, view } = mountColumn(true);
+    const session = store.getState().get('fullscreenColumn');
+    const location = history.location;
+    act(() => {
+      store.dispatch(changeLayout('mobile'));
+    });
+    expect(store.getState().getIn(['meta', 'layout'])).toBe('mobile');
+    expect(store.getState().get('fullscreenColumn')).toBe(session);
+    expect(history.location).toBe(location);
+    view.unmount();
   });
 
   it('keeps the opened status after the media modal pops its history entry', () => {

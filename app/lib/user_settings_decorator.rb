@@ -96,6 +96,7 @@ class UserSettingsDecorator
     heart_avatar
     burst_avatar
     enable_empty_column
+    enable_fullscreen_all_layouts
     hide_bot_on_public_timeline
     confirm_follow_from_bot
     show_reload_button

@@ -353,6 +353,18 @@ RSpec.describe InitialStateSerializer do
     expect(serialize(user.account)[:meta][:translation_preferred_mode]).to eq 'translated'
   end
 
+  it 'exposes the fullscreen opt-in only for the current account' do
+    user = Fabricate(:user)
+    expect(serialize(user.account)[:meta][:enable_fullscreen_all_layouts]).to be false
+
+    user.settings.enable_fullscreen_all_layouts = true
+    user.save!
+    clear_direct_setting_cache(user, 'enable_fullscreen_all_layouts')
+    expect(serialize(user.account)[:meta][:enable_fullscreen_all_layouts]).to be true
+    expect(serialize(Fabricate(:user).account)[:meta][:enable_fullscreen_all_layouts]).to be false
+    expect(serialize(nil)[:meta]).not_to have_key(:enable_fullscreen_all_layouts)
+  end
+
   it 'shows composer posting style choices unless the user hides them' do
     user = Fabricate(:user)
 
