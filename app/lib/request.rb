@@ -161,7 +161,13 @@ class Request
                  else
                    http_client.public_send(@verb, @url.to_s, **request_options)
                  end
+    rescue URI::Error => e
+      # HTTP.rb 6 resolves redirect locations with stdlib URI.join, whose
+      # parsing errors can escape outside the HTTP::Error hierarchy.
+      @http_client&.close
+      raise HTTP::URI::InvalidError, e.message
     rescue => e
+      @http_client&.close
       raise e.class, "#{e.message} on #{@url}", e.backtrace[0]
     end
 
@@ -188,8 +194,16 @@ class Request
       %w(http https).include?(parsed_url.scheme) && parsed_url.host.present?
     end
 
-    def http_client
-      HTTP.use(:fedibird_strict_auto_inflate)
+    # HTTP.rb 6's chainable methods return a Session. Non-persistent
+    # sessions cannot close a response's underlying client, and persistent
+    # sessions pool across origins. Request owns the connection lifetime and
+    # RequestPool owns the origin boundary; keep one explicit Client here.
+    def http_client(site: nil, keep_alive_timeout: 5)
+      HTTP::Client.new(
+        features: { fedibird_strict_auto_inflate: {} },
+        persistent: site,
+        keep_alive_timeout: keep_alive_timeout
+      )
     end
   end
 
