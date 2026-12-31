@@ -99,7 +99,7 @@ class RequestPool
     private
 
     def http_client
-      Request.http_client.persistent(@site, timeout: MAX_IDLE_TIME)
+      Request.http_client(site: @site, keep_alive_timeout: MAX_IDLE_TIME)
     end
 
     def current_time

@@ -91,8 +91,46 @@ class Request
     end
   end
 
+  # HTTP.rb's Session manages cookies across redirects, but Client does not.
+  # Keep cookie state local to one perform call and delegate cookie matching
+  # (including domain, path, Secure, expiration) to HTTP::CookieJar.
+  class RedirectCookieJar
+    def initialize(request)
+      @origin = request.uri.origin
+      @jar = HTTP::CookieJar.new
+      @caller_cookies = HTTP::Cookie.cookie_value_to_hash(request.headers['Cookie'].to_s).map do |name, value|
+        cookie = HTTP::Cookie.new(name, value, origin: @origin)
+        @jar.add(cookie)
+        cookie
+      end
+      @left_origin = false
+    end
+
+    def apply(response, request)
+      response.cookies.each do |cookie|
+        if cookie.value.empty?
+          @jar.delete(cookie)
+        else
+          @jar.add(cookie)
+        end
+      end
+
+      # Like Session, never restore caller-supplied credentials after leaving
+      # the initial origin, even if a later redirect returns to it.
+      @left_origin ||= request.uri.origin != @origin
+      cookies = @jar.cookies(request.uri)
+      cookies = cookies.reject { |cookie| @caller_cookies.any? { |own| own.equal?(cookie) } } if @left_origin
+
+      if cookies.empty?
+        request.headers.delete('Cookie')
+      else
+        request.headers['Cookie'] = cookies.map { |cookie| "#{cookie.name}=#{cookie.value}" }.join('; ')
+      end
+    end
+  end
+
   HTTP::Options.register_feature(:fedibird_strict_auto_inflate, StrictAutoInflate)
-  private_constant :StrictResponseInflater, :StrictAutoInflate
+  private_constant :StrictResponseInflater, :StrictAutoInflate, :RedirectCookieJar
 
   include RoutingHelper
 
@@ -153,7 +191,7 @@ class Request
     begin
       # Signature headers are built before this timestamp. The stamp is
       # the HTTP client send, so a signing error is not a started request.
-      request_options = @options.merge(headers: headers)
+      request_options = request_options_with_redirect_cookies
       @http_request_started_at = Time.now.utc
       # HTTP.rb recognizes PURGE but does not expose a #purge convenience method.
       response = if @verb == :purge
@@ -161,7 +199,13 @@ class Request
                  else
                    http_client.public_send(@verb, @url.to_s, **request_options)
                  end
+    rescue URI::Error => e
+      # HTTP.rb 6 resolves redirect locations with stdlib URI.join, whose
+      # parsing errors can escape outside the HTTP::Error hierarchy.
+      @http_client&.close
+      raise HTTP::URI::InvalidError, e.message
     rescue => e
+      @http_client&.close
       raise e.class, "#{e.message} on #{@url}", e.backtrace[0]
     end
 
@@ -188,12 +232,36 @@ class Request
       %w(http https).include?(parsed_url.scheme) && parsed_url.host.present?
     end
 
-    def http_client
-      HTTP.use(:fedibird_strict_auto_inflate)
+    # HTTP.rb 6's chainable methods return a Session. Non-persistent
+    # sessions cannot close a response's underlying client, and persistent
+    # sessions pool across origins. Request owns the connection lifetime and
+    # RequestPool owns the origin boundary; keep one explicit Client here.
+    def http_client(site: nil, keep_alive_timeout: 5)
+      HTTP::Client.new(
+        features: { fedibird_strict_auto_inflate: {} },
+        persistent: site,
+        keep_alive_timeout: keep_alive_timeout
+      )
     end
   end
 
   private
+
+  def request_options_with_redirect_cookies
+    options = @options.merge(headers: headers)
+    follow = options[:follow]
+    follow = {} if follow == true
+    return options unless follow.is_a?(Hash)
+
+    on_redirect = follow[:on_redirect]
+    cookies = nil
+
+    options.merge(follow: follow.merge(on_redirect: lambda do |response, request|
+      cookies ||= RedirectCookieJar.new(response.request)
+      on_redirect&.call(response, request)
+      cookies.apply(response, request)
+    end))
+  end
 
   def set_common_headers!
     @headers['User-Agent']      = Mastodon::Version.user_agent

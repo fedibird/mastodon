@@ -55,7 +55,7 @@ class Webfinger
     Response.new(@uri, body_from_webfinger)
   rescue Oj::ParseError
     raise Webfinger::Error, "Invalid JSON in response for #{@uri}"
-  rescue Addressable::URI::InvalidURIError
+  rescue Addressable::URI::InvalidURIError, HTTP::URI::InvalidError
     raise Webfinger::Error, "Invalid URI for #{@uri}"
   end
 
