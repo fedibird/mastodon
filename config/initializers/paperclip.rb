@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require Rails.root.join('lib', 'paperclip', 'preview_card_image_guard')
+
+Paperclip.singleton_class.prepend(PreviewCardImageGuard::Commands)
+
 Paperclip::DataUriAdapter.register
 Paperclip::ResponseWithLimitAdapter.register
 
