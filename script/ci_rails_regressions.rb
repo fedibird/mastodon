@@ -12,6 +12,7 @@ Dir.chdir(File.expand_path('..', __dir__))
 # These files run against the compiled test assets. Keep the list explicit so
 # that deleting or renaming a file cannot silently reduce regression coverage.
 files = %w(
+  spec/controllers/activitypub/inboxes_controller_spec.rb
   spec/controllers/activitypub/statuses_controller_spec.rb
   spec/controllers/admin/custom_emojis_controller_spec.rb
   spec/controllers/admin/dashboard_controller_spec.rb
@@ -34,6 +35,7 @@ files = %w(
   spec/integration/union_queries_spec.rb
   spec/lib/active_record/batches_spec.rb
   spec/lib/activitypub/activity/delete_spec.rb
+  spec/lib/activitypub/inbox_timing_spec.rb
   spec/lib/activitypub/linked_data_signature_spec.rb
   spec/lib/cache_buster_spec.rb
   spec/lib/emoji_mutes/consistency_spec.rb
@@ -72,6 +74,7 @@ files = %w(
   spec/requests/statsd_instrumentation_spec.rb
   spec/requests/web_ui_domains_session_spec.rb
   spec/requests/web_ui_domains_token_spec.rb
+  spec/script/summarize_inbox_timing_spec.rb
   spec/serializers/initial_state_serializer_spec.rb
   spec/serializers/rss/tag_serializer_spec.rb
   spec/serializers/web/admin_notification_title_spec.rb
