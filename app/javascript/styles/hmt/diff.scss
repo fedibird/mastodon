@@ -89,6 +89,7 @@ html {
   background: mix($white, darken($ui-base-color, 7%), 80%);
 }
 
+.fullscreen-column .timeline-masonry .status__wrapper:not(.status__wrapper--compact),
 .public-layout .directory__card,
 .columns-area--mobile .directory__card {
   background: mix($white, darken($ui-base-color, 7%), 80%);
