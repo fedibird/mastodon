@@ -2083,7 +2083,7 @@ entries:
   default_source: config/settings.yml defaults.disable_relative_time=false (boolean)
   read_sources:
   - InitialState meta via setting_*
-  - static JS import disableRelativeTime (4 importers)
+  - static JS import disableRelativeTime (3 importers)
   - Rails preferences form getter
   write_sources:
   - rails preferences update (other)
@@ -2114,7 +2114,7 @@ entries:
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group boolean. Getter is delegated to ScopedSettings with
     prefix setting. JavaScript captures disableRelativeTime at module evaluation.
-    4 import sites. Redux meta also receives the value on hydrate, but scanned selectors
+    3 import sites. Redux meta also receives the value on hydrate, but scanned selectors
     do not read it from state.meta. Changing the stored value does not by itself update
     the open WebUI.'
 - key: user.disable_report
@@ -4045,7 +4045,7 @@ entries:
     initial_state_meta: fullscreen_default_mode
   raw_type: string
   effective_type: string
-  default_source: config/settings.yml defaults.fullscreen_default_mode="source" (string)
+  default_source: config/settings.yml defaults.fullscreen_default_mode="media" (string)
   read_sources:
   - InitialState meta via setting_*
   - Rails preferences form getter

@@ -32,7 +32,7 @@ export const presentationFromLayoutMode = (layoutMode) => {
   return { appearance: 'normal', columns: 1 };
 };
 
-export const initialFullscreenPresentation = (layoutMode, media, defaultMode = 'source') => {
+export const initialFullscreenPresentation = (layoutMode, media, defaultMode = 'media') => {
   let mode = layoutMode;
   if (defaultMode === 'card') mode = 'card-3';
   else if (['normal', 'media'].includes(defaultMode)) mode = defaultMode;
