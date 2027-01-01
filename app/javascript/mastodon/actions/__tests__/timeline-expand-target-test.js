@@ -152,6 +152,14 @@ describe('expand timeline targets', () => {
       { max_id: '9', tagged: 'Cat', only_media: true, limit: 40 },
     ],
     [
+      'fullscreen account media by tag',
+      'account:alice:gallery-media:cat',
+      {},
+      () => expandAccountMediaTimeline('alice', { maxId: '9', tagged: 'Cat', includeExternalMedia: true }),
+      '/api/v1/accounts/alice/statuses',
+      { max_id: '9', tagged: 'Cat', only_media: true, include_external_media: true, limit: 40 },
+    ],
+    [
       'home media canonical',
       'home:media',
       {},

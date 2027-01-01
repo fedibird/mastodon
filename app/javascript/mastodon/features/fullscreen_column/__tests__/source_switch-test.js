@@ -110,3 +110,10 @@ it.each([undefined, 'media', 'source', 'normal', 'card'])('uses media by default
   expect(h.state().getIn(['fullscreenColumn', 'presentation', 'appearance'])).toBe(expected);
   expect(h.state().getIn(['fullscreenColumn', 'presentation', 'browseMode'])).toBe('grid');
 });
+
+it('uses an independent cursor for the fullscreen account gallery', () => {
+  const source = resolveFullscreenSource(snapshot(), { fullscreenKind: 'account_media', pathname: '/accounts/2/media/Cats' });
+  expect(source.dataTimelineId).toBe('account:2:gallery-media:cats');
+  expect(source.expandParams).toEqual({ accountId: '2', tagged: 'Cats' });
+  expect(source.supportsStatusLayout).toBe(false);
+});

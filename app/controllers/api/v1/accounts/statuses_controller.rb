@@ -41,7 +41,9 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
 
     page = params_slice(:max_id, :since_id, :min_id)
 
-    if page[:min_id].present? && account_status_id_page?
+    if include_external_media? && !truthy_param?(:pinned) && current_account&.id == @account.id
+      cache_collection(own_gallery_page(statuses, page), Status)
+    elsif page[:min_id].present? && account_status_id_page?
       cache_collection(account_statuses_after_min_id(statuses, page), Status)
     elsif page[:since_id].present? && current_account.nil? && account_status_id_page?
       cache_collection(public_statuses_since_id(statuses, page), Status)
@@ -94,8 +96,29 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
       exclude_reblogs: truthy_param?(:exclude_reblogs),
       tagged: params[:tagged],
       only_media: truthy_param?(:only_media),
+      include_external_media: include_external_media?,
       hide_personal: current_user&.setting_hide_personal_from_account
     )
+  end
+
+  # Only the owner can read expired posts. Split the two disjoint ranges so
+  # both can use account/id partial indexes instead of scanning statuses_pkey
+  # globally. Apply all permission/request filters and bounds before limiting
+  # each branch, then merge under a single statement snapshot.
+  def own_gallery_page(statuses, page)
+    limit = limit_param(DEFAULT_STATUSES_LIMIT)
+    ascending = page[:min_id].present?
+    branches = [statuses.where(expired_at: nil), statuses.where.not(expired_at: nil)].map do |scope|
+      query = if ascending
+                scope.paginate_by_min_id(limit, page[:min_id], page[:max_id])
+              else
+                scope.paginate_by_max_id(limit, page[:max_id], page[:since_id])
+              end
+      "(#{query.to_sql})"
+    end
+    records = Status.include_expired.from("(#{branches.join(' UNION ALL ')}) AS statuses")
+                    .reorder(id: ascending ? :asc : :desc).limit(limit).to_a
+    ascending ? records.reverse : records
   end
 
   # OFFSET 0 keeps PostgreSQL from flattening the account's ID range into
@@ -148,7 +171,11 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
   end
 
   def only_media_scope
-    Status.include_expired.joins(:media_attachments).merge(@account.media_attachments.reorder(nil)).distinct
+    account_statuses_feed.media_scope
+  end
+
+  def include_external_media?
+    truthy_param?(:only_media) && truthy_param?(:include_external_media) && !current_user&.setting_hide_video_preview
   end
 
   def pinned_scope
@@ -190,7 +217,7 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
   end
 
   def pagination_params(core_params)
-    params.slice(:limit, :only_media, :exclude_replies, :exclude_reblogs, :tagged, :compact).permit(:limit, :only_media, :exclude_replies, :exclude_reblogs, :tagged, :compact).merge(core_params)
+    params.slice(:limit, :only_media, :include_external_media, :exclude_replies, :exclude_reblogs, :tagged, :compact).permit(:limit, :only_media, :include_external_media, :exclude_replies, :exclude_reblogs, :tagged, :compact).merge(core_params)
   end
 
   def insert_pagination_headers

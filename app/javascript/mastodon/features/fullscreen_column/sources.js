@@ -11,6 +11,7 @@ import {
 import { favouritesListKey, favouritesQueryKey } from 'mastodon/actions/favourites';
 import { bookmarksListKey, bookmarksQueryKey } from 'mastodon/actions/bookmarks';
 import { emojiReactionedStatusesListKey, getEmojiReactionQueryKey } from 'mastodon/actions/emoji_reactions';
+import { accountMediaTimelineId } from 'mastodon/actions/timelines';
 import { mixColumnKey } from 'mastodon/actions/mix_timelines';
 
 const STATUS_SCOPES = new Set([
@@ -178,7 +179,7 @@ export const resolveFullscreenSource = (state, input = {}) => {
       supportsMediaControls: true,
       accountId: String(accountId),
       tagged,
-      dataTimelineId: `account:${accountId}:media${tagged ? `:${String(tagged).toLocaleLowerCase()}` : ''}`,
+      dataTimelineId: accountMediaTimelineId(accountId, tagged, true),
       expand: 'account_media',
       expandParams: { accountId: String(accountId), tagged },
       title,

@@ -70,7 +70,7 @@ export const expandFullscreenSource = (dispatch, getState, source, maxId) => {
     dispatch(expandAccountTimeline(params.accountId, { ...params, maxId, onlyMedia: false }));
     return;
   case 'account_media':
-    dispatch(expandAccountMediaTimeline(params.accountId, { maxId, tagged: params.tagged }));
+    dispatch(expandAccountMediaTimeline(params.accountId, { maxId, tagged: params.tagged, includeExternalMedia: true }));
     return;
   case 'favourites':
     if (getState().getIn(['status_lists', source.get('listKey'), 'queryKey']) === source.get('queryKey')) dispatch(expandFavouritedStatuses({ listKey: source.get('listKey') }));
