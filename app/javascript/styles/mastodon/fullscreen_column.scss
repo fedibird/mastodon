@@ -599,3 +599,62 @@
   .timeline-media-tile__source { flex: 1 1 auto; min-width: 0; }
   .fullscreen-column__choice { flex: 0 0 auto; }
 }
+
+// The toolbar sits outside zoom. Keep the existing 24px minimum interactive
+// target for timeline action buttons even when text is reduced.
+.fullscreen-column__scale {
+  .status__action-bar button.icon-button {
+    min-width: var(--fullscreen-touch-target, 0);
+    min-height: var(--fullscreen-touch-target, 0);
+  }
+  .status__action-bar-dropdown {
+    min-width: var(--fullscreen-touch-target, 0);
+    min-height: var(--fullscreen-touch-target, 0);
+  }
+}
+
+.fullscreen-gallery__external {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  iframe, &-poster {
+    width: 100%;
+    max-width: 920px;
+    aspect-ratio: 16 / 9;
+    max-height: 52vh;
+    min-height: 0;
+    flex: 1 1 0;
+    border: 0;
+    background: #111;
+  }
+  &-poster {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    img { width: 100%; height: 100%; object-fit: contain; }
+    button { position: absolute; }
+  }
+  &-caption {
+    width: 100%;
+    flex: 0 0 auto;
+    max-height: 45%;
+    overflow-y: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    overflow-wrap: anywhere;
+    > span {
+      flex: 1 0 100%;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+}

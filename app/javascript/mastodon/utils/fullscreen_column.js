@@ -1,13 +1,15 @@
 import { normalizeTimelineLayout, timelineFlowColumnsForWidth } from './timeline_layout';
 
 export const FULLSCREEN_SCALES = {
+  compact: 0.75,
+  dense: 0.85,
   small: 1,
   medium: 1.25,
   large: 1.5,
   max: 2,
 };
 
-export const FULLSCREEN_SCALE_OPTIONS = ['small', 'medium', 'large', 'max'];
+export const FULLSCREEN_SCALE_OPTIONS = ['compact', 'dense', 'small', 'medium', 'large', 'max'];
 export const FULLSCREEN_APPEARANCES = ['normal', 'card', 'media'];
 
 export const fullscreenScaleFactor = (scale) => FULLSCREEN_SCALES[scale] || FULLSCREEN_SCALES.small;

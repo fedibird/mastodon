@@ -1,5 +1,6 @@
 import { List as ImmutableList } from 'immutable';
 import { mediaIsConcealed } from './media_display';
+import { externalMediaItem, externalMediaSensitive } from './fullscreen_external_media';
 import { mediaStatusFiltered } from './media_filter_visibility';
 
 // A reveal is specific to an image tile, never all attachments of its post.
@@ -11,9 +12,10 @@ export const mediaTimelineSequence = (rows = [], statuses, visibility = 'hide_se
   const media = [];
   const statusIds = [];
   const positions = Object.create(null);
+  const external = Object.create(null);
 
   if (!statuses || typeof statuses.get !== 'function') {
-    return { media: ImmutableList(), statusIds: ImmutableList(), positions };
+    return { media: ImmutableList(), statusIds: ImmutableList(), positions, external };
   }
 
   rows.forEach(row => {
@@ -30,7 +32,13 @@ export const mediaTimelineSequence = (rows = [], statuses, visibility = 'hide_se
     const shown = (reblog && (typeof reblog.get === 'function' ? reblog : statuses.get(reblog))) || base;
     const context = row.contextType || filterInfo.contextType || 'public';
     if (mediaStatusFiltered(base, shown === base ? null : shown, row.id, context, filterInfo) ||
-        mediaIsConcealed(visibility, shown.get('sensitive'), filterInfo.revealedMediaKeys?.has(row.key))) {
+        mediaIsConcealed(visibility, row.external ? externalMediaSensitive(shown) : shown.get('sensitive'), filterInfo.revealedMediaKeys?.has(row.key))) {
+      return;
+    }
+
+    if (row.external) {
+      const item = externalMediaItem(shown);
+      if (item) external[row.key] = { item, statusId: shown.get('id') || row.id };
       return;
     }
 
@@ -44,7 +52,7 @@ export const mediaTimelineSequence = (rows = [], statuses, visibility = 'hide_se
     statusIds.push(shown.get('id') || row.id);
   });
 
-  return { media: ImmutableList(media), statusIds: ImmutableList(statusIds), positions };
+  return { media: ImmutableList(media), statusIds: ImmutableList(statusIds), positions, external };
 };
 
 // Account media gallery uses an attachment-per-tile selector rather than

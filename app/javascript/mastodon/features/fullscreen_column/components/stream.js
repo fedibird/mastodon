@@ -35,6 +35,9 @@ const mapStateToProps = (state, { session }) => {
     viewId: session.get('viewId'),
     composerId: session.get('composerId'),
     anchorStatusId: session.get('anchorStatusId'),
+    anchorRevision: session.get('anchorRevision'),
+    anchorRowId: session.get('anchorRowId'),
+    anchorOffset: session.get('anchorOffset'),
     statusLists: kind === 'status_list' && statusList?.get('queryKey') === source.get('queryKey') ? statusList : null,
     emojiList: kind === 'emoji_reactions' && emojiList?.get('queryKey') === source.get('queryKey') ? emojiList : null,
     statuses: state.get('statuses'),
@@ -63,6 +66,10 @@ class FullscreenStream extends React.PureComponent {
     viewId: PropTypes.string,
     composerId: PropTypes.string,
     anchorStatusId: PropTypes.string,
+    anchorRevision: PropTypes.number,
+    anchorRowId: PropTypes.string,
+    anchorOffset: PropTypes.number,
+    onFullscreenMedia: PropTypes.func,
     statusLists: PropTypes.object,
     emojiList: PropTypes.object,
     statuses: PropTypes.object,
@@ -123,28 +130,31 @@ class FullscreenStream extends React.PureComponent {
     return visibility === state.visibility ? null : { visibility, revealedMediaIds: new Set() };
   }
 
-  componentDidUpdate () {
+  componentDidUpdate (previous) {
+    if (previous.anchorRevision !== this.props.anchorRevision) this.anchored = false;
     this.checkAccountFill();
     this.scrollToAnchor();
   }
 
   scrollToAnchor () {
-    const { anchorStatusId } = this.props;
+    const { anchorStatusId, anchorRowId, anchorOffset } = this.props;
 
     if (this.anchored || !anchorStatusId || !this.root || !window.CSS || !window.CSS.escape) {
       return;
     }
 
-    const node = this.root.querySelector(`[data-id="${window.CSS.escape(anchorStatusId)}"]`);
+    const row = anchorRowId && this.root.querySelector(`article[data-id="${window.CSS.escape(anchorRowId)}"]`);
+    const node = row || this.root.querySelector(`[data-id="${window.CSS.escape(anchorStatusId)}"]`);
     const scroller = this.root.querySelector('.scrollable');
 
     if (!node || !scroller) {
       return;
     }
 
-    const visualDelta = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const visualDelta = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top - (row && Number.isFinite(anchorOffset) ? anchorOffset : 0);
     scroller.scrollTop += scrollTopDeltaForVisualDelta(visualDelta, usedCssZoom(scroller));
     this.anchored = true;
+    if (row) row.querySelector('.media-gallery__item-thumbnail, .media-gallery__item-gifv-thumbnail')?.focus({ preventScroll: true });
   }
 
   handleLoadMore = (maxId) => {
@@ -178,6 +188,7 @@ class FullscreenStream extends React.PureComponent {
       composerId,
       onLoadMore: this.handleLoadMore,
       suppressMediaControls: true,
+      onFullscreenMedia: this.props.onFullscreenMedia,
       mediaShape: presentation.get('mediaShape'),
       mediaSize: presentation.get('mediaSize'),
       mediaVisibility: presentation.get('mediaVisibility'),
@@ -391,7 +402,7 @@ class FullscreenStream extends React.PureComponent {
         <div
           className='fullscreen-column__scale'
           // Flex stretch already accounts for zoom on both axes.
-          style={scale === 1 ? undefined : { zoom: scale }}
+          style={scale === 1 ? undefined : { zoom: scale, ...(scale < 1 ? { '--fullscreen-touch-target': 24 / scale + 'px' } : {}) }}
         >
           {body}
         </div>

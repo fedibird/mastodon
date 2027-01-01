@@ -88,6 +88,31 @@ export function openFullscreenColumn (input = {}) {
   };
 }
 
+// Enter the gallery as a history layer, preserving the previous presentation.
+export const enterFullscreenMedia = (rowKey, anchorStatusId, anchorRowId = null, anchorOffset = null, browseMode = 'preview') => (dispatch, getState) => {
+  const session = getState().get('fullscreenColumn');
+  if (!session || session.get('composerOpen') || session.get('paths').size ||
+      session.getIn(['presentation', 'appearance']) === 'media' || session.get('mediaReturn') ||
+      getState().get('modal')?.size || !rowKey) return false;
+  const presentation = session.get('presentation');
+  dispatch(patchFullscreenColumn({
+    mediaReturn: ImmutableMap({ presentation, anchorStatusId, anchorRowId, anchorOffset }),
+    presentation: presentation.merge({ appearance: 'media', browseMode, selectedMedia: rowKey }),
+    anchorStatusId: null,
+    anchorRowId: null,
+    anchorOffset: null,
+  }));
+  return true;
+};
+
+export const returnFullscreenMedia = () => (dispatch, getState) => {
+  const session = getState().get('fullscreenColumn');
+  const previous = session?.get('mediaReturn');
+  if (!previous) return false;
+  dispatch(patchFullscreenColumn(previous.merge({ mediaReturn: null, anchorRevision: (session.get('anchorRevision') || 0) + 1 })));
+  return true;
+};
+
 // Keep the root history slot and overlay scope. The browse stream itself
 // remounts on a new source; the background and each source's draft stay put.
 export function switchFullscreenSource (input, anchorStatusId = null) {
@@ -103,8 +128,8 @@ export function switchFullscreenSource (input, anchorStatusId = null) {
       selectedMedia: null,
       ...(source.kind === 'account_media' ? { appearance: 'media' } : {}),
     });
-    const sourceHistory = session.get('sourceHistory').push(ImmutableMap({ source: session.get('source'), composerId: session.get('composerId'), presentation: session.get('presentation'), anchorStatusId }));
-    dispatch(patchFullscreenColumn({ source, composerId, presentation, anchorStatusId: null, sourceHistory }));
+    const sourceHistory = session.get('sourceHistory').push(ImmutableMap({ source: session.get('source'), composerId: session.get('composerId'), presentation: session.get('presentation'), anchorStatusId, anchorRowId: null, anchorOffset: null, mediaReturn: session.get('mediaReturn') || null }));
+    dispatch(patchFullscreenColumn({ source, composerId, presentation, anchorStatusId: null, anchorRowId: null, anchorOffset: null, sourceHistory, mediaReturn: null }));
     setActiveFullscreenComposerId(source.supportsComposer ? composerId : null);
     return true;
   };
@@ -125,6 +150,7 @@ export const rewindFullscreenToDepth = depth => (dispatch, getState) => {
   while (session && fullscreenLayerDepth(session) > depth) {
     if (session.get('composerOpen')) dispatch(setFullscreenComposerOpen(false));
     else if (session.get('paths').size) dispatch(popFullscreenPath());
+    else if (session.get('mediaReturn')) dispatch(returnFullscreenMedia());
     else if (session.get('sourceHistory')?.size) dispatch(popFullscreenSource());
     else dispatch(closeFullscreenColumn());
     const next = getState().get('fullscreenColumn');

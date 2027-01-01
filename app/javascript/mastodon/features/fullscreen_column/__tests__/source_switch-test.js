@@ -1,7 +1,7 @@
 import { fromJS, List } from 'immutable';
 import { fullscreenChoices, fullscreenAccountChoice } from '../choices';
 import { fullscreenScopeSupported, resolveFullscreenSource } from '../sources';
-import { openFullscreenColumn, switchFullscreenSource, popFullscreenSource, rewindFullscreenToDepth, startFullscreenOnLaunch } from 'mastodon/actions/fullscreen_column';
+import { openFullscreenColumn, enterFullscreenMedia, switchFullscreenSource, popFullscreenSource, rewindFullscreenToDepth, startFullscreenOnLaunch } from 'mastodon/actions/fullscreen_column';
 import reducer from 'mastodon/reducers/fullscreen_column';
 import { fullscreenLayerDepth } from '../overlay_history';
 
@@ -81,4 +81,22 @@ describe('fullscreen navigation', () => {
     expect(h.state().getIn(['fullscreenColumn', 'composerId'])).toBe('fullscreen:home:/timelines/home');
     expect(h.state().getIn(['fullscreenColumn', 'sourceHistory'])).toEqual(List());
   });
+});
+
+it('restores the original mode and anchor across temporary media and source history', () => {
+  const h = harness();
+  h.dispatch(openFullscreenColumn({ layoutScope: 'home', pathname: '/timelines/home' }));
+  // Our snapshot defaults to media; explicitly choose a normal presentation.
+  h.dispatch({ type: 'FULLSCREEN_COLUMN_PATCH', patch: { presentation: h.state().getIn(['fullscreenColumn', 'presentation']).set('appearance', 'card').set('scale', 'dense') } });
+  expect(h.dispatch(enterFullscreenMedia('media:42:0:19', '42'))).toBe(true);
+  expect(fullscreenLayerDepth(h.state().get('fullscreenColumn'))).toBe(2);
+  expect(h.state().getIn(['fullscreenColumn', 'presentation', 'selectedMedia'])).toBe('media:42:0:19');
+  h.dispatch(switchFullscreenSource(fullscreenAccountChoice(h.state(), '/accounts/2'), '42'));
+  expect(fullscreenLayerDepth(h.state().get('fullscreenColumn'))).toBe(3);
+  h.dispatch(rewindFullscreenToDepth(2));
+  expect(h.state().getIn(['fullscreenColumn', 'presentation', 'appearance'])).toBe('media');
+  h.dispatch(rewindFullscreenToDepth(1));
+  expect(h.state().getIn(['fullscreenColumn', 'presentation', 'appearance'])).toBe('card');
+  expect(h.state().getIn(['fullscreenColumn', 'presentation', 'scale'])).toBe('dense');
+  expect(h.state().getIn(['fullscreenColumn', 'anchorStatusId'])).toBe('42');
 });

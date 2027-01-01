@@ -63,6 +63,8 @@ class StatusList extends ImmutablePureComponent {
     showCard: PropTypes.bool,
     layoutMode: PropTypes.string,
     mediaStatuses: ImmutablePropTypes.map,
+    onFullscreenMedia: PropTypes.func,
+    suppressMediaControls: PropTypes.bool,
     trackIntersection: PropTypes.bool,
     bindToDocument: PropTypes.bool,
     immediateStatusIds: ImmutablePropTypes.list,
@@ -466,7 +468,7 @@ class StatusList extends ImmutablePureComponent {
   )
 
   render () {
-    const { statusIds, featuredStatusIds, filterStatusIds, onLoadMore, onLoadNewer, timelineId, dataTimelineId, contextHostId, contextTypeForId, warningTitlesForId, sourceBadgesForId, badgeRevision, showCard, layoutMode, mediaStatuses, trackIntersection, immediateStatusIds, windowedHistory, readingSurface, anchorResolution, historyUnbounded, onCommitWindowAnchor, hasNewer, newerLoading, newerStatus, olderStatus, prepend, seekScrollPending, seekSessionId, seekAnchorId, seekScrollRevision, onSeekScroll, historySurfaceId, onUserScroll, ...other } = this.props;
+    const { statusIds, featuredStatusIds, filterStatusIds, onLoadMore, onLoadNewer, timelineId, dataTimelineId, contextHostId, contextTypeForId, warningTitlesForId, sourceBadgesForId, badgeRevision, showCard, layoutMode, mediaStatuses, onFullscreenMedia, trackIntersection, immediateStatusIds, windowedHistory, readingSurface, anchorResolution, historyUnbounded, onCommitWindowAnchor, hasNewer, newerLoading, newerStatus, olderStatus, prepend, seekScrollPending, seekSessionId, seekAnchorId, seekScrollRevision, onSeekScroll, historySurfaceId, onUserScroll, ...other } = this.props;
 
     void badgeRevision;
     void onCommitWindowAnchor;
@@ -495,9 +497,9 @@ class StatusList extends ImmutablePureComponent {
     // toServerSideType and would be treated as public, so P2 must pass each
     // status the filter context of its source instead of the mix id.
     const mediaMode = layoutMode === 'media';
-    const rows = mediaMode ? ImmutableList(mediaRowsForStatuses(statusIds, mediaStatuses)) : statusIds;
+    const rows = mediaMode ? ImmutableList(mediaRowsForStatuses(statusIds, mediaStatuses, this.props.suppressMediaControls)) : statusIds;
     const featuredMediaRows = mediaMode && featuredStatusIds
-      ? mediaRowsForStatuses(featuredStatusIds, mediaStatuses)
+      ? mediaRowsForStatuses(featuredStatusIds, mediaStatuses, this.props.suppressMediaControls)
         .filter(row => row.kind === 'media')
         .map(row => ({ ...row, key: `f-${row.key}` }))
       : [];
@@ -519,6 +521,8 @@ class StatusList extends ImmutablePureComponent {
           id={mediaMode ? row.id : row}
           visibilityKey={mediaMode ? row.key : row}
           mediaIndex={mediaMode ? row.mediaIndex : undefined}
+          mediaExternal={mediaMode && !!row.external}
+          onFullscreenMedia={onFullscreenMedia}
           mediaRowKey={mediaMode ? row.key : undefined}
           layoutMode={layoutMode}
           onMoveUp={this.handleMoveUp}
@@ -544,6 +548,8 @@ class StatusList extends ImmutablePureComponent {
           id={mediaMode ? row.id : row}
           visibilityKey={mediaMode ? row.key : `f-${row}`}
           mediaIndex={mediaMode ? row.mediaIndex : undefined}
+          mediaExternal={mediaMode && !!row.external}
+          onFullscreenMedia={onFullscreenMedia}
           mediaRowKey={mediaMode ? row.key : undefined}
           layoutMode={layoutMode}
           featured

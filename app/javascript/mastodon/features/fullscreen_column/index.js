@@ -2,7 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { connect } from 'react-redux';
 import ImmutablePropTypes from 'react-immutable-proptypes';
-import { closeFullscreenColumn, switchFullscreenSource, switchFullscreenAccount, popFullscreenSource, rewindFullscreenToDepth, patchFullscreenColumn, popFullscreenPath, pushFullscreenPath, setFullscreenComposerOpen } from 'mastodon/actions/fullscreen_column';
+import { closeFullscreenColumn, enterFullscreenMedia, returnFullscreenMedia, switchFullscreenSource, switchFullscreenAccount, popFullscreenSource, rewindFullscreenToDepth, patchFullscreenColumn, popFullscreenPath, pushFullscreenPath, setFullscreenComposerOpen } from 'mastodon/actions/fullscreen_column';
 import { restoreFullscreenOpener, setActiveFullscreenComposerId } from 'mastodon/utils/fullscreen_column';
 import { isTopOverlayLayer, registerOverlayLayer } from 'mastodon/utils/overlay_layers';
 import { selectPostingContextForAccount } from 'mastodon/selectors/posting_contexts';
@@ -287,6 +287,11 @@ class FullscreenColumnHost extends React.PureComponent {
       return;
     }
 
+    if (session.get('mediaReturn')) {
+      this.props.dispatch(returnFullscreenMedia());
+      return;
+    }
+
     if (session.get('sourceHistory')?.size) {
       this.props.dispatch(popFullscreenSource());
       return;
@@ -299,7 +304,7 @@ class FullscreenColumnHost extends React.PureComponent {
     const state = history && history.location.state;
     const session = this.props.session;
 
-    if (session && !session.get('composerOpen') && !session.get('paths').size && session.getIn(['presentation', 'browseMode'], 'grid') !== 'grid') {
+    if (session && !session.get('mediaReturn') && !session.get('composerOpen') && !session.get('paths').size && session.getIn(['presentation', 'browseMode'], 'grid') !== 'grid') {
       this.handleBrowse('grid', session.getIn(['presentation', 'selectedMedia']));
       return;
     }
@@ -411,12 +416,20 @@ class FullscreenColumnHost extends React.PureComponent {
     this.props.dispatch(patchFullscreenColumn({ presentation }));
   }
 
+  handleOpenMedia = (key, statusId, rowId) => {
+    const frame = this.columnNode?.querySelector('.fullscreen-column__stream .scrollable');
+    const row = frame && rowId && window.CSS?.escape && frame.querySelector(`article[data-id="${window.CSS.escape(rowId)}"]`);
+    const offset = row ? row.getBoundingClientRect().top - frame.getBoundingClientRect().top : null;
+    return this.props.dispatch(enterFullscreenMedia(key, statusId, rowId, offset));
+  };
+
   handleAppearance = (appearance) => {
     const presentation = this.props.session.get('presentation');
     this.updatePresentation({ appearance, columns: presentation.get(appearance + 'Columns') || 1, browseMode: 'grid', selectedMedia: null });
   }
 
   handleBrowse = (browseMode, selectedMedia = null) => {
+    if (selectedMedia && this.props.session.getIn(['presentation', 'appearance']) !== 'media' && this.props.dispatch(enterFullscreenMedia(selectedMedia, this.visibleStatusId(), null, null, browseMode))) return;
     const previousMode = this.props.session.getIn(['presentation', 'browseMode']);
     if (previousMode !== browseMode && (previousMode === 'read' || previousMode === 'grid')) {
       const gallery = this.columnNode?.querySelector('.fullscreen-gallery');
@@ -528,7 +541,7 @@ class FullscreenColumnHost extends React.PureComponent {
               data-fullscreen-column='true'
               ref={this.setColumn}
             >
-              <BrowseProvider key={session.get('viewId')} presentation={presentation} onBrowse={this.handleBrowse}>
+              <BrowseProvider key={session.get('viewId')} presentation={presentation} onBrowse={this.handleBrowse} strictSelection={!!session.get('mediaReturn')} playbackActive={!covered && !session.get('composerOpen') && !this.props.modalOpen}>
                 <FullscreenColumnBar
                   onReaderSize={this.handleReaderSize}
                   title={source.get('title') || ''}
@@ -542,7 +555,7 @@ class FullscreenColumnHost extends React.PureComponent {
                   supportsStatusLayout={source.get('supportsStatusLayout')}
                   supportsComposer={source.get('supportsComposer')}
                   supportsMediaControls={source.get('supportsMediaControls')}
-                  canGoBack={!!path || !!session.get('sourceHistory')?.size}
+                  canGoBack={!!path || !!session.get('mediaReturn') || !!session.get('sourceHistory')?.size}
                   mediaShape={presentation.get('mediaShape')}
                   mediaSize={presentation.get('mediaSize')}
                   mediaVisibility={presentation.get('mediaVisibility')}
@@ -561,7 +574,7 @@ class FullscreenColumnHost extends React.PureComponent {
                     className={covered ? 'fullscreen-column__stream fullscreen-column__stream-hold--covered' : 'fullscreen-column__stream'}
                     inert={covered ? '' : null}
                   >
-                    <FullscreenStream key={source.get('sourceKey')} session={session} />
+                    <FullscreenStream key={source.get('sourceKey')} session={session} onFullscreenMedia={this.handleOpenMedia} />
                   </div>
                   {covered && (
                     <div className='fullscreen-column__detail'>

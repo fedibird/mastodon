@@ -7,7 +7,8 @@ const m=JSON.parse(fs.readFileSync(root+'/.vite/manifest.json'));
 const entry=k=>'/vite/'+m[k].file;
 const account=(id,acct)=>({id,username:acct.split('@')[0],acct,display_name:acct,locked:false,bot:false,group:false,discoverable:true,created_at:'2020-01-01T00:00:00Z',note:'',url:'https://example.test/@'+acct,avatar:'/fake.svg',avatar_static:'/fake.svg',header:'/fake.svg',header_static:'/fake.svg',followers_count:1,following_count:1,statuses_count:4,emojis:[],fields:[]});
 const a=account('1','me'), b=account('2','reader@example.test');
-const status=(id,acct)=>({id:String(id),created_at:'2026-12-31T23:20:00.000Z',in_reply_to_id:null,in_reply_to_account_id:null,sensitive:false,spoiler_text:'',visibility:'public',language:'en',uri:'https://example.test/statuses/'+id,url:'https://example.test/statuses/'+id,replies_count:0,reblogs_count:0,favourites_count:0,reblogged:false,favourited:false,bookmarked:false,muted:false,pinned:false,content:'<p>Sample status '+id+'</p>',reblog:null,account:acct,media_attachments:id===100?[{id:'900',type:'image',url:'/fake.svg',preview_url:'/fake.svg',remote_url:null,description:'Fixture ALT',meta:{original:{width:600,height:900,aspect:0.6667},small:{width:320,height:480,aspect:0.6667}}}]:[],mentions:[],tags:[],emojis:[],card:null,poll:null});
+const card=(id)=>({type:'video',url:id===99?'https://youtu.be/abcdefghijk':'https://video.example.test/w/demo',html:id===99?'<iframe src="https://www.youtube.com/embed/abcdefghijk?autoplay=1"></iframe>':'<iframe src="https://video.example.test/videos/embed/demo?autoplay=1"></iframe>',title:id===99?'YouTube fixture':'PeerTube fixture',description:'',provider_name:id===99?'YouTube':'PeerTube',provider_url:'',width:640,height:360,image:'/fake.svg',embed_url:'',author_name:'',author_url:'',blurhash:null,thumbhash:null});
+const status=(id,acct)=>({id:String(id),created_at:'2026-12-31T23:20:00.000Z',in_reply_to_id:null,in_reply_to_account_id:null,sensitive:false,spoiler_text:'',visibility:'public',language:'en',uri:'https://example.test/statuses/'+id,url:'https://example.test/statuses/'+id,replies_count:0,reblogs_count:0,favourites_count:0,reblogged:false,favourited:false,bookmarked:false,muted:false,pinned:false,content:'<p>Sample status '+id+'</p>',reblog:null,account:acct,media_attachments:id===100?[{id:'900',type:'image',url:'/fake.svg',preview_url:'/fake.svg',remote_url:null,description:'Fixture ALT',meta:{original:{width:600,height:900,aspect:0.6667},small:{width:320,height:480,aspect:0.6667}}}]:[],mentions:[],tags:[],emojis:[],card:[98,99].includes(id)?card(id):null,poll:null});
 const list=[{id:'23',title:'Friends'}], apiLog=[];
 const initial=(url)=>({meta:{me:'1',access_token:'fixture',locale:'en',domain:'example.test',title:'Fixture',streaming_api_base_url:'ws://127.0.0.1:'+server.address().port,advanced_layout:url.searchParams.get('advanced')==='1',fullscreen_on_start:url.searchParams.get('auto')==='1',fullscreen_default_mode:url.searchParams.get('mode')||'normal',enable_federated_timeline:true,enable_limited_timeline:true,enable_personal_timeline:true,emoji_mute_enabled:false,display_media:'default',new_features_policy:'conservative',default_column_width:'x100',search_enabled:true},accounts:{1:a,2:b},lists:{23:list[0]},settings:{introductionVersion:20181216044202,columns:[{id:'HOME',uuid:'home',params:{}},{id:'NOTIFICATIONS',uuid:'notes',params:{}}]},compose:{me:'1',default_privacy:'public',default_language:'en',default_sensitive:false,prohibited_words:[],prohibited_visibilities:[]},media_attachments:{accept_content_types:['image/png','image/jpeg'],max_attachments:4},languages:[['en','English','English']],custom_emojis:[]});
 const svg='<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" fill="#779"/></svg>';
@@ -45,6 +46,16 @@ const server=http.createServer((req,res)=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE || chromium.executablePath(),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  try {
   const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
+  const playerRequests=[];
+  await page.route('https://**/*',route=>{
+    const url=route.request().url();
+    if(url.startsWith('https://www.youtube-nocookie.com/embed/')||url.startsWith('https://video.example.test/videos/embed/')){
+      playerRequests.push(url);
+      return route.fulfill({contentType:'text/html',body:'<!doctype html><p>Isolated mock player</p>'});
+    }
+    return route.abort();
+  });
+  page.setDefaultTimeout(10000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',msg=>{if(msg.type()==='error')console.log('console',msg.text().slice(0,400))});
   await page.goto('http://127.0.0.1:'+port+'/web/timelines/home?auto=1');
   await page.locator('.fullscreen-column').waitFor({timeout:20000});
@@ -69,6 +80,31 @@ const server=http.createServer((req,res)=>{
     }
   }
   await page.setViewportSize({width:390,height:844});
+  // Standard and cards use a temporary media history layer; zoom-out never
+  // changes the fixed toolbar's physical height.
+  if (!(await page.locator('#fullscreen-display-options').isVisible())) await page.getByRole('button',{name:'Display options'}).click();
+  await page.getByRole('button',{name:'Standard',exact:true}).click();
+  await page.getByRole('button',{name:'Smaller'}).click();
+  assert(await page.getByText('85%',{exact:true}).isVisible());
+  await page.getByRole('button',{name:'Smaller'}).click();
+  assert(await page.getByText('75%',{exact:true}).isVisible());
+  assert.equal(await page.locator('.fullscreen-column__scale').evaluate(n=>Number(getComputedStyle(n).zoom)),0.75);
+  await page.keyboard.press('Escape');
+  const thumbnail=page.locator('.fullscreen-column article[data-id="100"] .media-gallery__item-thumbnail').first();
+  await thumbnail.click();
+  await page.locator('.fullscreen-gallery--preview').waitFor();
+  assert.equal(await page.locator('.fullscreen-gallery__image img').getAttribute('src'),'/fake.svg');
+  await page.goBack();
+  await page.locator('.fullscreen-column__stream[data-appearance=normal]').waitFor();
+  assert.equal(await page.locator('.fullscreen-column__scale').evaluate(n=>Number(getComputedStyle(n).zoom)),0.75);
+  await page.getByRole('button',{name:'Display options'}).click();
+  await page.getByRole('button',{name:'Cards',exact:true}).click();
+  await page.keyboard.press('Escape');
+  await page.locator('.fullscreen-column article[data-id="100"] .media-gallery__item-thumbnail').first().click();
+  await page.locator('.fullscreen-gallery--preview').waitFor();
+  await page.goBack();
+  await page.locator('.fullscreen-column__stream[data-appearance=card]').waitFor();
+  assert.equal(playerRequests.length,0);
   await selector.selectOption({label:'Lists: Friends'});
   await page.getByText('Sample status 300').last().waitFor({timeout:15000});
   console.log('list selected',await selector.inputValue(),page.url());
@@ -83,6 +119,35 @@ const server=http.createServer((req,res)=>{
   await page.keyboard.press('Escape');
   if (!(await page.locator('#fullscreen-display-options').isVisible())) await page.getByRole('button',{name:'Display options'}).click();
   await page.getByRole('button',{name:'Grid',exact:true}).click();
+  await page.locator('.fullscreen-gallery--grid').waitFor();
+  await page.locator('[data-media-row="external:99"] .timeline-media-tile__open').click();
+  await page.locator('.fullscreen-gallery__external').waitFor();
+  assert.equal(await page.locator('.fullscreen-gallery__external iframe').count(),0);
+  assert.equal(playerRequests.length,0);
+  await page.setViewportSize({width:844,height:390});
+  await page.getByRole('button',{name:'Load external player'}).click();
+  await page.waitForFunction(()=>!!document.querySelector('.fullscreen-gallery__external iframe'));
+  await page.waitForTimeout(200);
+  assert.equal(playerRequests.length,1);
+  assert(playerRequests[0].startsWith('https://www.youtube-nocookie.com/embed/'));
+  const stop=page.getByRole('button',{name:'Unload player'}), stopBox=await stop.boundingBox();
+  const stageBox=await page.locator('.fullscreen-gallery__preview').boundingBox();
+  assert(stopBox.y>=stageBox.y && stopBox.y+stopBox.height<=Math.min(390,stageBox.y+stageBox.height));
+  const frameBox=await page.locator('.fullscreen-gallery__external iframe').boundingBox();
+  assert(frameBox.height>0 && frameBox.y+frameBox.height<=stopBox.y+1);
+  console.log('landscape player',frameBox.height,'stop',stopBox.y+stopBox.height);
+  await page.getByRole('button',{name:'Next image'}).click();
+  assert.equal(await page.locator('.fullscreen-gallery__external iframe').count(),0);
+  await page.getByRole('button',{name:'Load external player'}).click();
+  await page.waitForTimeout(200);
+  assert.equal(playerRequests.length,2);
+  assert(playerRequests[1].startsWith('https://video.example.test/videos/embed/'));
+  await page.getByRole('button',{name:'Unload player'}).click();
+  assert.equal(await page.locator('.fullscreen-gallery__external iframe').count(),0);
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'Display options'}).click();
+  await page.getByRole('button',{name:'Grid',exact:true}).click();
+  await page.keyboard.press('Escape');
   await page.locator('.fullscreen-gallery--grid').waitFor();
   await page.locator('.fullscreen-gallery .timeline-media-tile__source[data-id="2"]').first().click();
   await page.waitForFunction(() => document.querySelector('.fullscreen-column__title')?.value === 'account:2:route');

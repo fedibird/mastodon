@@ -2,7 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { defineMessages, injectIntl } from 'react-intl';
 import Icon from 'mastodon/components/icon';
-import { claimEscape } from 'mastodon/utils/overlay_layers';
+import { claimEscape, registerOverlayLayer } from 'mastodon/utils/overlay_layers';
 import { BrowseControls } from './browse_controls';
 
 const messages = defineMessages({
@@ -68,7 +68,16 @@ class FullscreenColumnBar extends React.PureComponent {
     document.addEventListener('pointerdown', this.handleOutside);
   }
 
+  componentDidUpdate (_previousProps, previousState) {
+    if (previousState.optionsOpen === this.state.optionsOpen) return;
+    this.releaseOptions?.();
+    this.releaseOptions = this.state.optionsOpen
+      ? registerOverlayLayer({ id: 'fullscreen-options', priority: 25, onEscape: this.escapeOptions })
+      : null;
+  }
+
   componentWillUnmount () {
+    this.releaseOptions?.();
     document.removeEventListener('pointerdown', this.handleOutside);
   }
 
@@ -88,11 +97,15 @@ class FullscreenColumnBar extends React.PureComponent {
 
   closeOptions = () => this.setState({ optionsOpen: false });
 
+  escapeOptions = () => {
+    this.closeOptions();
+    this.optionsButton?.focus();
+  };
+
   handleOptionsKey = event => {
     if (event.key === 'Escape' && this.state.optionsOpen) {
       claimEscape(event);
-      this.closeOptions();
-      this.optionsButton?.focus();
+      this.escapeOptions();
     }
   };
 
