@@ -40,7 +40,6 @@ const mapStateToProps = (state, { columnWidth, columnId, layoutScope }) => ({
   columnWidth: columnWidth ?? defaultColumnWidth,
   layoutMode: layoutScope === 'account' && readTimelineLayout(state, columnId, layoutScope) === 'media'
     ? 'normal' : readTimelineLayout(state, columnId, layoutScope),
-  appLayout: state.getIn(['meta', 'layout']),
 });
 
 export default @connect(mapStateToProps)
@@ -73,7 +72,6 @@ class ColumnHeader extends React.PureComponent {
     columnId: PropTypes.string,
     layoutMode: PropTypes.string,
     dispatch: PropTypes.func,
-    appLayout: PropTypes.string,
     fullscreenKind: PropTypes.string,
     fullscreenParams: PropTypes.object,
   };
@@ -245,7 +243,7 @@ class ColumnHeader extends React.PureComponent {
   }
 
   renderHeader (fullscreenColumn) {
-    const { title, icon, active, children, pinned, multiColumn, extraButton, showBackButton, intl: { formatMessage }, placeholder, appendContent, collapseIssues, columnWidth, columnId, layoutScope, layoutMode, appLayout, fullscreenKind } = this.props;
+    const { title, icon, active, children, pinned, multiColumn, extraButton, showBackButton, intl: { formatMessage }, placeholder, appendContent, collapseIssues, columnWidth, columnId, layoutScope, layoutMode, fullscreenKind } = this.props;
     const { collapsed, animating } = this.state;
 
     const wrapperClassName = classNames('column-header__wrapper', {
@@ -387,7 +385,7 @@ class ColumnHeader extends React.PureComponent {
           <div className='column-header__buttons'>
             {hasTitle && backButton}
             {extraButton}
-            {!fullscreenColumn && appLayout && appLayout !== 'mobile' && fullscreenScopeSupported(layoutScope, fullscreenKind) && (
+            {!fullscreenColumn && fullscreenScopeSupported(layoutScope, fullscreenKind) && (
               <button
                 type='button'
                 className='column-header__button'

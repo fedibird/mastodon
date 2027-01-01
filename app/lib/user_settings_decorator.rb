@@ -96,6 +96,7 @@ class UserSettingsDecorator
     heart_avatar
     burst_avatar
     enable_empty_column
+    fullscreen_on_start
     hide_bot_on_public_timeline
     confirm_follow_from_bot
     show_reload_button
@@ -175,6 +176,7 @@ class UserSettingsDecorator
     picker_emoji_size
     default_search_searchability
     default_column_width
+    fullscreen_default_mode
     default_expires_in
     default_expires_action
     media_display_shape
@@ -195,6 +197,7 @@ class UserSettingsDecorator
     refuse_missing_legacy_writer!
     refuse_invalid_fallback_policy!
     refuse_invalid_preview_click_action!
+    refuse_invalid_fullscreen_mode!
     NESTED_KEYS.each do |key|
       user.settings[key] = user.settings[key].merge coerced_settings(key) if change?(key)
     end
@@ -250,6 +253,13 @@ class UserSettingsDecorator
     return if EmojiReactionCapability::FallbackPolicy.form_selectable?(value)
 
     raise UserPreferences::InvalidInput, [{ 'key' => 'emoji_reaction_fallback_policy', 'code' => 'invalid_value' }]
+  end
+
+  def refuse_invalid_fullscreen_mode!
+    return unless change?('setting_fullscreen_default_mode')
+    return if %w(source normal card media).include?(settings['setting_fullscreen_default_mode'])
+
+    raise UserPreferences::InvalidInput, [{ 'key' => 'fullscreen_default_mode', 'code' => 'invalid_value' }]
   end
 
   def legacy_key?(key)

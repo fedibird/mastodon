@@ -124,6 +124,11 @@ en:
         setting_enable_wide_emoji: Displays wide emoji derived from Misskey in their original proportions (for content)
         setting_enable_wide_emoji_reaction: Displays wide emoji derived from Misskey in their original proportions (for reaction)
         setting_follow_button_to_list_adder: Change the behavior of the Follow / Subscribe button, open a dialog where you can select a list to follow / subscribe, or opt out of receiving at home
+        setting_fullscreen_default_mode_card: Cards
+        setting_fullscreen_default_mode_media: Media
+        setting_fullscreen_default_mode_normal: Standard
+        setting_fullscreen_default_mode_source: Follow source column
+        setting_fullscreen_on_start: Open fullscreen on the home timeline when starting the Web UI. Other direct links are not intercepted.
         setting_heart_avatar: Display everyone's avatar icon as a heart (joke feature)
         setting_hexagon_avatar: Display everyone's avatar icon as a hollowed out hexagon (joke feature)
         setting_hide_bot_on_public_timeline: Disable Bot accounts from appearing on federation & hashtag & domain & group timelines (overridden by column setting)
@@ -417,6 +422,8 @@ en:
         setting_follow_button_to_list_adder: Open list add dialog with follow button
         setting_follow_modal: Show confirmation dialog before following someone
         setting_follow_tag_modal: Show confirmation dialog before following a tag
+        setting_fullscreen_default_mode: Default fullscreen display
+        setting_fullscreen_on_start: Start in fullscreen
         setting_heart_avatar: Display everyone's avatar icon as a heart (joke feature)
         setting_hexagon_avatar: Display everyone's avatar icon as a hexagon (joke feature)
         setting_hide_bot_on_public_timeline: Hide bot account on public timeline

@@ -121,6 +121,8 @@ class Settings::PreferencesController < Settings::BaseController
       :setting_unselect_reference_modal,
       :setting_delete_scheduled_status_modal,
       :setting_enable_empty_column,
+      :setting_fullscreen_default_mode,
+      :setting_fullscreen_on_start,
       :setting_content_font_size,
       :setting_info_font_size,
       :setting_composer_font_size,

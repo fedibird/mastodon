@@ -72,6 +72,44 @@ describe Settings::Preferences::AppearanceController do
     end
   end
 
+  describe 'fullscreen preferences' do
+    let(:user) { Fabricate(:user, locale: 'ja') }
+
+    before { sign_in user, scope: :user }
+
+    it 'shows the new mode and startup preferences but not the retired opt-in' do
+      get :show
+
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css('#user_setting_enable_fullscreen_all_layouts')).to be_nil
+      expect(page.at_css('#user_setting_fullscreen_default_mode option[selected]')['value']).to eq 'source'
+      expect(page.at_css('#user_setting_fullscreen_on_start')['checked']).to be_nil
+    end
+
+    it 'saves both values and preserves omitted preferences' do
+      expect(user.setting_fullscreen_on_start).to be false
+      expect(user.setting_fullscreen_default_mode).to eq 'source'
+      put :update, params: { user: { setting_fullscreen_on_start: '1', setting_fullscreen_default_mode: 'media' } }
+      expect(response).to redirect_to(settings_preferences_appearance_path)
+      expect(user.reload.setting_fullscreen_on_start).to be true
+      expect(user.setting_fullscreen_default_mode).to eq 'media'
+
+      put :update, params: { user: { setting_advanced_layout: '0' } }
+      expect(user.reload.setting_fullscreen_on_start).to be true
+      expect(user.setting_fullscreen_default_mode).to eq 'media'
+
+      put :update, params: { user: { setting_fullscreen_on_start: '0', setting_fullscreen_default_mode: 'card' } }
+      expect(user.reload.setting_fullscreen_on_start).to be false
+      expect(user.setting_fullscreen_default_mode).to eq 'card'
+    end
+
+    it 'rejects an invalid mode without saving the startup flag' do
+      put :update, params: { user: { setting_fullscreen_on_start: '1', setting_fullscreen_default_mode: 'invalid' } }
+      expect(user.reload.setting_fullscreen_on_start).to be false
+      expect(user.setting_fullscreen_default_mode).to eq 'source'
+    end
+  end
+
   describe 'PUT #update (theme preference)' do
     let(:user) { Fabricate(:user, locale: 'en') }
 

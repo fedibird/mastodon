@@ -120,6 +120,11 @@ ja:
         setting_enable_wide_emoji: Misskey由来の横幅の広い絵文字を元の比率で表示します（本文）
         setting_enable_wide_emoji_reaction: Misskey由来の横幅の広い絵文字を元の比率で表示します（リアクション）
         setting_follow_button_to_list_adder: フォロー・購読ボタンの動作を変更し、フォロー・購読するリストを選択したり、ホームで受け取らないよう設定するダイアログを開きます
+        setting_fullscreen_default_mode_card: カード
+        setting_fullscreen_default_mode_media: メディア
+        setting_fullscreen_default_mode_normal: 標準
+        setting_fullscreen_default_mode_source: 元のカラムに合わせる
+        setting_fullscreen_on_start: Web UI の起動時にホームタイムラインをフルスクリーンで開きます。個別のリンク先はそのまま開きます。
         setting_heart_avatar: 全員のアバターアイコンをハートにくりぬいて表示します（ジョーク機能）
         setting_hexagon_avatar: 全員のアバターアイコンを六角形にくりぬいて表示します（ジョーク機能）
         setting_hide_bot_on_public_timeline: 連合・ハッシュタグ・ドメイン・グループタイムライン上にBotアカウントが表示されないようにします（※カラム設定を優先）
@@ -413,6 +418,8 @@ ja:
         setting_follow_button_to_list_adder: フォローボタンでリスト追加ダイアログを開く
         setting_follow_modal: フォローする前に確認ダイアログを表示する
         setting_follow_tag_modal: ハッシュタグをフォローする前に確認ダイアログを表示する
+        setting_fullscreen_default_mode: フルスクリーンの初期表示モード
+        setting_fullscreen_on_start: 起動時にフルスクリーンにする
         setting_heart_avatar: ハートアイコンを体験する
         setting_hexagon_avatar: 六角形アイコンを体験する
         setting_hide_bot_on_public_timeline: 公開タイムラインのBotアカウントを非表示

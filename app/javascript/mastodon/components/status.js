@@ -1,3 +1,4 @@
+import { externalMediaItem, externalMediaSensitive } from 'mastodon/utils/fullscreen_external_media';
 import { browserHref } from 'mastodon/web_ui_origin';
 import React from 'react';
 import { connect } from 'react-redux';
@@ -40,7 +41,7 @@ import { translationRequestStatus } from 'mastodon/utils/translation_languages';
 import { externalIdentityOf, externalIdentityName, externalIdentityReaderText } from 'mastodon/external_presentation';
 import ExternalStatusMedia from 'mastodon/components/external_status_media';
 import { assignRelease, spoilerConcealed } from 'mastodon/external_player/session';
-import { isCardTimelineLayout } from 'mastodon/utils/timeline_layout';
+import { isCardTimelineLayout, mediaRowKey } from 'mastodon/utils/timeline_layout';
 import { SuppressAltPopover } from '../features/fullscreen_column/context';
 import { PostAlt } from '../features/fullscreen_column/components/browse_controls';
 import AltTextBadge from 'mastodon/components/alt_text_badge';
@@ -614,6 +615,8 @@ class Status extends ImmutablePureComponent {
     immediate: PropTypes.bool,
     layoutMode: PropTypes.string,
     mediaIndex: PropTypes.number,
+    mediaExternal: PropTypes.bool,
+    onFullscreenMedia: PropTypes.func,
     mediaShape: PropTypes.oneOf(['square', 'original']),
     mediaVisibility: PropTypes.oneOf(['hide_sensitive', 'show_all', 'hide_all']),
     mediaRowKey: PropTypes.string,
@@ -648,6 +651,7 @@ class Status extends ImmutablePureComponent {
     'immediate',
     'layoutMode',
     'mediaIndex',
+    'mediaExternal',
     'mediaShape',
     'mediaVisibility',
     'mediaSource',
@@ -857,6 +861,24 @@ class Status extends ImmutablePureComponent {
 
   handleOpenMedia = (media, index) => {
     const status = this._properStatus();
+    const selected = media?.get(index);
+    const originalMedia = status.get('media_attachments', ImmutableList());
+    const attachmentId = selected?.get('id');
+    let originalIndex = -1;
+    if (attachmentId !== null && attachmentId !== undefined) {
+      originalIndex = originalMedia.get(index)?.get('id') === attachmentId ? index : originalMedia.findIndex(item => item?.get('id') === attachmentId);
+    }
+    // Only a rendered, currently visible attachment can enter the gallery.
+    // Individually revealed sensitive/filtered posts retain their existing
+    // modal rather than changing the gallery-wide concealment policy.
+    if (this.props.onFullscreenMedia && this.props.layoutMode !== 'media' && originalIndex >= 0 &&
+        ['image', 'gifv'].includes(selected.get('type')) && !status.get('matched_filters')?.size &&
+        !this.props.status.get('matched_filters')?.size && !mediaIsConcealed(this.props.mediaVisibility, status.get('sensitive'))) {
+      const id = this.props.id || this.props.status.get('id');
+      const key = mediaRowKey(id, originalIndex, selected.get('id'));
+      const row = this.props.featured ? 'f-' + id : id;
+      if (this.props.onFullscreenMedia(this.props.featured ? 'f-' + key : key, status.get('id'), row)) return;
+    }
     const lang = statusTranslationView(this._translationMediaStatus()).mediaLang;
     this.props.onOpenMedia(status.get('id'), media, index, lang);
   }
@@ -1261,14 +1283,14 @@ class Status extends ImmutablePureComponent {
   mediaTileConcealed = () => {
     const status = this._properStatus();
     const policy = this.props.mediaVisibility || defaultMediaTileVisibility();
-    return mediaIsConcealed(policy, status.get('sensitive'), this.state.tileRevealed || this.props.mediaTileRevealed);
+    return mediaIsConcealed(policy, this.props.mediaExternal ? externalMediaSensitive(status) : status.get('sensitive'), this.state.tileRevealed || this.props.mediaTileRevealed);
   }
 
   handleMediaTileClick = event => {
     event.stopPropagation();
     const status = this._properStatus();
     const media = status.get('media_attachments', ImmutableList());
-    const attachment = media.get(this.props.mediaIndex);
+    const attachment = this.props.mediaExternal ? externalMediaItem(status) : media.get(this.props.mediaIndex);
 
     if (!attachment) {
       return;
@@ -1282,7 +1304,11 @@ class Status extends ImmutablePureComponent {
     }
 
     const type = attachment.get('type');
-    if (type === 'video') {
+    if (this.props.mediaExternal) {
+      // The fullscreen gallery owns preview/player activation. If the tile
+      // is not in that sequence, fall back to its original post.
+      this.handleClick();
+    } else if (type === 'video') {
       this.handleOpenVideo(attachment, { startTime: 0 });
     } else if (type === 'image' || type === 'gifv') {
       const sequence = this.props.mediaTimeline;
@@ -1313,7 +1339,7 @@ class Status extends ImmutablePureComponent {
   renderMediaTile () {
     const status = this._properStatus();
     const media = status.get('media_attachments', ImmutableList());
-    const attachment = media.get(this.props.mediaIndex);
+    const attachment = this.props.mediaExternal ? externalMediaItem(status) : media.get(this.props.mediaIndex);
 
     if (!attachment) {
       return null;
@@ -1322,7 +1348,7 @@ class Status extends ImmutablePureComponent {
     const original = this.props.mediaShape === 'original';
     const concealed = this.mediaTileConcealed();
     const preview = (this.props.fullscreenReader && attachment.get('type') === 'image' && attachment.get('url')) || attachment.get('preview_url') || (attachment.get('type') === 'image' ? attachment.get('url') : null);
-    const canPreview = !concealed && preview && ['image', 'gifv', 'video'].includes(attachment.get('type'));
+    const canPreview = !concealed && preview && ['image', 'gifv', 'video', 'external_video', 'external_photo'].includes(attachment.get('type'));
     const description = attachment.get('description');
     const displayName = status.getIn(['account', 'display_name']);
     const username = status.getIn(['account', 'username']) || '';
@@ -1384,7 +1410,7 @@ class Status extends ImmutablePureComponent {
             >
               {mediaTileContent}
               {blurred && <span className='timeline-media-tile__concealed-icon'><Icon id='eye-slash' /></span>}
-              {!concealed && attachment.get('type') === 'video' && <span className='timeline-media-tile__play'><Icon id='play' /></span>}
+              {!concealed && ['video', 'external_video'].includes(attachment.get('type')) && <span className='timeline-media-tile__play'><Icon id='play' /></span>}
             </button>
           );
 
@@ -1401,14 +1427,25 @@ class Status extends ImmutablePureComponent {
                     <AltTextBadge description={alt} rawOriginal={description} />
                   </div>}
                 </div>
-                {!concealed && description && this.props.fullscreenTile && <PostAlt id={status.get('id')} media={ImmutableList([attachment])} />}
-                <button type='button' className='timeline-media-tile__source' onClick={this.handleClick} title={this.props.intl.formatMessage(messages.openMediaSource)}>
-                  {externalIdentity ? (
-                    <EmojiMutedPlain tag='span' plain={externalIdentityName(this.props.intl, externalIdentity)} html='' />
-                  ) : (
-                    <EmojiMutedPlain tag='span' plain={status.getIn(['account', 'display_name']) || status.getIn(['account', 'username']) || ''} html={status.getIn(['account', 'display_name']) ? (status.getIn(['account', 'display_name_html']) || '') : ''} />
-                  )}
-                </button>
+                {!concealed && description && this.props.fullscreenTile && !this.props.mediaExternal && <PostAlt id={status.get('id')} media={ImmutableList([attachment])} />}
+                {this.props.fullscreenTile && !externalIdentity ? (
+                  <div className='fullscreen-gallery__source-actions'>
+                    <button type='button' className='timeline-media-tile__source' data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group']) || false} onClick={this.handleAccountClick}>
+                      <EmojiMutedPlain tag='span' plain={status.getIn(['account', 'display_name']) || status.getIn(['account', 'username']) || ''} html={status.getIn(['account', 'display_name']) ? (status.getIn(['account', 'display_name_html']) || '') : ''} />
+                    </button>
+                    <button type='button' className='fullscreen-column__choice' aria-label={this.props.intl.formatMessage(messages.openMediaSource)} title={this.props.intl.formatMessage(messages.openMediaSource)} onClick={this.handleClick}>
+                      <Icon id='file-text-o' />
+                    </button>
+                  </div>
+                ) : (
+                  <button type='button' className='timeline-media-tile__source' onClick={this.handleClick} title={this.props.intl.formatMessage(messages.openMediaSource)}>
+                    {externalIdentity ? (
+                      <EmojiMutedPlain tag='span' plain={externalIdentityName(this.props.intl, externalIdentity)} html='' />
+                    ) : (
+                      <EmojiMutedPlain tag='span' plain={status.getIn(['account', 'display_name']) || status.getIn(['account', 'username']) || ''} html={status.getIn(['account', 'display_name']) ? (status.getIn(['account', 'display_name_html']) || '') : ''} />
+                    )}
+                  </button>
+                )}
               </div>
             </div>
           );

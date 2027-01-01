@@ -39,8 +39,9 @@ import ColumnHeader from '../column_header';
 
 const noop = () => {};
 
-const makeStore = () => {
+const makeStore = (layout = 'multi-column', allLayouts = false) => {
   const initialState = fromJS({
+    meta: { layout, enable_fullscreen_all_layouts: allLayouts },
     settings: {
       home: { layoutMode: 'card-1', columnWidth: 'x100', other: { preserve: true } },
       columns: [
@@ -120,6 +121,19 @@ const renderHeader = (store, columnId, multiColumn) => {
     </Provider>,
   );
 };
+
+describe('ColumnHeader fullscreen entry', () => {
+  it.each([
+    ['mobile', false, true],
+    ['mobile', true, true],
+    ['single-column', false, true],
+    ['multi-column', false, true],
+  ])('shows the entry on %s regardless of retired preference (%s)', (layout, allLayouts, visible) => {
+    const store = makeStore(layout, allLayouts);
+    renderHeader(store, null, layout === 'multi-column');
+    expect(!!screen.queryByRole('button', { name: 'Open fullscreen' })).toBe(visible);
+  });
+});
 
 describe('ColumnHeader mobile portal lifetime', () => {
   it('keeps the header portalled if privacy gate detaches an already mounted UI', () => {

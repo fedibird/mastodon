@@ -50,6 +50,12 @@
     = f.input :setting_advanced_layout, as: :boolean, wrapper: :with_label, hint: false
 
   .fields-group
+    = f.input :setting_fullscreen_default_mode, collection: %w(source normal card media), label_method: lambda { |item| t("simple_form.hints.defaults.setting_fullscreen_default_mode_#{item}") }, wrapper: :with_label, include_blank: false, fedibird_features: true
+
+  .fields-group
+    = f.input :setting_fullscreen_on_start, as: :boolean, wrapper: :with_label, hint: true, fedibird_features: true
+
+  .fields-group
     = f.input :setting_enable_empty_column, as: :boolean, wrapper: :with_label, fedibird_features: true
 
   .fields-group

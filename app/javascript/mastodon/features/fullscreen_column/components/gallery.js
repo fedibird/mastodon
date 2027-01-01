@@ -1,8 +1,10 @@
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { List } from 'immutable';
-import { injectIntl } from 'react-intl';
+import { injectIntl, FormattedMessage } from 'react-intl';
 import { isProgrammaticTopScroll } from 'mastodon/scroll';
+import { externalPlayerUrl } from 'mastodon/utils/fullscreen_external_media';
+import { EmojiMutedPlain } from 'mastodon/components/emoji_muted_html';
 import Icon from 'mastodon/components/icon';
 import { mediaAspectRatio } from 'mastodon/utils/media_display';
 import { isTopOverlayLayer, registerOverlayLayer } from 'mastodon/utils/overlay_layers';
@@ -36,9 +38,11 @@ export function galleryRows (children, sequence) {
     } else if (props && sequence.positions && (!(props.warningTitles?.length || props.warningTitles?.size) || props.mediaFilterRevealed)) {
       index = sequence.positions[props.mediaRowKey];
     }
-    const item = Number.isInteger(index) ? sequence.media.get(index) : null;
+    const external = props?.mediaExternal && sequence.external?.[props.mediaRowKey];
+    const allowed = !(props?.warningTitles?.length || props?.warningTitles?.size) || props?.mediaFilterRevealed;
+    const item = Number.isInteger(index) ? sequence.media.get(index) : (allowed && external?.item || null);
 
-    return { child, tile, item, rowKey: item && (props.mediaRowKey || item.get('id')), id: item && item.get('id'), statusId: item && sequence.statusIds.get(index) };
+    return { child, tile, item, rowKey: item && (props.mediaRowKey || item.get('id')), id: item && item.get('id'), statusId: item && (external?.statusId || sequence.statusIds.get(index)) };
   });
 }
 
@@ -60,12 +64,13 @@ const GalleryCell = ({ row, mode, original, gridWidth, size, active, order, onSe
   }
 
   function select(event) {
-    if (!item || read || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey ||
+    const external = item?.get('type')?.startsWith('external_');
+    if (!item || (read && !external) || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey ||
         !event.target.closest('.timeline-media-tile__open')) return;
 
     event.preventDefault();
     event.stopPropagation();
-    onSelect(mode === 'grid' && aspect && aspect < 0.8 ? 'read' : 'preview', row.rowKey);
+    onSelect(!external && mode === 'grid' && aspect && aspect < 0.8 ? 'read' : 'preview', row.rowKey);
   }
 
   return (
@@ -170,8 +175,50 @@ class GalleryTiles extends React.Component {
 
 }
 
+// This component is keyed by row and active state. Navigating away, hiding
+// a post or opening another overlay removes the iframe rather than leaving a
+// player running behind the new screen. No card HTML is injected.
+const ExternalMediaPreview = ({ item, active, intl }) => {
+  const card = item.get('card');
+  const [playing, setPlaying] = useState(null);
+  const src = active && playing?.card === card ? playing.src : null;
+  const video = item.get('type') === 'external_video';
+  const player = video ? externalPlayerUrl(card) : null;
+  const title = card.get('title') || card.get('provider_name') || '';
+  const image = item.get('preview_url');
+  function play() {
+    setPlaying({ card, src: player });
+  }
+  function stop() {
+    setPlaying(null);
+  }
+  return (
+    <div className='fullscreen-gallery__external'>
+      {src ? (
+        <iframe src={src} title={intl.formatMessage({ id: 'fullscreen_column.external_player', defaultMessage: 'External video player' })} sandbox='allow-scripts allow-same-origin' allow='fullscreen; encrypted-media' allowFullScreen referrerPolicy={src.startsWith('https://www.youtube-nocookie.com/') ? 'strict-origin' : 'no-referrer'} />
+      ) : (
+        <div className='fullscreen-gallery__external-poster'>
+          {image && <img src={image} alt='' />}
+          {video && player && active && <button type='button' className='fullscreen-column__choice' onClick={play}><FormattedMessage id='fullscreen_column.play_external' defaultMessage='Load external player' /></button>}
+        </div>
+      )}
+      <div className='fullscreen-gallery__external-caption'>
+        {title && <EmojiMutedPlain tag='span' plain={title} />}
+        {src && <button type='button' className='fullscreen-column__choice' onClick={stop}><FormattedMessage id='fullscreen_column.stop_external' defaultMessage='Unload player' /></button>}
+        <a href={card.get('url')} target='_blank' rel='noopener noreferrer'><FormattedMessage id='fullscreen_column.open_external' defaultMessage='Open original media' /></a>
+      </div>
+    </div>
+  );
+};
+
+ExternalMediaPreview.propTypes = {
+  item: PropTypes.object.isRequired,
+  active: PropTypes.bool,
+  intl: PropTypes.object.isRequired,
+};
+
 const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
-  const { presentation, onBrowse } = useContext(BrowseContext);
+  const { presentation, onBrowse, playbackActive = true, strictSelection = false } = useContext(BrowseContext);
   const mode = presentation.get('browseMode', 'grid');
   const requested = presentation.get('selectedMedia');
   const rows = galleryRows(children, sequence);
@@ -181,8 +228,9 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
   const retained = mode === 'preview' && lastPreview.current?.requested === requested && lastPreview.current?.key;
   const selected = photos.find(row => row.rowKey === requested) || photos.find(row => row.rowKey === retained) || photos.find(row => row.id === requested);
   const position = photos.indexOf(selected);
-  const current = photos[position < 0 ? 0 : position];
+  const current = strictSelection && requested && position < 0 ? null : photos[position < 0 ? 0 : position];
   const preview = mode === 'preview' && !!current;
+  const external = current?.item.get('type')?.startsWith('external_');
   const read = mode === 'read';
   const [expanded, setExpanded] = useState(false);
   const root = useRef(null);
@@ -282,14 +330,18 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
         <section className={'fullscreen-gallery__preview' + (expanded ? ' fullscreen-gallery__preview--expanded' : '')} aria-label={label(messages.preview)}>
           <div className='fullscreen-gallery__stage'>
             <button type='button' onClick={prev} disabled={index === 0} aria-label={label(messages.previous)}><Icon id='chevron-left' /></button>
-            <button type='button' className='fullscreen-gallery__image' aria-pressed={expanded} onClick={toggle} aria-label={label(messages.enlarge)}>
-              {url && <img src={url} alt='' />}
-            </button>
+            {external ? (
+              <ExternalMediaPreview key={current.rowKey + ':' + playbackActive} item={current.item} active={playbackActive} intl={intl} />
+            ) : (
+              <button type='button' className='fullscreen-gallery__image' aria-pressed={expanded} onClick={toggle} aria-label={label(messages.enlarge)}>
+                {url && <img src={url} alt='' />}
+              </button>
+            )}
             <button type='button' onClick={next} disabled={index + 1 >= count} aria-label={label(messages.next)}><Icon id='chevron-right' /></button>
           </div>
           <div className='fullscreen-gallery__caption' aria-live='polite'>
             <span>{label(messages.position, { index: index + 1, count })}</span>
-            <PostAlt id={current.statusId} rowKey={current.rowKey} media={List([current.item])} allowReader />
+            {!external && <PostAlt id={current.statusId} rowKey={current.rowKey} media={List([current.item])} allowReader />}
           </div>
         </section>
       )}

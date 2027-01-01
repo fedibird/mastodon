@@ -228,3 +228,58 @@ it('keeps the live grid at the top and removes deleted media from both groups', 
   expect(container.querySelector('[data-attachment="a"]')).toBeNull();
   expect(container.querySelector('[data-attachment="new"]')).toBeNull();
 });
+
+it('allows 85% and 75% without changing media tile size controls', () => {
+  const { rerender } = render(view('normal'));
+  expect(screen.getByText('100%')).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('Smaller'));
+  expect(controls.onScale).toHaveBeenCalledWith('dense');
+  rerender(<IntlProvider locale='en'><BrowseProvider onBrowse={onBrowse} presentation={fromJS({ appearance: 'normal', scale: 'dense', mediaVisibility: 'hide_sensitive' })}><Bar {...controls} supportsStatusLayout supportsMediaControls appearance='normal' columns={1} /></BrowseProvider></IntlProvider>);
+  expect(screen.getByText('85%')).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('Smaller'));
+  expect(controls.onScale).toHaveBeenLastCalledWith('compact');
+});
+
+it('never loads the external iframe until an explicit action, and unloads on navigation or a covered view', () => {
+  const item = fromJS({ id: 'oembed:1', type: 'external_video', preview_url: '/poster', card: {
+    type: 'video', title: 'Video card', url: 'https://youtu.be/abcdefghijk',
+    html: '<iframe src="https://www.youtube.com/embed/abcdefghijk?autoplay=1"></iframe>',
+  } });
+  const seq = { media: fromJS([]), statusIds: fromJS([]), positions: {}, external: { 'external:1': { item, statusId: '1' } } };
+  const externalView = (active = true, mode = 'preview', sequence = seq) => (
+    <IntlProvider locale='en'>
+      <BrowseProvider onBrowse={onBrowse} playbackActive={active} presentation={fromJS({ browseMode: mode, selectedMedia: 'external:1' })}>
+        <div className='scrollable'><Gallery size='medium' sequence={sequence}><div><Tile mediaRowKey='external:1' mediaExternal /></div></Gallery></div>
+      </BrowseProvider>
+    </IntlProvider>
+  );
+  const { container, rerender } = render(externalView());
+  expect(container.querySelector('iframe')).toBeNull();
+  fireEvent.click(screen.getByText('Load external player'));
+  const frame = container.querySelector('iframe');
+  expect(frame).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/abcdefghijk');
+  expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-same-origin');
+  expect(frame).toHaveAttribute('referrerpolicy', 'strict-origin');
+  rerender(externalView(false));
+  expect(container.querySelector('iframe')).toBeNull();
+  rerender(externalView());
+  expect(container.querySelector('iframe')).toBeNull();
+  fireEvent.click(screen.getByText('Load external player'));
+  rerender(externalView(true, 'grid'));
+  expect(container.querySelector('iframe')).toBeNull();
+  rerender(externalView());
+  fireEvent.click(screen.getByText('Load external player'));
+  rerender(externalView(true, 'preview', { ...seq, external: {} }));
+  expect(container.querySelector('iframe')).toBeNull();
+});
+
+it('closes the compact options panel on Escape even after the minimum-scale button lost focus', () => {
+  render(view('normal'));
+  const toggle = screen.getByRole('button', { name: 'Display options' });
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  toggle.blur();
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  fireEvent.keyUp(window, { key: 'Escape' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});

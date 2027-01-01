@@ -1,3 +1,4 @@
+import { Map as ImmutableMap } from 'immutable';
 import { defineMessages } from 'react-intl';
 import { closeModal, openModal } from './modal';
 import {
@@ -15,6 +16,8 @@ import {
   initialFullscreenPresentation,
   setActiveFullscreenComposerId,
 } from '../utils/fullscreen_column';
+import { fullscreenLayerDepth } from '../features/fullscreen_column/overlay_history';
+import { fullscreenAccountChoice } from '../features/fullscreen_column/choices';
 import { resolveFullscreenSource, stripRouterBasename } from '../features/fullscreen_column/sources';
 
 export const FULLSCREEN_COLUMN_OPEN = 'FULLSCREEN_COLUMN_OPEN';
@@ -47,13 +50,17 @@ export const patchFullscreenColumn = (patch) => ({
   patch,
 });
 
+const presentationFor = (state, source) => initialFullscreenPresentation(
+  source.kind === 'account_media' ? 'media' : source.layoutMode,
+  { shape: 'original', size: 'medium', visibility: defaultMediaVisibility() },
+  source.kind === 'account_media' ? 'media' : state.getIn(['meta', 'fullscreen_default_mode'], 'source'),
+);
+
 export function openFullscreenColumn (input = {}) {
   return (dispatch, getState) => {
     const state = getState();
 
-    if (state.getIn(['meta', 'layout']) === 'mobile') {
-      return null;
-    }
+    if (state.getIn(['fullscreenColumn', 'open'])) return null;
 
     const source = resolveFullscreenSource(state, {
       ...input,
@@ -74,16 +81,96 @@ export function openFullscreenColumn (input = {}) {
       composerId,
       source,
       anchorStatusId: input.anchorStatusId || null,
-      presentation: initialFullscreenPresentation(source.layoutMode, {
-        shape: 'original',
-        size: 'medium',
-        visibility: defaultMediaVisibility(),
-      }),
+      presentation: presentationFor(state, source),
     });
 
     return viewId;
   };
 }
+
+// Enter the gallery as a history layer, preserving the previous presentation.
+export const enterFullscreenMedia = (rowKey, anchorStatusId, anchorRowId = null, anchorOffset = null, browseMode = 'preview') => (dispatch, getState) => {
+  const session = getState().get('fullscreenColumn');
+  if (!session || session.get('composerOpen') || session.get('paths').size ||
+      session.getIn(['presentation', 'appearance']) === 'media' || session.get('mediaReturn') ||
+      getState().get('modal')?.size || !rowKey) return false;
+  const presentation = session.get('presentation');
+  dispatch(patchFullscreenColumn({
+    mediaReturn: ImmutableMap({ presentation, anchorStatusId, anchorRowId, anchorOffset }),
+    presentation: presentation.merge({ appearance: 'media', browseMode, selectedMedia: rowKey }),
+    anchorStatusId: null,
+    anchorRowId: null,
+    anchorOffset: null,
+  }));
+  return true;
+};
+
+export const returnFullscreenMedia = () => (dispatch, getState) => {
+  const session = getState().get('fullscreenColumn');
+  const previous = session?.get('mediaReturn');
+  if (!previous) return false;
+  dispatch(patchFullscreenColumn(previous.merge({ mediaReturn: null, anchorRevision: (session.get('anchorRevision') || 0) + 1 })));
+  return true;
+};
+
+// Keep the root history slot and overlay scope. The browse stream itself
+// remounts on a new source; the background and each source's draft stay put.
+export function switchFullscreenSource (input, anchorStatusId = null) {
+  return (dispatch, getState) => {
+    const state = getState();
+    const session = state.get('fullscreenColumn');
+    if (!session || session.get('composerOpen') || session.get('paths').size || state.get('modal')?.size) return false;
+    const source = resolveFullscreenSource(state, input);
+    if (!source || source.sourceKey === session.getIn(['source', 'sourceKey'])) return false;
+    const composerId = fullscreenComposerIdFor(source.sourceKey);
+    const presentation = session.get('presentation').merge({
+      browseMode: 'grid',
+      selectedMedia: null,
+      ...(source.kind === 'account_media' ? { appearance: 'media' } : {}),
+    });
+    const sourceHistory = session.get('sourceHistory').push(ImmutableMap({ source: session.get('source'), composerId: session.get('composerId'), presentation: session.get('presentation'), anchorStatusId, anchorRowId: null, anchorOffset: null, mediaReturn: session.get('mediaReturn') || null }));
+    dispatch(patchFullscreenColumn({ source, composerId, presentation, anchorStatusId: null, anchorRowId: null, anchorOffset: null, sourceHistory, mediaReturn: null }));
+    setActiveFullscreenComposerId(source.supportsComposer ? composerId : null);
+    return true;
+  };
+}
+
+export const popFullscreenSource = () => (dispatch, getState) => {
+  const session = getState().get('fullscreenColumn');
+  const history = session?.get('sourceHistory');
+  if (!history?.size) return false;
+  const previous = history.last();
+  dispatch(patchFullscreenColumn(previous.set('sourceHistory', history.pop())));
+  setActiveFullscreenComposerId(previous.getIn(['source', 'supportsComposer']) ? previous.get('composerId') : null);
+  return true;
+};
+
+export const rewindFullscreenToDepth = depth => (dispatch, getState) => {
+  let session = getState().get('fullscreenColumn');
+  while (session && fullscreenLayerDepth(session) > depth) {
+    if (session.get('composerOpen')) dispatch(setFullscreenComposerOpen(false));
+    else if (session.get('paths').size) dispatch(popFullscreenPath());
+    else if (session.get('mediaReturn')) dispatch(returnFullscreenMedia());
+    else if (session.get('sourceHistory')?.size) dispatch(popFullscreenSource());
+    else dispatch(closeFullscreenColumn());
+    const next = getState().get('fullscreenColumn');
+    if (next === session) break;
+    session = next;
+  }
+};
+
+export const switchFullscreenAccount = (path, anchorStatusId) => (dispatch, getState) => {
+  const input = fullscreenAccountChoice(getState(), path);
+  return input ? dispatch(switchFullscreenSource(input, anchorStatusId)) : false;
+};
+
+export const startFullscreenOnLaunch = ({ pathname, title, firstLaunch }) => (dispatch, getState) => {
+  const state = getState();
+  const path = stripRouterBasename(pathname);
+  if (firstLaunch || !state.getIn(['meta', 'me']) || state.getIn(['meta', 'fullscreen_on_start']) !== true) return null;
+  if (!['/', '/timelines/home', '/getting-started', '/empty'].includes(path)) return null;
+  return dispatch(openFullscreenColumn({ layoutScope: 'home', pathname: '/timelines/home', title, startup: true }));
+};
 
 export const setFullscreenComposerOpen = (composerOpen) => patchFullscreenColumn({ composerOpen: !!composerOpen });
 

@@ -5,6 +5,7 @@ import { me } from 'mastodon/initial_state';
 import Icon from 'mastodon/components/icon';
 import { EmojiMutedPlain } from 'mastodon/components/emoji_muted_html';
 import { mediaAspectRatio } from 'mastodon/utils/media_display';
+import { FULLSCREEN_SCALES, FULLSCREEN_SCALE_OPTIONS } from 'mastodon/utils/fullscreen_column';
 import { claimEscape } from 'mastodon/utils/overlay_layers';
 
 export const BrowseContext = createContext(null);
@@ -58,7 +59,7 @@ function initialAlt () {
   return { all, exceptions: new Set() };
 }
 
-export const BrowseProvider = ({ children, presentation, onBrowse }) => {
+export const BrowseProvider = ({ children, presentation, onBrowse, playbackActive = true, strictSelection = false }) => {
   const [alt, toggle] = useReducer(altReducer, null, initialAlt);
   const toggleAll = () => {
     toggle({});
@@ -70,7 +71,7 @@ export const BrowseProvider = ({ children, presentation, onBrowse }) => {
   };
 
   return (
-    <BrowseContext.Provider value={{ alt, toggle, toggleAll, presentation, onBrowse }}>
+    <BrowseContext.Provider value={{ alt, toggle, toggleAll, presentation, onBrowse, playbackActive, strictSelection }}>
       {children}
     </BrowseContext.Provider>
   );
@@ -80,6 +81,8 @@ BrowseProvider.propTypes = {
   children: PropTypes.node,
   presentation: PropTypes.object.isRequired,
   onBrowse: PropTypes.func.isRequired,
+  playbackActive: PropTypes.bool,
+  strictSelection: PropTypes.bool,
 };
 
 const PostDescriptions = ({ intl, id, media, rowKey, allowReader }) => {
@@ -142,12 +145,12 @@ export const BrowseControls = ({ intl, onMediaShape, onMediaSize, onMediaVisibil
   const media = presentation.get('appearance') === 'media';
   const shape = presentation.get('mediaShape');
   const policy = presentation.get('mediaVisibility');
-  const sizes = ['small', 'medium', 'large', 'max'];
   const reader = media && mode === 'read';
   const sizeKey = reader ? 'readerSize' : (media && 'mediaSize') || 'scale';
+  const sizes = sizeKey === 'scale' ? FULLSCREEN_SCALE_OPTIONS : ['small', 'medium', 'large', 'max'];
   const index = sizes.indexOf(presentation.get(sizeKey));
   const resize = { readerSize: onReaderSize, mediaSize: onMediaSize, scale: onScale }[sizeKey];
-  let sizeLabel = [100, 125, 150, 200][index] + '%';
+  let sizeLabel = Math.round((FULLSCREEN_SCALES[presentation.get('scale')] || 1) * 100) + '%';
   if (media) sizeLabel = label(sizeMessages[index]);
   if (reader) sizeLabel = [420, 560, 720, 920][index] + 'px';
   const change = value => {

@@ -1,13 +1,15 @@
 import { normalizeTimelineLayout, timelineFlowColumnsForWidth } from './timeline_layout';
 
 export const FULLSCREEN_SCALES = {
+  compact: 0.75,
+  dense: 0.85,
   small: 1,
   medium: 1.25,
   large: 1.5,
   max: 2,
 };
 
-export const FULLSCREEN_SCALE_OPTIONS = ['small', 'medium', 'large', 'max'];
+export const FULLSCREEN_SCALE_OPTIONS = ['compact', 'dense', 'small', 'medium', 'large', 'max'];
 export const FULLSCREEN_APPEARANCES = ['normal', 'card', 'media'];
 
 export const fullscreenScaleFactor = (scale) => FULLSCREEN_SCALES[scale] || FULLSCREEN_SCALES.small;
@@ -30,8 +32,11 @@ export const presentationFromLayoutMode = (layoutMode) => {
   return { appearance: 'normal', columns: 1 };
 };
 
-export const initialFullscreenPresentation = (layoutMode, media) => {
-  const parsed = presentationFromLayoutMode(layoutMode);
+export const initialFullscreenPresentation = (layoutMode, media, defaultMode = 'source') => {
+  let mode = layoutMode;
+  if (defaultMode === 'card') mode = 'card-3';
+  else if (['normal', 'media'].includes(defaultMode)) mode = defaultMode;
+  const parsed = presentationFromLayoutMode(mode);
 
   return {
     appearance: parsed.appearance,
