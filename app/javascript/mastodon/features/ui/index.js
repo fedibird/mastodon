@@ -105,7 +105,7 @@ import { me, enableEmptyColumn, maxAttachments } from '../../initial_state';
 import { closeOnboarding, INTRODUCTION_VERSION } from 'mastodon/actions/onboarding';
 import AccountContextLayer from '../account_context';
 import FullscreenColumnHost from '../fullscreen_column';
-import { setFullscreenComposerOpen } from '../../actions/fullscreen_column';
+import { setFullscreenComposerOpen, startFullscreenOnLaunch } from '../../actions/fullscreen_column';
 
 // Dummy import, to make sure that <Status /> ends up in the application bundle.
 // Without this it ends up in ~8 very commonly used bundles.
@@ -530,6 +530,12 @@ class UI extends React.PureComponent {
       this.context.router.history.replace('/start');
       dispatch(closeOnboarding());
     }
+
+    dispatch(startFullscreenOnLaunch({
+      pathname: this.context.router.history.location.pathname,
+      title: this.props.intl.formatMessage({ id: 'column.home', defaultMessage: 'Home' }),
+      firstLaunch: this.props.firstLaunch,
+    }));
 
     dispatch(fetchMarkers());
     dispatch(expandHomeTimeline({ visibilities }));

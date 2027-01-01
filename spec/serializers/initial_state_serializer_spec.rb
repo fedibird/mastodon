@@ -353,16 +353,19 @@ RSpec.describe InitialStateSerializer do
     expect(serialize(user.account)[:meta][:translation_preferred_mode]).to eq 'translated'
   end
 
-  it 'exposes the fullscreen opt-in only for the current account' do
+  it 'exposes fullscreen preferences only for the current account' do
     user = Fabricate(:user)
-    expect(serialize(user.account)[:meta][:enable_fullscreen_all_layouts]).to be false
+    expect(serialize(user.account)[:meta]).to include(fullscreen_default_mode: 'source', fullscreen_on_start: false)
 
-    user.settings.enable_fullscreen_all_layouts = true
+    user.settings.fullscreen_on_start = true
+    user.settings.fullscreen_default_mode = 'media'
     user.save!
-    clear_direct_setting_cache(user, 'enable_fullscreen_all_layouts')
-    expect(serialize(user.account)[:meta][:enable_fullscreen_all_layouts]).to be true
-    expect(serialize(Fabricate(:user).account)[:meta][:enable_fullscreen_all_layouts]).to be false
-    expect(serialize(nil)[:meta]).not_to have_key(:enable_fullscreen_all_layouts)
+    clear_direct_setting_cache(user, 'fullscreen_on_start')
+    clear_direct_setting_cache(user, 'fullscreen_default_mode')
+    expect(serialize(user.account)[:meta]).to include(fullscreen_default_mode: 'media', fullscreen_on_start: true)
+    expect(serialize(Fabricate(:user).account)[:meta]).to include(fullscreen_default_mode: 'source', fullscreen_on_start: false)
+    expect(serialize(nil)[:meta]).not_to have_key(:fullscreen_on_start)
+    expect(serialize(nil)[:meta]).not_to have_key(:fullscreen_default_mode)
   end
 
   it 'shows composer posting style choices unless the user hides them' do

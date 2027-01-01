@@ -24,6 +24,7 @@ export default function fullscreenColumn (state = null, action) {
       presentation: toMap(action.presentation),
       composerOpen: false,
       paths: ImmutableList(),
+      sourceHistory: ImmutableList(),
       anchorStatusId: action.anchorStatusId || null,
     });
   case FULLSCREEN_COLUMN_CLOSE:

@@ -124,11 +124,11 @@ const renderHeader = (store, columnId, multiColumn) => {
 
 describe('ColumnHeader fullscreen entry', () => {
   it.each([
-    ['mobile', false, false],
+    ['mobile', false, true],
     ['mobile', true, true],
     ['single-column', false, true],
     ['multi-column', false, true],
-  ])('checks the %s layout and all-layouts preference (%s)', (layout, allLayouts, visible) => {
+  ])('shows the entry on %s regardless of retired preference (%s)', (layout, allLayouts, visible) => {
     const store = makeStore(layout, allLayouts);
     renderHeader(store, null, layout === 'multi-column');
     expect(!!screen.queryByRole('button', { name: 'Open fullscreen' })).toBe(visible);

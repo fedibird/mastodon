@@ -10,7 +10,8 @@ export const fullscreenLayerDepth = (session) => {
   const composerOpen = typeof session.get === 'function' ? session.get('composerOpen') : session.composerOpen;
   const pathCount = paths && typeof paths.size === 'number' ? paths.size : 0;
 
-  return 1 + pathCount + (composerOpen ? 1 : 0);
+  const sourceHistory = typeof session.get === 'function' ? session.get('sourceHistory') : session.sourceHistory;
+  return 1 + (sourceHistory?.size || 0) + pathCount + (composerOpen ? 1 : 0);
 };
 
 const locationPath = (path) => {

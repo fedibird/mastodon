@@ -15,15 +15,8 @@ import MediaPrefetch from '../prefetch';
 import LoadMore from 'mastodon/components/load_more';
 import { openModal } from 'mastodon/actions/modal';
 import { fullscreenModalScope } from 'mastodon/actions/fullscreen_column';
-import { expandSearch } from 'mastodon/actions/search';
 import { me } from 'mastodon/initial_state';
-import BundleContainer from 'mastodon/features/ui/containers/bundle_container';
-import { Notifications as loadNotifications } from 'mastodon/features/ui/util/async-components';
-import ColumnLoading from 'mastodon/features/ui/components/column_loading';
-import BundleColumnError from 'mastodon/features/ui/components/bundle_column_error';
-import ConversationsListContainer from 'mastodon/features/direct_timeline/containers/conversations_list_container';
-import SearchResults from 'mastodon/features/compose/components/search_results';
-import { expandFullscreenSource } from '../expand';
+import { expandFullscreenSource, startFullscreenSource } from '../expand';
 
 const empty = ImmutableList();
 
@@ -31,6 +24,10 @@ const mapStateToProps = (state, { session }) => {
   const source = session.get('source');
   const kind = source.get('kind');
   const presentation = session.get('presentation');
+  const accountId = source.get('accountId');
+  const blocked = accountId && (state.getIn(['accounts', accountId, 'suspended']) || state.getIn(['relationships', accountId, 'blocked_by']));
+  const statusList = state.getIn(['status_lists', source.get('listKey')]);
+  const emojiList = state.getIn(['emoji_reactioned_statuses', 'lists', source.get('listKey')]);
 
   return {
     source,
@@ -38,24 +35,21 @@ const mapStateToProps = (state, { session }) => {
     viewId: session.get('viewId'),
     composerId: session.get('composerId'),
     anchorStatusId: session.get('anchorStatusId'),
-    statusLists: kind === 'status_list' ? state.getIn(['status_lists', source.get('listKey')]) : null,
-    emojiList: kind === 'emoji_reactions' ? state.getIn(['emoji_reactioned_statuses', 'lists', source.get('listKey')]) : null,
+    statusLists: kind === 'status_list' && statusList?.get('queryKey') === source.get('queryKey') ? statusList : null,
+    emojiList: kind === 'emoji_reactions' && emojiList?.get('queryKey') === source.get('queryKey') ? emojiList : null,
     statuses: state.get('statuses'),
-    accountItems: kind === 'account' ? state.getIn(['timelines', source.get('dataTimelineId'), 'items'], empty) : null,
-    accountFeatured: kind === 'account' && source.get('featuredTimelineId') ? state.getIn(['timelines', source.get('featuredTimelineId'), 'items'], empty) : null,
+    accountItems: kind === 'account' && !blocked ? state.getIn(['timelines', source.get('dataTimelineId'), 'items'], empty) : empty,
+    accountFeatured: kind === 'account' && !blocked && source.get('featuredTimelineId') ? state.getIn(['timelines', source.get('featuredTimelineId'), 'items'], empty) : null,
     accountLoading: kind === 'account' ? state.getIn(['timelines', source.get('dataTimelineId'), 'isLoading']) : false,
-    accountHasMore: kind === 'account' ? state.getIn(['timelines', source.get('dataTimelineId'), 'hasMore']) : false,
+    accountHasMore: kind === 'account' && !blocked ? state.getIn(['timelines', source.get('dataTimelineId'), 'hasMore']) : false,
     mixTimeline: kind === 'mix' ? state.getIn(['mix_timelines', source.get('mixColumnKey')]) : null,
     filters: state.get('filters'),
     filterMatches: state.get('filterMatches'),
-    mediaTimeline: kind === 'account_media' ? state.getIn(['timelines', source.get('dataTimelineId')]) : null,
+    mediaTimeline: kind === 'account_media' && !blocked ? state.getIn(['timelines', source.get('dataTimelineId')]) : null,
     account: kind === 'account_media' ? state.getIn(['accounts', source.get('accountId')]) : null,
     mediaFilters: state.get('filters'),
     mediaFilterMatches: state.get('filterMatches'),
     mediaFilterGeneration: state.getIn(['filterMatches', 'generation'], 0),
-    searchResults: kind === 'search' ? state.getIn(['search', 'results']) : null,
-    searchSuggestions: kind === 'search' ? state.getIn(['suggestions', 'items']) : null,
-    searchTerm: kind === 'search' ? state.getIn(['search', 'searchTerm']) : '',
   };
 };
 
@@ -81,9 +75,6 @@ class FullscreenStream extends React.PureComponent {
     filterMatches: PropTypes.object,
     mediaTimeline: PropTypes.object,
     account: PropTypes.object,
-    searchResults: PropTypes.object,
-    searchSuggestions: PropTypes.object,
-    searchTerm: PropTypes.string,
     mediaFilters: PropTypes.object,
     mediaFilterMatches: PropTypes.object,
     mediaFilterGeneration: PropTypes.number,
@@ -118,9 +109,11 @@ class FullscreenStream extends React.PureComponent {
 
   componentWillUnmount () {
     this.mediaFill.detach();
+    this.releaseSource?.();
   }
 
   componentDidMount () {
+    this.releaseSource = this.props.dispatch((dispatch, getState) => startFullscreenSource(dispatch, getState, this.props.source));
     this.checkAccountFill();
     this.scrollToAnchor();
   }
@@ -180,7 +173,7 @@ class FullscreenStream extends React.PureComponent {
       disableHeightCache: true,
       bindToDocument: false,
       trackScroll: false,
-      scrollKey: `fullscreen:${viewId}`,
+      scrollKey: `fullscreen:${viewId}:${this.props.source.get('sourceKey')}`,
       contextHostId: viewId,
       composerId,
       onLoadMore: this.handleLoadMore,
@@ -323,12 +316,6 @@ class FullscreenStream extends React.PureComponent {
     });
   }
 
-  handleExpandSearch = (type) => {
-    this.props.dispatch(expandSearch(type));
-  }
-
-  noop = () => {}
-
   renderMix () {
     const { statuses, presentation } = this.props;
     const view = this.currentMixView();
@@ -377,33 +364,6 @@ class FullscreenStream extends React.PureComponent {
   }
 
 
-  renderBundleLoading = () => <ColumnLoading />;
-
-  renderBundleError = (props) => <BundleColumnError {...props} />;
-
-  renderSearch () {
-    const { searchResults, searchSuggestions, searchTerm } = this.props;
-
-    if (!searchResults) {
-      return null;
-    }
-
-    return (
-      <div className='scrollable fullscreen-column__search'>
-        <SearchResults
-          passive
-          composerId={this.props.composerId}
-          results={searchResults}
-          suggestions={searchSuggestions || empty}
-          searchTerm={searchTerm || ''}
-          fetchSuggestions={this.noop}
-          expandSearch={this.handleExpandSearch}
-          dismissSuggestion={this.noop}
-        />
-      </div>
-    );
-  }
-
   render () {
     const kind = this.props.source.get('kind');
     const appearance = this.props.presentation.get('appearance');
@@ -423,22 +383,7 @@ class FullscreenStream extends React.PureComponent {
       body = this.renderMix();
     } else if (kind === 'account_media') {
       body = this.renderAccountMedia();
-    } else if (kind === 'notifications') {
-      body = (
-        <BundleContainer fetchComponent={loadNotifications} loading={this.renderBundleLoading} error={this.renderBundleError}>
-          {Notifications => <Notifications passive composerId={this.props.composerId} scrollKey={`fullscreen:${this.props.viewId}`} />}
-        </BundleContainer>
-      );
-    } else if (kind === 'direct') {
-      body = (
-        <ConversationsListContainer
-          scrollKey={`fullscreen:${this.props.viewId}`}
-          bindToDocument={false}
-          trackScroll={false}
-        />
-      );
-    } else if (kind === 'search') {
-      body = this.renderSearch();
+
     }
 
     return (

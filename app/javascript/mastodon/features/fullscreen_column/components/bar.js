@@ -2,9 +2,12 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { defineMessages, injectIntl } from 'react-intl';
 import Icon from 'mastodon/components/icon';
+import { claimEscape } from 'mastodon/utils/overlay_layers';
 import { BrowseControls } from './browse_controls';
 
 const messages = defineMessages({
+  source: { id: 'fullscreen_column.source', defaultMessage: 'Timeline source' },
+  options: { id: 'fullscreen_column.options', defaultMessage: 'Display options' },
   open: { id: 'fullscreen_column.open', defaultMessage: 'Open fullscreen' },
   close: { id: 'fullscreen_column.close', defaultMessage: 'Close fullscreen' },
   back: { id: 'fullscreen_column.back', defaultMessage: 'Back' },
@@ -33,6 +36,10 @@ class FullscreenColumnBar extends React.PureComponent {
   static propTypes = {
     intl: PropTypes.object.isRequired,
     title: PropTypes.string,
+    sourceKey: PropTypes.string,
+    choices: PropTypes.array,
+    onSelectSource: PropTypes.func,
+    sourceDisabled: PropTypes.bool,
     appearance: PropTypes.string,
     columns: PropTypes.number,
     scale: PropTypes.string,
@@ -53,6 +60,45 @@ class FullscreenColumnBar extends React.PureComponent {
     onCompose: PropTypes.func,
     onBack: PropTypes.func,
     onClose: PropTypes.func.isRequired,
+  };
+
+  state = { optionsOpen: false };
+
+  componentDidMount () {
+    document.addEventListener('pointerdown', this.handleOutside);
+  }
+
+  componentWillUnmount () {
+    document.removeEventListener('pointerdown', this.handleOutside);
+  }
+
+  setBar = node => {
+    this.bar = node;
+  };
+
+  handleOutside = event => {
+    if (this.state.optionsOpen && this.bar && !this.bar.contains(event.target)) this.closeOptions();
+  };
+
+  setOptionsButton = node => {
+    this.optionsButton = node;
+  };
+
+  toggleOptions = () => this.setState(state => ({ optionsOpen: !state.optionsOpen }));
+
+  closeOptions = () => this.setState({ optionsOpen: false });
+
+  handleOptionsKey = event => {
+    if (event.key === 'Escape' && this.state.optionsOpen) {
+      claimEscape(event);
+      this.closeOptions();
+      this.optionsButton?.focus();
+    }
+  };
+
+  handleSelect = event => {
+    this.closeOptions();
+    this.props.onSelectSource(event.currentTarget.value);
   };
 
   handleChoice = (event) => {
@@ -88,6 +134,9 @@ class FullscreenColumnBar extends React.PureComponent {
     const {
       intl,
       title,
+      sourceKey,
+      choices = [],
+      sourceDisabled,
       appearance,
       columns,
       supportsStatusLayout,
@@ -100,15 +149,20 @@ class FullscreenColumnBar extends React.PureComponent {
     const statusLayout = supportsStatusLayout && appearance !== 'media';
 
     return (
-      <div className='fullscreen-column__bar'>
-        <div className='fullscreen-column__title' title={title}>{title}</div>
-        <div className='fullscreen-column__controls'>
-          {canGoBack && (
-            <button type='button' className='fullscreen-column__text-button' onClick={this.props.onBack}>
-              <Icon id='chevron-left' />
-              {label(messages.back)}
-            </button>
-          )}
+      <div className='fullscreen-column__bar' ref={this.setBar} onKeyDown={this.handleOptionsKey} role='presentation'>
+        {canGoBack && (
+          <button type='button' className='fullscreen-column__text-button' aria-label={label(messages.back)} onClick={this.props.onBack}>
+            <Icon id='chevron-left' />
+          </button>
+        )}
+        <select className='fullscreen-column__title' aria-label={label(messages.source)} title={title} value={sourceKey} onChange={this.handleSelect} disabled={sourceDisabled}>
+          {!choices.some(choice => choice.key === sourceKey) && <option value={sourceKey}>{title || label(messages.source)}</option>}
+          {choices.map(choice => <option value={choice.key} key={choice.key}>{choice.title}</option>)}
+        </select>
+        <button type='button' className='fullscreen-column__options-toggle' aria-label={label(messages.options)} title={label(messages.options)} aria-expanded={this.state.optionsOpen} aria-controls='fullscreen-display-options' onClick={this.toggleOptions} ref={this.setOptionsButton}>
+          <Icon id='sliders' />
+        </button>
+        <div id='fullscreen-display-options' className={`fullscreen-column__controls${this.state.optionsOpen ? ' fullscreen-column__controls--open' : ''}`}>
           {supportsStatusLayout && (
             <div className='fullscreen-column__group' role='group' aria-label={label(messages.appearance)}>
               {APPEARANCES.map(([value, message]) => this.renderChoice('appearance', value, label(message), appearance === value))}
@@ -120,13 +174,12 @@ class FullscreenColumnBar extends React.PureComponent {
             </div>
           )}
           {supportsMediaControls && <BrowseControls {...this.props} />}
-          {supportsComposer && (
-            <button type='button' className='fullscreen-column__text-button' onClick={this.props.onCompose}>
-              <Icon id='pencil' />
-              {label(messages.compose)}
-            </button>
-          )}
         </div>
+        {supportsComposer && (
+          <button type='button' className='fullscreen-column__text-button' title={label(messages.compose)} aria-label={label(messages.compose)} onClick={this.props.onCompose}>
+            <Icon id='pencil' />
+          </button>
+        )}
         <button
           type='button'
           className='fullscreen-column__close'
@@ -134,7 +187,7 @@ class FullscreenColumnBar extends React.PureComponent {
           aria-label={label(messages.close)}
           onClick={onClose}
         >
-          <Icon id='times' />
+          <Icon id='compress' />
         </button>
       </div>
     );

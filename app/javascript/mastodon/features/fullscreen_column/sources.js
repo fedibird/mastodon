@@ -1,4 +1,5 @@
 import { getHomeVisibilities, getLimitedVisibilities } from 'mastodon/selectors';
+import { new_features_policy } from 'mastodon/initial_state';
 import { readTimelineLayout } from 'mastodon/utils/timeline_layout';
 import {
   domainTimelineId,
@@ -7,13 +8,14 @@ import {
   personalTimelineId,
   publicTimelineId,
 } from 'mastodon/actions/timeline_ids';
-import { emojiReactionedStatusesListKey } from 'mastodon/actions/emoji_reactions';
+import { favouritesListKey, favouritesQueryKey } from 'mastodon/actions/favourites';
+import { bookmarksListKey, bookmarksQueryKey } from 'mastodon/actions/bookmarks';
+import { emojiReactionedStatusesListKey, getEmojiReactionQueryKey } from 'mastodon/actions/emoji_reactions';
 import { mixColumnKey } from 'mastodon/actions/mix_timelines';
 
 const STATUS_SCOPES = new Set([
   'home',
   'public',
-  'community',
   'domain',
   'limited',
   'personal',
@@ -79,7 +81,11 @@ export const parseFullscreenRoute = (pathname) => {
   const path = stripRouterBasename(pathname);
   const read = (expression) => {
     const match = path.match(expression);
-    return match ? decodeURIComponent(match[1]) : null;
+    try {
+      return match ? decodeURIComponent(match[1]) : null;
+    } catch {
+      return null;
+    }
   };
 
   return {
@@ -92,7 +98,6 @@ export const parseFullscreenRoute = (pathname) => {
     mixId: read(/^\/timelines\/mixes\/([^/]+)/),
     accountId: read(/^\/accounts\/([^/]+)/),
     accountTagged: read(/^\/accounts\/[^/]+\/(?:about|posts|with_replies|media)\/([^/]+)/),
-    local: /^\/timelines\/public\/local(?:\/|$)/.test(path),
     accountMedia: /^\/accounts\/[^/]+\/media(?:\/|$)/.test(path),
     withReplies: /^\/accounts\/[^/]+\/with_replies(?:\/|$)/.test(path),
     posts: /^\/accounts\/[^/]+\/posts(?:\/|$)/.test(path),
@@ -126,11 +131,8 @@ const base = (partial) => ({
 });
 
 export const fullscreenScopeSupported = (layoutScope, fullscreenKind) => (
-  fullscreenKind === 'notifications'
-  || fullscreenKind === 'direct'
-  || fullscreenKind === 'search'
-  || fullscreenKind === 'account_media'
-  || STATUS_SCOPES.has(layoutScope)
+  fullscreenKind === 'account_media'
+  || (!fullscreenKind && STATUS_SCOPES.has(layoutScope))
 );
 
 export const resolveFullscreenSource = (state, input = {}) => {
@@ -139,13 +141,9 @@ export const resolveFullscreenSource = (state, input = {}) => {
   const route = { ...parseFullscreenRoute(input.pathname), ...(input.route || {}) };
   let scope = input.fullscreenKind || input.layoutScope || null;
 
-  if (!scope && route.notifications) {
-    scope = 'notifications';
-  } else if (!scope && route.direct) {
-    scope = 'direct';
-  } else if (!scope && route.search) {
-    scope = 'search';
-  } else if (!scope && route.accountMedia) {
+  if (scope === 'notifications' || scope === 'direct' || scope === 'search' || (!input.columnId && (route.notifications || route.direct || route.search))) return null;
+
+  if (!scope && route.accountMedia) {
     scope = 'account_media';
   } else if (!scope && route.favourites) {
     scope = 'favourited_statuses';
@@ -162,45 +160,6 @@ export const resolveFullscreenSource = (state, input = {}) => {
   const title = input.title || '';
   const icon = input.icon || 'columns';
   const sourceKeyBase = `${scope}:${input.columnId || route.pathname || 'route'}`;
-
-  if (scope === 'notifications' || input.fullscreenKind === 'notifications') {
-    return base({
-      kind: 'notifications',
-      scope: 'notifications',
-      sourceKey: `notifications:${input.columnId || 'route'}`,
-      supportsStatusLayout: false,
-      supportsComposer: false,
-      supportsMediaControls: false,
-      title,
-      icon: icon || 'bell',
-    });
-  }
-
-  if (scope === 'direct' || input.fullscreenKind === 'direct') {
-    return base({
-      kind: 'direct',
-      scope: 'direct',
-      sourceKey: `direct:${input.columnId || 'route'}`,
-      supportsStatusLayout: false,
-      supportsComposer: false,
-      supportsMediaControls: false,
-      title,
-      icon: icon || 'envelope',
-    });
-  }
-
-  if (scope === 'search' || input.fullscreenKind === 'search') {
-    return base({
-      kind: 'search',
-      scope: 'search',
-      sourceKey: 'search:route',
-      supportsStatusLayout: false,
-      supportsComposer: false,
-      supportsMediaControls: false,
-      title,
-      icon: 'search',
-    });
-  }
 
   if (scope === 'account_media' || input.fullscreenKind === 'account_media' || (input.layoutScope === 'account' && route.accountMedia)) {
     const accountId = (input.params && input.params.accountId) || route.accountId;
@@ -250,7 +209,7 @@ export const resolveFullscreenSource = (state, input = {}) => {
     });
   }
 
-  if (input.layoutScope === 'public' || input.layoutScope === 'community' || columnType === 'PUBLIC' || columnType === 'REMOTE' || columnType === 'COMMUNITY') {
+  if (input.layoutScope === 'public' || columnType === 'PUBLIC' || columnType === 'REMOTE' || columnType === 'COMMUNITY') {
     const flags = mediaFlags(state, 'public', column);
     const onlyRemote = !!(columnType === 'REMOTE' || columnParam(column, ['other', 'onlyRemote'], setting(state, 'public', ['other', 'onlyRemote'], false)));
     const withoutBot = !!columnParam(column, ['other', 'withoutBot'], setting(state, 'public', ['other', 'withoutBot'], false));
@@ -260,7 +219,7 @@ export const resolveFullscreenSource = (state, input = {}) => {
     return base({
       kind: 'timeline',
       scope: 'public',
-      sourceKey: `${columnType === 'COMMUNITY' || route.local ? 'community' : 'public'}:${input.columnId || route.pathname || 'route'}`,
+      sourceKey: `public:${input.columnId || route.pathname || 'route'}`,
       layoutMode: flags.layoutMode,
       timelineId: dataTimelineId,
       dataTimelineId,
@@ -418,13 +377,21 @@ export const resolveFullscreenSource = (state, input = {}) => {
 
   if (input.layoutScope === 'favourited_statuses' || scope === 'favourited_statuses' || columnType === 'FAVOURITES') {
     const flags = mediaFlags(state, 'favourited_statuses', column);
+    const sortByPostDate = !!(column ? column.getIn(['params', 'other', 'sortByPostDate']) : setting(state, 'favourited_statuses', ['other', 'sortByPostDate'], false));
+    const options = {
+      onlyMedia: flags.layoutMode === 'media' || !!(column ? column.getIn(['params', 'other', 'onlyMedia']) : setting(state, 'favourited_statuses', ['other', 'onlyMedia'], false)),
+      withoutMedia: flags.layoutMode !== 'media' && !!(column ? column.getIn(['params', 'other', 'withoutMedia']) : setting(state, 'favourited_statuses', ['other', 'withoutMedia'], false)),
+      sortByPostDate,
+    };
 
     return base({
       kind: 'status_list',
       scope: 'favourited_statuses',
       sourceKey: `favourites:${input.columnId || 'route'}`,
       layoutMode: flags.layoutMode,
-      listKey: 'favourites',
+      listKey: favouritesListKey(input.columnId, sortByPostDate),
+      queryKey: favouritesQueryKey(options),
+      expandParams: options,
       expand: 'favourites',
       title,
       icon,
@@ -433,13 +400,21 @@ export const resolveFullscreenSource = (state, input = {}) => {
 
   if (input.layoutScope === 'bookmarked_statuses' || scope === 'bookmarked_statuses' || columnType === 'BOOKMARKS') {
     const flags = mediaFlags(state, 'bookmarked_statuses', column);
+    const sortByPostDate = !!(column ? column.getIn(['params', 'other', 'sortByPostDate']) : setting(state, 'bookmarked_statuses', ['other', 'sortByPostDate'], false));
+    const options = {
+      onlyMedia: flags.layoutMode === 'media' || !!(column ? column.getIn(['params', 'other', 'onlyMedia']) : setting(state, 'bookmarked_statuses', ['other', 'onlyMedia'], false)),
+      withoutMedia: flags.layoutMode !== 'media' && !!(column ? column.getIn(['params', 'other', 'withoutMedia']) : setting(state, 'bookmarked_statuses', ['other', 'withoutMedia'], false)),
+      sortByPostDate,
+    };
 
     return base({
       kind: 'status_list',
       scope: 'bookmarked_statuses',
       sourceKey: `bookmarks:${input.columnId || 'route'}`,
       layoutMode: flags.layoutMode,
-      listKey: 'bookmarks',
+      listKey: bookmarksListKey(input.columnId, sortByPostDate),
+      queryKey: bookmarksQueryKey(options),
+      expandParams: options,
       expand: 'bookmarks',
       title,
       icon,
@@ -448,6 +423,14 @@ export const resolveFullscreenSource = (state, input = {}) => {
 
   if (input.layoutScope === 'emoji_reactioned_statuses' || scope === 'emoji_reactioned_statuses' || columnType === 'EMOJI_REACTIONS') {
     const flags = mediaFlags(state, 'emoji_reactioned_statuses', column);
+    const sortByPostDate = !!(column ? column.getIn(['params', 'other', 'sortByPostDate']) : setting(state, 'emoji_reactioned_statuses', ['other', 'sortByPostDate'], false));
+    const options = {
+      onlyMedia: flags.layoutMode === 'media' || !!(column ? column.getIn(['params', 'other', 'onlyMedia']) : setting(state, 'emoji_reactioned_statuses', ['other', 'onlyMedia'], false)),
+      withoutMedia: flags.layoutMode !== 'media' && !!(column ? column.getIn(['params', 'other', 'withoutMedia']) : setting(state, 'emoji_reactioned_statuses', ['other', 'withoutMedia'], false)),
+      sortByPostDate,
+    };
+    const emojis = column ? column.getIn(['params', 'emojis']) : setting(state, 'emoji_reactioned_statuses', ['emojis'], null);
+    options.emojis = emojis && emojis.toJS ? emojis.toJS() : emojis || [];
 
     return base({
       kind: 'emoji_reactions',
@@ -455,6 +438,8 @@ export const resolveFullscreenSource = (state, input = {}) => {
       sourceKey: `emoji:${input.columnId || 'route'}`,
       layoutMode: flags.layoutMode,
       listKey: emojiReactionedStatusesListKey(input.columnId),
+      queryKey: getEmojiReactionQueryKey(options),
+      expandParams: options,
       expand: 'emoji_reactions',
       title,
       icon,
@@ -469,7 +454,7 @@ export const resolveFullscreenSource = (state, input = {}) => {
     const withReplies = !!(input.params && input.params.withReplies) || route.withReplies;
     const posts = !!(input.params && input.params.posts) || route.posts;
     const about = !!(input.params && input.params.about) || route.about;
-    const advancedMode = state.getIn(['settings', 'account', 'other', 'advancedMode'], false);
+    const advancedMode = state.getIn(['settings', 'account', 'other', 'advancedMode'], new_features_policy !== 'conservative');
     const withoutReblogs = !!(advancedMode && state.getIn(['settings', 'account', 'other', 'withoutReblogs'], false));
     const showPostsInAbout = state.getIn(['settings', 'account', 'other', 'showPostsInAbout'], true);
     const path = `${accountId}${withReplies ? ':with_replies' : ''}${withoutReblogs ? ':without_reblogs' : ''}${tagged ? `:${tagged}` : ''}`;

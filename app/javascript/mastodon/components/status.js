@@ -1402,13 +1402,24 @@ class Status extends ImmutablePureComponent {
                   </div>}
                 </div>
                 {!concealed && description && this.props.fullscreenTile && <PostAlt id={status.get('id')} media={ImmutableList([attachment])} />}
-                <button type='button' className='timeline-media-tile__source' onClick={this.handleClick} title={this.props.intl.formatMessage(messages.openMediaSource)}>
-                  {externalIdentity ? (
-                    <EmojiMutedPlain tag='span' plain={externalIdentityName(this.props.intl, externalIdentity)} html='' />
-                  ) : (
-                    <EmojiMutedPlain tag='span' plain={status.getIn(['account', 'display_name']) || status.getIn(['account', 'username']) || ''} html={status.getIn(['account', 'display_name']) ? (status.getIn(['account', 'display_name_html']) || '') : ''} />
-                  )}
-                </button>
+                {this.props.fullscreenTile && !externalIdentity ? (
+                  <div className='fullscreen-gallery__source-actions'>
+                    <button type='button' className='timeline-media-tile__source' data-id={status.getIn(['account', 'id'])} data-group={status.getIn(['account', 'group']) || false} onClick={this.handleAccountClick}>
+                      <EmojiMutedPlain tag='span' plain={status.getIn(['account', 'display_name']) || status.getIn(['account', 'username']) || ''} html={status.getIn(['account', 'display_name']) ? (status.getIn(['account', 'display_name_html']) || '') : ''} />
+                    </button>
+                    <button type='button' className='fullscreen-column__choice' aria-label={this.props.intl.formatMessage(messages.openMediaSource)} title={this.props.intl.formatMessage(messages.openMediaSource)} onClick={this.handleClick}>
+                      <Icon id='file-text-o' />
+                    </button>
+                  </div>
+                ) : (
+                  <button type='button' className='timeline-media-tile__source' onClick={this.handleClick} title={this.props.intl.formatMessage(messages.openMediaSource)}>
+                    {externalIdentity ? (
+                      <EmojiMutedPlain tag='span' plain={externalIdentityName(this.props.intl, externalIdentity)} html='' />
+                    ) : (
+                      <EmojiMutedPlain tag='span' plain={status.getIn(['account', 'display_name']) || status.getIn(['account', 'username']) || ''} html={status.getIn(['account', 'display_name']) ? (status.getIn(['account', 'display_name_html']) || '') : ''} />
+                    )}
+                  </button>
+                )}
               </div>
             </div>
           );
