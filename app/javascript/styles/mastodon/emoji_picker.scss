@@ -337,9 +337,42 @@
 // Touch dialogs have their own viewport-bounded width. Override the inline
 // desktop grid width in both modes, including the lazy-loading placeholder.
 .reaction-modal {
+  // This dialog is used for touch picking, not the desktop anchored dropdown.
+  // Both personal and standard grids can use the space reclaimed from the
+  // removed post preview; keep the editable/searchable chrome above them.
+  display: flex;
+  flex-direction: column;
+  max-width: min(480px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+
+  // Let the grid shrink to the actual space left by the chrome (which can
+  // wrap with localization, zoom, or the standard picker category bar).
+  .emoji-picker-dropdown__menu,
+  .emoji-picker-shell,
+  .emoji-picker-shell__standard,
+  .emoji-standard-picker-with-actions,
+  .emoji-mart {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .emoji-picker-shell__chrome,
+  .emoji-mart > :not(.emoji-mart-scroll) {
+    flex-shrink: 0;
+  }
+
+  .emoji-mart-scroll {
+    height: 520px;
+    min-height: 0;
+    max-height: none;
+  }
+
   .emoji-picker-dropdown__menu {
     width: 100%;
     max-width: 100%;
+    max-height: none;
   }
 
   .emoji-mart,
