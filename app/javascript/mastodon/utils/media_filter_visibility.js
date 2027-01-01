@@ -30,16 +30,37 @@ export const mediaStatusFiltered = (status, reblog, statusId, contextType, filte
     return false;
   }
 
+  const overlay = id => {
+    const match = id && matches?.getIn(['entries', String(id)]);
+    return match?.get('resultGeneration') === generation && match.has('filterIds')
+      ? match.get('filterIds').map(filterId => ImmutableMap({ filter: filterId }))
+      : null;
+  };
+  const ownOverlay = overlay(statusId);
+  const reblogOverlay = reblog && overlay(reblog.get('id'));
+  const filterIdOf = result => {
+    const filter = result?.get('filter');
+    return String(filter?.get ? filter.get('id') || '' : filter || '');
+  };
   let results = shown.get('filtered') || status.get('filtered') || ImmutableList();
-  const match = matches && matches.getIn(['entries', statusId]);
-  if (match && match.get('resultGeneration') === generation && match.has('filterIds')) {
-    results = match.get('filterIds').map(id => ImmutableMap({ filter: id }));
+  if (ownOverlay) {
+    results = ownOverlay;
+  } else if (reblogOverlay) {
+    // A wrapper-specific status rule remains valid even when the original's
+    // reconciled filter match is authoritative for its content.
+    const rules = (status.get('filtered') || ImmutableList()).filter(result => {
+      const id = filterIdOf(result);
+      const definition = filters.get(id);
+      if (!definition || !result.get('status_matches')?.some(match => String(match) === String(statusId))) return false;
+      return !definition.has('statuses') || !!definition.get('statuses')?.some(rule => String(rule.get('status_id')) === String(statusId));
+    });
+    results = reblogOverlay.concat(rules);
   }
 
   // A manual "Show anyway" only overrides a warning. Hide actions must
   // never become navigable, even with an old temporary reveal in this view.
-  const matching = results.filter(result => active.has(String(result.get('filter'))));
-  if (matching.some(result => active.getIn([String(result.get('filter')), 'filter_action']) === 'hide')) {
+  const matching = results.filter(result => active.has(filterIdOf(result)));
+  if (matching.some(result => active.getIn([filterIdOf(result), 'filter_action']) === 'hide')) {
     return true;
   }
 

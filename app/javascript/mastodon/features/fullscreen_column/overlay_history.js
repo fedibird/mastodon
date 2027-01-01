@@ -10,7 +10,12 @@ export const fullscreenLayerDepth = (session) => {
   const composerOpen = typeof session.get === 'function' ? session.get('composerOpen') : session.composerOpen;
   const pathCount = paths && typeof paths.size === 'number' ? paths.size : 0;
 
-  return 1 + pathCount + (composerOpen ? 1 : 0);
+  const sourceHistory = typeof session.get === 'function' ? session.get('sourceHistory') : session.sourceHistory;
+  // A source switch can sit above a temporary media view. Count the
+  // saved media layers too so browser Back restores exactly one layer.
+  const mediaReturn = typeof session.get === 'function' ? session.get('mediaReturn') : session.mediaReturn;
+  const savedMediaLayers = sourceHistory?.filter(entry => !!entry.get('mediaReturn')).size || 0;
+  return 1 + (sourceHistory?.size || 0) + savedMediaLayers + (mediaReturn ? 1 : 0) + pathCount + (composerOpen ? 1 : 0);
 };
 
 const locationPath = (path) => {

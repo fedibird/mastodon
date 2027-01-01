@@ -1,3 +1,4 @@
+jest.mock('mastodon/actions/streaming', () => ({}));
 import React from 'react';
 import { fromJS } from 'immutable';
 import {
@@ -311,7 +312,7 @@ describe('fullscreen reading geometry', () => {
 });
 
 describe('fullscreen source identity', () => {
-  it('uses the pinned column layout and does not give favourites a second list key', () => {
+  it('uses the pinned column layout and pinned favourites list key', () => {
     const state = settingsState();
     const home = resolveFullscreenSource(state, { layoutScope: 'home', columnId: 'home-col', pathname: '/' });
     const favourites = resolveFullscreenSource(state, { layoutScope: 'favourited_statuses', columnId: 'fav-col', pathname: '/favourites' });
@@ -319,18 +320,19 @@ describe('fullscreen source identity', () => {
 
     expect(home.dataTimelineId).toBe('home');
     expect(home.layoutMode).toBe('normal');
-    expect(favourites.listKey).toBe('favourites');
+    expect(favourites.listKey).toBe('favourites:fav-col');
     expect(favourites.expand).toBe('favourites');
     expect(favourites.dataTimelineId).toBeNull();
     expect(publicTimeline.dataTimelineId).toBe('public:remote:bot');
   });
 
-  it.each([undefined, false, 'false', '1'])('rejects mobile launch without a boolean opt-in (%s)', value => {
+  it.each([undefined, false, 'false', '1'])('opens mobile regardless of retired preference (%s)', value => {
     const meta = value === undefined ? { layout: 'mobile' } : { layout: 'mobile', enable_fullscreen_all_layouts: value };
     const state = settingsState().set('meta', fromJS(meta));
     const dispatch = jest.fn();
-    expect(openFullscreenColumn({ layoutScope: 'home' })(dispatch, () => state)).toBeNull();
-    expect(dispatch).not.toHaveBeenCalled();
+    expect(openFullscreenColumn({ layoutScope: 'home' })(dispatch, () => state)).toEqual(expect.any(String));
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'FULLSCREEN_COLUMN_OPEN' }));
+    closeFullscreenColumn();
   });
 
   it('opens a supported mobile column without rewriting settings after opt-in', () => {

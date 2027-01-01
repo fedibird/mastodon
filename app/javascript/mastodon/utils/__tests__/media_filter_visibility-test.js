@@ -61,3 +61,15 @@ describe('image navigation filter parity with status rows', () => {
     })).toBe(true);
   });
 });
+
+it('honors current original-post filter reconciliation while retaining wrapper status rules', () => {
+  const boost = fromJS({ id: 'boost', account: 'viewer', filtered: [{ filter: 'hide', status_matches: ['boost'] }] });
+  const original = fromJS({ id: 'original', account: 'author', filtered: [] });
+  const hidden = fromJS({ entries: { original: { resultGeneration: 7, filterIds: ['hide'] } } });
+  expect(mediaStatusFiltered(boost, original, 'boost', 'home', { filters, matches: hidden, generation: 7 })).toBe(true);
+  const cleared = hidden.setIn(['entries', 'original', 'filterIds'], fromJS([]));
+  expect(mediaStatusFiltered(boost, original, 'boost', 'home', { filters, matches: cleared, generation: 7 })).toBe(true);
+  expect(mediaStatusFiltered(boost.set('filtered', fromJS([])), original, 'boost', 'home', { filters, matches: cleared, generation: 7 })).toBe(false);
+  const authoritative = hidden.setIn(['entries', 'boost'], fromJS({ resultGeneration: 7, filterIds: [] }));
+  expect(mediaStatusFiltered(boost, original, 'boost', 'home', { filters, matches: authoritative, generation: 7 })).toBe(false);
+});

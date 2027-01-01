@@ -1,3 +1,5 @@
+import { externalMediaItem } from './fullscreen_external_media';
+
 // Presentation modes are distinct from the existing Status.showCard link-preview flag.
 export const TIMELINE_LAYOUT_NORMAL = 'normal';
 export const TIMELINE_LAYOUT_MEDIA = 'media';
@@ -84,16 +86,20 @@ export const readTimelineLayout = (state, columnId, scope) => {
 
 // Statuses in the Redux store are normalized; a boost's attachments belong
 // to the referenced status, not the boost object itself.
-const timelineMediaForStatus = (id, statuses) => {
+const timelineStatus = (id, statuses) => {
   const base = statuses && statuses.get(id);
   if (!base) {
     return null;
   }
 
   const reblogId = base.get('reblog');
-  const status = reblogId ? (statuses.get(reblogId) || base) : base;
-  return status.get('media_attachments');
+  if (!reblogId) return base;
+  return typeof reblogId.get === 'function' ? reblogId : statuses.get(reblogId) || base;
 };
+
+const timelineMediaForStatus = (id, statuses) => timelineStatus(id, statuses)?.get('media_attachments');
+
+export const mediaRowKey = (id, index, attachmentId) => `media:${id}:${index}:${(attachmentId === null || attachmentId === undefined) ? 'unknown' : attachmentId}`;
 
 export const statusHasTimelineMedia = (id, statuses) => {
   const media = timelineMediaForStatus(id, statuses);
@@ -110,7 +116,7 @@ export const intersectionIdentity = child => {
   };
 };
 
-export const mediaRowsForStatuses = (statusIds, statuses) => {
+export const mediaRowsForStatuses = (statusIds, statuses, includeExternal = false) => {
   const rows = [];
 
   statusIds.forEach((id, position) => {
@@ -121,11 +127,7 @@ export const mediaRowsForStatuses = (statusIds, statuses) => {
 
     const media = timelineMediaForStatus(id, statuses);
 
-    if (!media || typeof media.forEach !== 'function') {
-      return;
-    }
-
-    media.forEach((attachment, index) => {
+    if (typeof media?.forEach === 'function') media.forEach((attachment, index) => {
       if (attachment) {
         const attachmentId = attachment.get('id');
         rows.push({
@@ -134,10 +136,13 @@ export const mediaRowsForStatuses = (statusIds, statuses) => {
           mediaIndex: index,
           // An external feed may legitimately attach the same asset twice.
           // Include the sequence position to keep sibling React keys unique.
-          key: `media:${id}:${index}:${attachmentId === undefined || attachmentId === null ? 'unknown' : attachmentId}`,
+          key: mediaRowKey(id, index, attachmentId),
         });
       }
     });
+    if (includeExternal && externalMediaItem(timelineStatus(id, statuses))) {
+      rows.push({ kind: 'media', id, external: true, key: `external:${id}` });
+    }
   });
 
   return rows;

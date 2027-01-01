@@ -78,7 +78,7 @@ export function updateTimeline(timeline, status, accept, options = {}) {
         timeline,
         status,
         usePendingItems: preferPendingItems,
-        retainFullscreenHistory: !!fullscreen?.get('open') && fullscreen.getIn(['source', 'dataTimelineId']) === timeline,
+        retainFullscreenHistory: !!fullscreen?.get('open') && (fullscreen.getIn(['source', 'dataTimelineId']) === timeline || !!fullscreen.get('sourceHistory')?.some(entry => entry.getIn(['source', 'dataTimelineId']) === timeline)),
       });
     };
 

@@ -4,6 +4,7 @@ import { act, render } from '@testing-library/react';
 import { Provider, connect } from 'react-redux';
 import { createStore, applyMiddleware } from 'redux';
 import thunk from 'redux-thunk';
+import { IntlProvider } from 'react-intl';
 import { Router } from 'react-router-dom';
 import { createMemoryHistory } from 'history';
 import { List as ImmutableList, Map as ImmutableMap, fromJS } from 'immutable';
@@ -64,7 +65,7 @@ const ColumnAndModal = connect((state) => ({
 const Harness = ({ store, history }) => (
   <Provider store={store}>
     <Router history={history}>
-      <ColumnAndModal />
+      <IntlProvider locale='en'><ColumnAndModal /></IntlProvider>
     </Router>
   </Provider>
 );
@@ -102,13 +103,13 @@ describe('fullscreen handoff from a media modal', () => {
     resetOverlayLayersForTests();
   });
 
-  it('closes fullscreen on entering the mobile layout by default', () => {
+  it('keeps fullscreen on entering the mobile layout by default', () => {
     const { store, view } = mountColumn();
     expect(store.getState().get('fullscreenColumn')).not.toBeNull();
     act(() => {
       store.dispatch(changeLayout('mobile'));
     });
-    expect(store.getState().get('fullscreenColumn')).toBeNull();
+    expect(store.getState().get('fullscreenColumn')).not.toBeNull();
     view.unmount();
   });
 
