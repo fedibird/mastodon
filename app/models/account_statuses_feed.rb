@@ -19,14 +19,18 @@ class AccountStatusesFeed
     scope
   end
 
-  def relation
+  def relation(include_media: true)
     scope = permission_scope
-    scope = scope.merge(media_scope) if only_media?
+    scope = scope.merge(media_scope) if include_media && only_media?
     scope = scope.merge(Status.include_expired.without_replies) if exclude_replies?
     scope = scope.merge(Status.include_expired.without_reblogs) if exclude_reblogs?
     scope = scope.merge(tagged_scope) if tagged?
     scope = apply_viewer_filters(scope) if viewer_filters?
     scope
+  end
+
+  def relation_without_media
+    relation(include_media: false)
   end
 
   # Opt-in gallery query. Keep the original attachment-only query intact so

@@ -41,7 +41,9 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
 
     page = params_slice(:max_id, :since_id, :min_id)
 
-    if include_external_media? && !truthy_param?(:pinned) && current_account&.id == @account.id
+    if include_external_media? && !truthy_param?(:pinned) && AccountGalleryPage.valid_page?(page) && GalleryVideoProjectionState.ready? && (records = candidate_gallery_page(page))
+      cache_collection(records, Status)
+    elsif include_external_media? && !truthy_param?(:pinned) && current_account&.id == @account.id
       cache_collection(own_gallery_page(statuses, page), Status)
     elsif page[:min_id].present? && account_status_id_page?
       cache_collection(account_statuses_after_min_id(statuses, page), Status)
@@ -99,6 +101,19 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
       include_external_media: include_external_media?,
       hide_personal: current_user&.setting_hide_personal_from_account
     )
+  end
+
+  def candidate_gallery_page(page)
+    owner = current_account&.id == @account.id
+    AccountGalleryPage.new(
+      account_id: @account.id,
+      scope: account_statuses_feed.relation_without_media,
+      media_scope: only_media_scope,
+      limit: limit_param(DEFAULT_STATUSES_LIMIT),
+      page: page,
+      owner: owner,
+      adaptive: !owner || params[:tagged].present? || truthy_param?(:exclude_replies) || truthy_param?(:exclude_reblogs) || current_user&.setting_hide_personal_from_account
+    ).records
   end
 
   # Only the owner can read expired posts. Split the two disjoint ranges so

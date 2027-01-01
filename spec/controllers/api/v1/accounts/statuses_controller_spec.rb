@@ -38,7 +38,7 @@ describe Api::V1::Accounts::StatusesController do
       end
     end
 
-    context 'with external media opt-in' do
+    shared_examples 'external media opt-in' do
       let(:target) { Fabricate(:account) }
 
       def video_status(account: target, url: nil, type: :video, **attributes)
@@ -169,6 +169,49 @@ describe Api::V1::Accounts::StatusesController do
         user.settings.hide_video_preview = true
         request_gallery
         expect(ids).to eq [attached.id]
+      end
+    end
+
+    context 'with external media opt-in before projection readiness' do
+      include_examples 'external media opt-in'
+    end
+
+    context 'with external media opt-in after projection readiness' do
+      before { GalleryVideoProjectionState.create!(id: 1, ready: true, backfill_complete: true, reconcile_complete: true) }
+
+      include_examples 'external media opt-in'
+
+      it 'switches to the complete small permission set for many hidden candidates' do
+        card = Fabricate(:preview_card, type: :video, url: 'https://video.example.org/shared')
+        account = Fabricate(:account)
+        connection = ActiveRecord::Base.connection
+        connection.execute(<<~SQL.squish)
+          WITH inserted AS (
+            INSERT INTO statuses(account_id, text, local, visibility, created_at, updated_at)
+            SELECT #{account.id}, 'hidden media', TRUE, 2, now(), now() FROM generate_series(1, 260) RETURNING id
+          ) INSERT INTO preview_cards_statuses(status_id, preview_card_id) SELECT id, #{card.id} FROM inserted
+        SQL
+        visible = 2.times.map do
+          status = Fabricate(:status, account: account)
+          status.preview_cards << card
+          status.id.to_s
+        end
+        allow(controller).to receive(:doorkeeper_token).and_return(nil)
+        get :index, params: { account_id: account.id, only_media: true, include_external_media: true, limit: 2 }
+        expect(body_as_json.map { |item| item[:id] }).to eq visible.reverse
+        get :index, params: { account_id: account.id, only_media: true, include_external_media: true, max_id: visible.last }
+        expect(body_as_json.map { |item| item[:id] }).to eq [visible.first]
+      end
+
+      it 'falls back if readiness changed after the controller precheck' do
+        account = Fabricate(:account)
+        status = Fabricate(:status, account: account)
+        status.preview_cards << Fabricate(:preview_card, type: :video, url: 'https://video.example.org/readiness')
+        GalleryVideoProjectionState.find(1).update!(ready: false)
+        ActiveRecord::Base.connection.execute('DELETE FROM gallery_video_candidates')
+        allow(GalleryVideoProjectionState).to receive(:ready?).and_return(true)
+        get :index, params: { account_id: account.id, only_media: true, include_external_media: true }
+        expect(body_as_json.map { |item| item[:id] }).to eq [status.id.to_s]
       end
     end
 

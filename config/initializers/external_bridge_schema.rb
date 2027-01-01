@@ -14,6 +14,9 @@ module ExternalBridge
     def trailer(stream)
       stream.puts '  # Projection triggers and composite foreign keys. Rails 6.1 cannot dump them.'
       stream.puts '  execute ExternalBridge::Schema::DEFINITIONS_SQL'
+      if @connection.table_exists?(:gallery_video_candidates) && @connection.select_value("SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'gallery_video_assoc_changed' AND tgrelid = 'preview_cards_statuses'::regclass)")
+        stream.puts '  execute GalleryVideoProjection::Schema::DEFINITIONS_SQL'
+      end
       stream.puts
       super
     end

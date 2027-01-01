@@ -105,3 +105,11 @@ change to Nightly's normal service or production is authorized by this draft.
 A rollback must remove the UI/API expectation first, then remove the index
 concurrently after verifying no other code depends on it. No merge/deployment
 pending maintainer review.
+
+## Candidate-driven follow-up (2027-01-02)
+
+See [account gallery query candidates](account_gallery_query_candidates.md) for the
+subsequent candidate-table implementation, worst-case comparison, write cost,
+synchronization and rollout gates. The account scan and expired index described
+above are retained as the readiness-off fallback. Enabling candidate reads
+requires explicit backfill/reconciliation and validation; no deployment is authorized.
