@@ -9,6 +9,8 @@ const account=(id,acct)=>({id,username:acct.split('@')[0],acct,display_name:acct
 const a=account('1','me'), b=account('2','reader@example.test');
 const card=(id)=>({type:'video',url:id===99?'https://youtu.be/abcdefghijk':'https://video.example.test/w/demo',html:id===99?'<iframe src="https://www.youtube.com/embed/abcdefghijk?autoplay=1"></iframe>':'<iframe src="https://video.example.test/videos/embed/demo?autoplay=1"></iframe>',title:id===99?'YouTube fixture':'PeerTube fixture',description:'',provider_name:id===99?'YouTube':'PeerTube',provider_url:'',width:640,height:360,image:'/fake.svg',embed_url:'',author_name:'',author_url:'',blurhash:null,thumbhash:null});
 const status=(id,acct)=>({id:String(id),created_at:'2026-12-31T23:20:00.000Z',in_reply_to_id:null,in_reply_to_account_id:null,sensitive:false,spoiler_text:'',visibility:'public',language:'en',uri:'https://example.test/statuses/'+id,url:'https://example.test/statuses/'+id,replies_count:0,reblogs_count:0,favourites_count:0,reblogged:false,favourited:false,bookmarked:false,muted:false,pinned:false,content:'<p>Sample status '+id+'</p>',reblog:null,account:acct,media_attachments:(id===100 || (id>=80 && id<=97))?[{id:id===100?'900':String(900+id),type:'image',url:'/fake.svg',preview_url:'/fake.svg',remote_url:null,description:'Fixture ALT '.repeat(70),meta:{original:{width:600,height:900,aspect:0.6667},small:{width:320,height:480,aspect:0.6667}}}]:[],mentions:[],tags:[],emojis:[],card:[98,99].includes(id)?card(id):null,poll:null});
+const warningFilter={id:'700',title:'Long filter warning '.repeat(10),context:['home'],filter_action:'warn',expires_at:null,keywords:[],statuses:[]};
+const filteredStatus=()=>({...status(96,b),filtered:[{filter:warningFilter,keyword_matches:['sample'],status_matches:[]}]});
 const list=[{id:'23',title:'Friends'}], apiLog=[];
 const initial=(url)=>({meta:{me:'1',access_token:'fixture',locale:'en',domain:'example.test',title:'Fixture',streaming_api_base_url:'ws://127.0.0.1:'+server.address().port,advanced_layout:url.searchParams.get('advanced')==='1',fullscreen_on_start:url.searchParams.get('auto')==='1',fullscreen_default_mode:url.searchParams.get('mode')||undefined,enable_reaction:true,emoji_picker_prefer_personal:true,enable_federated_timeline:true,enable_limited_timeline:true,enable_personal_timeline:true,emoji_mute_enabled:false,emoji_mute_enabled_known:true,emoji_mute_enabled_explicit:true,display_media:'default',new_features_policy:'conservative',default_column_width:'x100',search_enabled:true},accounts:{1:a,2:b},lists:{23:list[0]},settings:{introductionVersion:20181216044202,columns:[{id:'HOME',uuid:'home',params:{}},{id:'NOTIFICATIONS',uuid:'notes',params:{}}]},compose:{me:'1',default_privacy:'public',default_language:'en',default_sensitive:false,prohibited_words:[],prohibited_visibilities:[]},media_attachments:{accept_content_types:['image/png','image/jpeg'],max_attachments:4},languages:[['en','English','English']],custom_emojis:[]});
 const svg='<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" fill="#779"/></svg>';
@@ -26,7 +28,8 @@ const server=http.createServer((req,res)=>{
   else if(p==='/api/v1/accounts/1')data=a;
   else if(p==='/api/v1/accounts/2')data=b;
   else if(p.includes('/relationships'))data=[{id:'2',following:false,blocked_by:false}];
-  else if(p.includes('/timelines/home'))data=url.searchParams.has('max_id')?[]:[status(100,b),status(99,b),status(98,a),...Array.from({length:12},(_,i)=>status(97-i,b))];
+  else if(p.includes('/timelines/home'))data=url.searchParams.has('max_id')?[]:[status(100,b),status(99,b),status(98,a),...Array.from({length:12},(_,i)=>i===1?filteredStatus():status(97-i,b))];
+  else if(p==='/api/v2/filters')data=[warningFilter];
   else if(p.includes('/timelines/public'))data=[status(200,b)];
   else if(p.includes('/timelines/list/23'))data=[status(300,b)];
   else if(p.includes('/accounts/2/statuses'))data=[status(400,b)];
@@ -200,6 +203,21 @@ const server=http.createServer((req,res)=>{
     await alt.click();
     console.log('portrait preview',width,height,'main',i.width,i.height,'strip',t.width,t.height);
   }
+  // Long filter warnings remain masked until the visible action is clicked.
+  await page.setViewportSize({width:320,height:568});
+  const warning=strip.locator('.status__wrapper--filtered').first();
+  const reveal=warning.getByRole('button',{name:'Show anyway'});
+  await strip.evaluate(n=>n.scrollLeft=350);
+  await reveal.waitFor();
+  assert.equal(await strip.locator('[data-attachment="996"]').count(),0);
+  await warning.scrollIntoViewIfNeeded();
+  const wb=await warning.boundingBox(), rb=await reveal.boundingBox(), sb=await strip.boundingBox();
+  assert(rb.height>=32 && rb.y>=sb.y && rb.y+rb.height<=sb.y+sb.height,JSON.stringify({wb,rb,sb}));
+  assert(await warning.evaluate(n=>n.scrollHeight>n.clientHeight));
+  await reveal.click();
+  await strip.locator('[data-attachment="996"]').waitFor();
+  console.log('portrait long warning',rb.height, 'strip',sb.height);
+  await page.setViewportSize({width:430,height:932});
   await strip.evaluate(n=>n.scrollLeft=n.scrollWidth);
   const last=strip.locator('[data-attachment]').last();
   const lastKey=await last.getAttribute('data-media-row');

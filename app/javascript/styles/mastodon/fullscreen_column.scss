@@ -739,6 +739,29 @@
         height: var(--preview-thumb-height);
       }
 
+      // A warning is not a thumbnail. Keep the reveal action reachable even
+      // with long or translated filter titles; only this cell scrolls vertically.
+      &:has(.status__wrapper--filtered) {
+        width: 180px;
+
+        .status__wrapper--filtered {
+          max-height: calc(var(--preview-strip-height) - 8px);
+          overflow-y: auto;
+          overscroll-behavior-y: contain;
+          padding: 4px;
+          overflow-wrap: anywhere;
+
+          &__button {
+            display: block;
+            position: sticky;
+            inset-block-end: 0;
+            width: 100%;
+            min-height: 32px;
+            background: $ui-base-color;
+          }
+        }
+      }
+
       // The selected media has its own ALT overlay. Keeping full descriptions
       // in this strip would turn it into a second vertical scroll pane.
       .fullscreen-alt { display: none; }
