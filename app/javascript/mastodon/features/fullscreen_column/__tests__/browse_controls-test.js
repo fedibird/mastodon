@@ -9,7 +9,7 @@ import MediaPrefetch from '../prefetch';
 import { accountMediaTimelineSequence } from 'mastodon/utils/media_timeline_sequence';
 
 jest.mock('mastodon/initial_state', () => ({ me: 'reader' }));
-jest.mock('mastodon/components/icon', () => () => null);
+jest.mock('mastodon/components/icon', () => jest.fn(props => <span data-icon={props.id} />));
 jest.mock('mastodon/components/emoji_muted_html', () => ({
   EmojiMutedPlain: jest.fn(props => props.plain),
 }));
@@ -56,18 +56,20 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-it.each(['normal', 'card', 'media'])('offers normal and show all directly, hide all under more in %s', appearance => {
-  const { container } = render(view(appearance));
-  expect(screen.getByText('Normal')).toHaveAttribute('aria-pressed', 'true');
-  fireEvent.click(screen.getByText('Show all'));
-  fireEvent.click(screen.getByText('Normal'));
-  const menu = container.querySelector('details');
-  expect(menu.open).toBe(false);
-  expect(menu.contains(screen.getByText('Hide all media'))).toBe(true);
-  fireEvent.click(menu.querySelector('summary'));
-  fireEvent.click(screen.getByText('Hide all media'));
-  expect(menu.open).toBe(false);
+it.each(['normal', 'card', 'media'])('exposes all three visibility choices directly in %s', appearance => {
+  const { container, rerender } = render(view(appearance));
+  const group = screen.getByRole('group', { name: 'Sensitive media' });
+  const normal = screen.getByRole('button', { name: 'Normal' });
+  expect(normal).toHaveAttribute('aria-pressed', 'true');
+  expect(Array.from(normal.querySelectorAll('[data-icon]'), icon => icon.dataset.icon)).toEqual(['eye', 'eye-slash']);
+  expect(group.querySelectorAll('button')).toHaveLength(3);
+  expect(container.querySelector('details')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+  fireEvent.click(normal);
+  fireEvent.click(screen.getByRole('button', { name: 'Hide all media' }));
   expect(controls.onMediaVisibility.mock.calls).toEqual([['show_all'], ['hide_sensitive'], ['hide_all']]);
+  rerender(view(appearance, 'hide_all'));
+  expect(screen.getByRole('button', { name: 'Hide all media' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('keeps local exceptions per post, resets them in bulk and remembers only the global preference', () => {
@@ -282,4 +284,25 @@ it('closes the compact options panel on Escape even after the minimum-scale butt
   fireEvent.keyDown(document.body, { key: 'Escape' });
   fireEvent.keyUp(window, { key: 'Escape' });
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('prefetches from the end of the portrait thumbnail strip without fetching from an unscrolled first tile', () => {
+  const fill = new MediaPrefetch();
+  const load = jest.fn();
+  const node = document.createElement('div');
+  node.innerHTML = '<div class="fullscreen-gallery" data-preview-active="true"><div class="fullscreen-gallery__groups" style="overflow-x:auto"></div></div>';
+  const strip = node.querySelector('.fullscreen-gallery__groups');
+  Object.defineProperty(node, 'clientHeight', { value: 840 });
+  Object.defineProperty(strip, 'clientWidth', { value: 390 });
+  Object.defineProperty(strip, 'scrollWidth', { value: 1800 });
+  const check = () => fill.check({ cursor: '1', hasMore: true, load });
+  fill.attach(node, check);
+  check();
+  expect(load).not.toHaveBeenCalled();
+  strip.scrollLeft = 1400;
+  fireEvent.scroll(strip);
+  expect(load).toHaveBeenCalledTimes(1);
+  fireEvent.scroll(strip);
+  expect(load).toHaveBeenCalledTimes(1);
+  fill.detach();
 });

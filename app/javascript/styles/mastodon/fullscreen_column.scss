@@ -214,8 +214,8 @@
 
 .fullscreen-column {
   --bar-height: 58px;
-  --viewer-height: calc(100vh - var(--bar-height) - 24px);
-  --viewer-height: calc(100dvh - var(--bar-height) - 24px);
+  --viewer-height: calc(100vh - var(--bar-height) - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  --viewer-height: calc(100dvh - var(--bar-height) - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
 
   &__bar {
     height: var(--bar-height);
@@ -256,20 +256,6 @@
       color: $primary-text-color;
       box-shadow: inset 0 0 0 1px $ui-highlight-color;
     }
-  }
-
-  &__hide {
-    position: fixed;
-    z-index: 3;
-    top: calc(var(--bar-height) - 4px);
-    inset-inline-end: 42px;
-    border: 1px solid $ui-base-lighter-color;
-    border-radius: 8px;
-    color: $primary-text-color;
-    background: lighten($ui-base-color, 6%);
-    padding: 12px 16px;
-    box-shadow: 0 5px 18px rgba($base-shadow-color, 0.35);
-    cursor: pointer;
   }
 
   // Fixed reader controls and enlarged previews must stay in the viewport
@@ -403,7 +389,7 @@
     .fullscreen-gallery__cell { width: 100%; margin-block-end: 12px; }
   }
 
-  &--preview {
+  &--preview[data-preview-active] {
     max-width: none;
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(190px, 26vw, 440px);
@@ -432,12 +418,13 @@
     &--expanded {
       position: fixed;
       z-index: 1;
-      inset: var(--bar-height) 0 0;
+      inset: calc(var(--bar-height) + env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
       height: auto;
     }
   }
 
   &__stage {
+    position: relative;
     display: flex;
     min-height: 0;
     flex: 1;
@@ -456,6 +443,25 @@
     }
   }
 
+  &__step {
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 40px;
+    height: 44px;
+    border-radius: 6px;
+
+    // The image fills the stage; navigation does not reserve horizontal space.
+    &--previous { inset-inline-start: 4px; }
+    &--next { inset-inline-end: 4px; }
+  }
+
+  &__stage &__step {
+    background: rgba($ui-base-color, 0.80);
+    &:hover, &:focus-visible { background: $ui-base-color; }
+  }
+
   &__image {
     flex: 1;
     min-width: 0;
@@ -464,12 +470,26 @@
     img { width: 100%; height: 100%; object-fit: contain; }
   }
 
+  &__stage &__image { padding: 0; }
+
+  // Count, ALT/reader controls and descriptions are an independent overlay.
+  // Expanding a long description cannot reduce or move the main image.
   &__caption {
-    max-height: 26%;
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 8px;
+    inset-inline-end: 8px;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(48%, 360px);
+    max-height: 42%;
     overflow-y: auto;
-    padding: 10px 16px;
-    background: lighten($ui-base-color, 4%);
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    background: rgba($ui-base-color, 0.88);
     .fullscreen-alt { padding-inline: 0; }
+    &--external { inset-inline-start: 8px; inset-inline-end: auto; }
   }
 
   &__reader-nav {
@@ -579,7 +599,6 @@
     &__controls--open { display: flex; }
     &__policy { display: none; }
     &__choice { min-height: 36px; }
-    &__hide { position: static; }
     &__group { flex-wrap: wrap; max-width: 100%; }
   }
 
@@ -623,9 +642,9 @@
   gap: 4px;
   iframe, &-poster {
     width: 100%;
-    max-width: 920px;
-    aspect-ratio: 16 / 9;
-    max-height: 52vh;
+    max-width: 100%;
+    height: 100%;
+    min-width: 0;
     min-height: 0;
     flex: 1 1 0;
     border: 0;
@@ -640,9 +659,18 @@
     button { position: absolute; }
   }
   &-caption {
-    width: 100%;
-    flex: 0 0 auto;
-    max-height: 45%;
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 8px;
+    inset-inline-end: 8px;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(48%, 360px);
+    max-height: 42%;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: rgba($ui-base-color, 0.88);
+    font-size: 12px;
     overflow-y: auto;
     display: flex;
     flex-wrap: wrap;
@@ -655,6 +683,94 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+  }
+}
+
+// A phone in portrait needs the full width for the selected image. Only the
+// thumbnail strip scrolls horizontally; it retains the same tile DOM, media
+// visibility/reveal handlers and source navigation as the grid.
+@media (max-width: 740px) and (orientation: portrait) {
+  .fullscreen-gallery--preview[data-preview-active] {
+    --preview-strip-height: clamp(108px, 18vh, 142px);
+    --preview-strip-height: clamp(108px, 18dvh, 142px);
+    --preview-thumb-height: calc(var(--preview-strip-height) - 46px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) var(--preview-strip-height);
+    height: var(--viewer-height);
+    gap: 4px;
+    padding: 4px;
+    padding-inline: max(4px, env(safe-area-inset-left, 0px)) max(4px, env(safe-area-inset-right, 0px));
+
+    > .fullscreen-gallery__preview:not(.fullscreen-gallery__preview--expanded) {
+      position: relative;
+      top: auto;
+      height: 100%;
+    }
+
+    > .fullscreen-gallery__groups {
+      display: flex;
+      flex-flow: row nowrap;
+      align-items: flex-start;
+      min-height: 0;
+      height: 100%;
+      overflow-x: auto;
+      overflow-y: hidden;
+      overscroll-behavior-x: contain;
+      padding: 4px;
+      box-sizing: border-box;
+
+      > .fullscreen-gallery__tiles {
+        display: flex !important;
+        flex: 0 0 auto;
+        flex-flow: row nowrap !important;
+        align-items: flex-start;
+      }
+    }
+
+    &[data-shape] .fullscreen-gallery__tiles > .fullscreen-gallery__cell {
+      order: 0 !important;
+      flex: 0 0 auto;
+      min-width: 0 !important;
+      width: clamp(88px, calc(var(--preview-thumb-height) * var(--tile-ratio)), 180px);
+      max-width: none;
+
+      .timeline-media-tile__open {
+        height: var(--preview-thumb-height);
+      }
+
+      // A warning is not a thumbnail. Keep the reveal action reachable even
+      // with long or translated filter titles; only this cell scrolls vertically.
+      &:has(.status__wrapper--filtered) {
+        width: 180px;
+
+        .status__wrapper--filtered {
+          max-height: calc(var(--preview-strip-height) - 8px);
+          overflow-y: auto;
+          overscroll-behavior-y: contain;
+          padding: 4px;
+          overflow-wrap: anywhere;
+
+          &__button {
+            display: block;
+            position: sticky;
+            inset-block-end: 0;
+            width: 100%;
+            min-height: 32px;
+            background: $ui-base-color;
+          }
+        }
+      }
+
+      // The selected media has its own ALT overlay. Keeping full descriptions
+      // in this strip would turn it into a second vertical scroll pane.
+      .fullscreen-alt { display: none; }
+      .timeline-media-tile__source { min-height: 36px; }
+      .fullscreen-gallery__source-actions .fullscreen-column__choice {
+        min-width: 32px;
+        min-height: 36px;
+        padding-inline: 4px;
+      }
     }
   }
 }

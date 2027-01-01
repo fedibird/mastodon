@@ -13,6 +13,23 @@ import { BrowseContext, messages, PostAlt } from './browse_controls';
 const widths = { small: 146, medium: 216, large: 326, max: 768 };
 const readerWidths = { small: 420, medium: 560, large: 720, max: 920 };
 
+// Keep this breakpoint in sync with fullscreen_column.scss. CSS owns the
+// layout; JS only uses it to avoid scrolling the vertical timeline in a strip.
+const portraitPreview = () => !!window.matchMedia?.('(max-width: 740px) and (orientation: portrait)')?.matches;
+const activePreviewStrip = node => portraitPreview() && node?.closest('.fullscreen-gallery[data-preview-active]');
+
+function keepTileVisible (node, scroller, horizontal) {
+  if (!node || !scroller) return;
+  const frame = scroller.getBoundingClientRect();
+  const bounds = node.getBoundingClientRect();
+  if (horizontal) {
+    if (bounds.left < frame.left + 4) scroller.scrollLeft += bounds.left - frame.left - 4;
+    else if (bounds.right > frame.right - 4) scroller.scrollLeft += bounds.right - frame.right + 4;
+  } else if (bounds.top < frame.top || bounds.bottom > frame.bottom) {
+    scroller.scrollTop += bounds.top - frame.top - 8;
+  }
+}
+
 export const thumbnailRatio = (aspect, original) => original ? Math.max(0.5, Math.min(2.4, aspect || 1)) : 1;
 
 // Size by available space and aspect ratio alone. A later arrival must
@@ -136,14 +153,16 @@ class GalleryTiles extends React.Component {
     if (prev.mode !== mode || prev.shape !== shape || prev.size !== size || prev.requested !== requested ||
         (prev.rows.length === rows.length && prev.rows[this.state.start]?.child.key === rows[this.state.start]?.child.key)) return null;
 
-    const scroller = this.root.current.closest('.scrollable');
-    if (!scroller || isProgrammaticTopScroll(scroller) || (mode === 'grid' && scroller.scrollTop <= 0)) return null;
+    const horizontal = mode === 'preview' && !!activePreviewStrip(this.root.current);
+    const scroller = horizontal ? this.root.current : this.root.current.closest('.scrollable');
+    if (!scroller || isProgrammaticTopScroll(scroller) || (mode === 'grid' && scroller.scrollTop <= 0) ||
+      (horizontal && Math.abs(scroller.scrollLeft) <= 0.5)) return null;
 
     const frame = scroller.getBoundingClientRect();
     for (const cell of this.root.current.querySelectorAll('.fullscreen-gallery__cell')) {
       const box = cell.getBoundingClientRect();
-      if (box.bottom > frame.top && box.top < frame.bottom && box.height > 0) {
-        return { scroller, cell, top: box.top };
+      if (box.height > 0 && (horizontal ? box.right > frame.left && box.left < frame.right : box.bottom > frame.top && box.top < frame.bottom)) {
+        return { scroller, cell, horizontal, position: horizontal ? box.left : box.top };
       }
     }
     return null;
@@ -151,8 +170,9 @@ class GalleryTiles extends React.Component {
 
   componentDidUpdate (prevProps, prevState, snapshot) {
     if (!snapshot || !this.root.current.contains(snapshot.cell)) return;
-    const delta = snapshot.cell.getBoundingClientRect().top - snapshot.top;
-    if (Math.abs(delta) > 0.5) snapshot.scroller.scrollTop += delta;
+    const box = snapshot.cell.getBoundingClientRect();
+    const delta = (snapshot.horizontal ? box.left : box.top) - snapshot.position;
+    if (Math.abs(delta) > 0.5) snapshot.scroller[snapshot.horizontal ? 'scrollLeft' : 'scrollTop'] += delta;
   }
 
   render () {
@@ -275,21 +295,45 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
     const scroller = root.current.closest('.scrollable');
     if (!scroller) return;
     const from = previous.current;
-    previous.current = { mode, requested };
-    if (!requested || (from && from.mode === mode && from.requested === requested)) return;
-    const node = Array.from(root.current.querySelectorAll('[data-attachment]')).find(cell => cell.dataset.mediaRow === selected?.rowKey);
+    const key = preview ? current.rowKey : selected?.rowKey;
+    previous.current = { mode, requested, key, preview };
+    if ((!requested && !preview) || (from && from.mode === mode && from.requested === requested && from.key === key && from.preview === preview)) return;
+    const node = Array.from(root.current.querySelectorAll('[data-attachment]')).find(cell => cell.dataset.mediaRow === key);
     if (!node) return;
 
-    const frame = scroller.getBoundingClientRect();
-    const bounds = node.getBoundingClientRect();
-    if (read || bounds.top < frame.top || bounds.bottom > frame.bottom) {
-      scroller.scrollTop += bounds.top - frame.top - 8;
+    if (preview && portraitPreview()) {
+      if (!from?.preview || from.mode !== mode) {
+        scroller.scrollTop += root.current.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      }
+      keepTileVisible(node, root.current.querySelector('.fullscreen-gallery__groups'), true);
+    } else if (read) {
+      scroller.scrollTop += node.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+    } else {
+      keepTileVisible(node, scroller, false);
     }
     if (from && from.mode !== mode) {
       const focus = preview ? root.current.querySelector('.fullscreen-gallery__image') : node.querySelector('.timeline-media-tile__open');
       focus?.focus({ preventScroll: true });
     }
   }, [mode, requested, preview, photos.length, selected?.rowKey, current?.rowKey]);
+
+  useEffect(() => {
+    if (!preview) return undefined;
+    let wasHorizontal = portraitPreview();
+    const resize = () => {
+      const tile = root.current?.querySelector('.fullscreen-gallery__cell[aria-current=true]');
+      const horizontal = portraitPreview();
+      const outer = root.current?.closest('.scrollable');
+      if (horizontal && !wasHorizontal && outer) {
+        outer.scrollTop += root.current.getBoundingClientRect().top - outer.getBoundingClientRect().top;
+      }
+      wasHorizontal = horizontal;
+      const scroller = horizontal ? root.current?.querySelector('.fullscreen-gallery__groups') : outer;
+      keepTileVisible(tile, scroller, horizontal);
+    };
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [preview]);
 
   useEffect(() => {
     if (!preview || !expanded) return undefined;
@@ -319,7 +363,7 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
   const count = photos.length;
   const index = Math.max(0, position);
   return (
-    <div className={'fullscreen-gallery fullscreen-gallery--' + mode} ref={root} style={style} data-gallery-near-end={preview && count - index <= 5 ? 'true' : undefined} data-size={size} data-shape={shape}>
+    <div className={'fullscreen-gallery fullscreen-gallery--' + mode} ref={root} style={style} data-gallery-near-end={preview && count - index <= 5 ? 'true' : undefined} data-size={size} data-shape={shape} data-preview-active={preview || undefined}>
       {read && current && (
         <div className='fullscreen-gallery__reader-nav'>
           <button type='button' className='fullscreen-column__choice' onClick={prev} aria-label={label(messages.previous)}><Icon id='chevron-up' /></button>
@@ -329,7 +373,7 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
       {preview && (
         <section className={'fullscreen-gallery__preview' + (expanded ? ' fullscreen-gallery__preview--expanded' : '')} aria-label={label(messages.preview)}>
           <div className='fullscreen-gallery__stage'>
-            <button type='button' onClick={prev} disabled={index === 0} aria-label={label(messages.previous)}><Icon id='chevron-left' /></button>
+            <button type='button' className='fullscreen-gallery__step fullscreen-gallery__step--previous' onClick={prev} disabled={index === 0} aria-label={label(messages.previous)}><Icon id='chevron-left' /></button>
             {external ? (
               <ExternalMediaPreview key={current.rowKey + ':' + playbackActive} item={current.item} active={playbackActive} intl={intl} />
             ) : (
@@ -337,9 +381,9 @@ const FullscreenGallery = ({ children, shape, size, sequence, intl }) => {
                 {url && <img src={url} alt='' />}
               </button>
             )}
-            <button type='button' onClick={next} disabled={index + 1 >= count} aria-label={label(messages.next)}><Icon id='chevron-right' /></button>
+            <button type='button' className='fullscreen-gallery__step fullscreen-gallery__step--next' onClick={next} disabled={index + 1 >= count} aria-label={label(messages.next)}><Icon id='chevron-right' /></button>
           </div>
-          <div className='fullscreen-gallery__caption' aria-live='polite'>
+          <div className={'fullscreen-gallery__caption' + (external ? ' fullscreen-gallery__caption--external' : '')} aria-live='polite'>
             <span>{label(messages.position, { index: index + 1, count })}</span>
             {!external && <PostAlt id={current.statusId} rowKey={current.rowKey} media={List([current.item])} allowReader />}
           </div>

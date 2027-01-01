@@ -8,9 +8,11 @@ const entry=k=>'/vite/'+m[k].file;
 const account=(id,acct)=>({id,username:acct.split('@')[0],acct,display_name:acct,locked:false,bot:false,group:false,discoverable:true,created_at:'2020-01-01T00:00:00Z',note:'',url:'https://example.test/@'+acct,avatar:'/fake.svg',avatar_static:'/fake.svg',header:'/fake.svg',header_static:'/fake.svg',followers_count:1,following_count:1,statuses_count:4,emojis:[],fields:[]});
 const a=account('1','me'), b=account('2','reader@example.test');
 const card=(id)=>({type:'video',url:id===99?'https://youtu.be/abcdefghijk':'https://video.example.test/w/demo',html:id===99?'<iframe src="https://www.youtube.com/embed/abcdefghijk?autoplay=1"></iframe>':'<iframe src="https://video.example.test/videos/embed/demo?autoplay=1"></iframe>',title:id===99?'YouTube fixture':'PeerTube fixture',description:'',provider_name:id===99?'YouTube':'PeerTube',provider_url:'',width:640,height:360,image:'/fake.svg',embed_url:'',author_name:'',author_url:'',blurhash:null,thumbhash:null});
-const status=(id,acct)=>({id:String(id),created_at:'2026-12-31T23:20:00.000Z',in_reply_to_id:null,in_reply_to_account_id:null,sensitive:false,spoiler_text:'',visibility:'public',language:'en',uri:'https://example.test/statuses/'+id,url:'https://example.test/statuses/'+id,replies_count:0,reblogs_count:0,favourites_count:0,reblogged:false,favourited:false,bookmarked:false,muted:false,pinned:false,content:'<p>Sample status '+id+'</p>',reblog:null,account:acct,media_attachments:id===100?[{id:'900',type:'image',url:'/fake.svg',preview_url:'/fake.svg',remote_url:null,description:'Fixture ALT',meta:{original:{width:600,height:900,aspect:0.6667},small:{width:320,height:480,aspect:0.6667}}}]:[],mentions:[],tags:[],emojis:[],card:[98,99].includes(id)?card(id):null,poll:null});
+const status=(id,acct)=>({id:String(id),created_at:'2026-12-31T23:20:00.000Z',in_reply_to_id:null,in_reply_to_account_id:null,sensitive:false,spoiler_text:'',visibility:'public',language:'en',uri:'https://example.test/statuses/'+id,url:'https://example.test/statuses/'+id,replies_count:0,reblogs_count:0,favourites_count:0,reblogged:false,favourited:false,bookmarked:false,muted:false,pinned:false,content:'<p>Sample status '+id+'</p>',reblog:null,account:acct,media_attachments:(id===100 || (id>=80 && id<=97))?[{id:id===100?'900':String(900+id),type:'image',url:'/fake.svg',preview_url:'/fake.svg',remote_url:null,description:'Fixture ALT '.repeat(70),meta:{original:{width:600,height:900,aspect:0.6667},small:{width:320,height:480,aspect:0.6667}}}]:[],mentions:[],tags:[],emojis:[],card:[98,99].includes(id)?card(id):null,poll:null});
+const warningFilter={id:'700',title:'Long filter warning '.repeat(10),context:['home'],filter_action:'warn',expires_at:null,keywords:[],statuses:[]};
+const filteredStatus=()=>({...status(96,b),filtered:[{filter:warningFilter,keyword_matches:['sample'],status_matches:[]}]});
 const list=[{id:'23',title:'Friends'}], apiLog=[];
-const initial=(url)=>({meta:{me:'1',access_token:'fixture',locale:'en',domain:'example.test',title:'Fixture',streaming_api_base_url:'ws://127.0.0.1:'+server.address().port,advanced_layout:url.searchParams.get('advanced')==='1',fullscreen_on_start:url.searchParams.get('auto')==='1',fullscreen_default_mode:url.searchParams.get('mode')||'normal',enable_federated_timeline:true,enable_limited_timeline:true,enable_personal_timeline:true,emoji_mute_enabled:false,display_media:'default',new_features_policy:'conservative',default_column_width:'x100',search_enabled:true},accounts:{1:a,2:b},lists:{23:list[0]},settings:{introductionVersion:20181216044202,columns:[{id:'HOME',uuid:'home',params:{}},{id:'NOTIFICATIONS',uuid:'notes',params:{}}]},compose:{me:'1',default_privacy:'public',default_language:'en',default_sensitive:false,prohibited_words:[],prohibited_visibilities:[]},media_attachments:{accept_content_types:['image/png','image/jpeg'],max_attachments:4},languages:[['en','English','English']],custom_emojis:[]});
+const initial=(url)=>({meta:{me:'1',access_token:'fixture',locale:'en',domain:'example.test',title:'Fixture',streaming_api_base_url:'ws://127.0.0.1:'+server.address().port,advanced_layout:url.searchParams.get('advanced')==='1',fullscreen_on_start:url.searchParams.get('auto')==='1',fullscreen_default_mode:url.searchParams.get('mode')||undefined,enable_reaction:true,emoji_picker_prefer_personal:true,enable_federated_timeline:true,enable_limited_timeline:true,enable_personal_timeline:true,emoji_mute_enabled:false,emoji_mute_enabled_known:true,emoji_mute_enabled_explicit:true,display_media:'default',new_features_policy:'conservative',default_column_width:'x100',search_enabled:true},accounts:{1:a,2:b},lists:{23:list[0]},settings:{introductionVersion:20181216044202,columns:[{id:'HOME',uuid:'home',params:{}},{id:'NOTIFICATIONS',uuid:'notes',params:{}}]},compose:{me:'1',default_privacy:'public',default_language:'en',default_sensitive:false,prohibited_words:[],prohibited_visibilities:[]},media_attachments:{accept_content_types:['image/png','image/jpeg'],max_attachments:4},languages:[['en','English','English']],custom_emojis:[]});
 const svg='<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" fill="#779"/></svg>';
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1');
@@ -26,10 +28,14 @@ const server=http.createServer((req,res)=>{
   else if(p==='/api/v1/accounts/1')data=a;
   else if(p==='/api/v1/accounts/2')data=b;
   else if(p.includes('/relationships'))data=[{id:'2',following:false,blocked_by:false}];
-  else if(p.includes('/timelines/home'))data=[status(100,b),status(99,b),status(98,a)];
+  else if(p.includes('/timelines/home'))data=url.searchParams.has('max_id')?[]:[status(100,b),status(99,b),status(98,a),...Array.from({length:12},(_,i)=>i===1?filteredStatus():status(97-i,b))];
+  else if(p==='/api/v2/filters')data=[warningFilter];
   else if(p.includes('/timelines/public'))data=[status(200,b)];
   else if(p.includes('/timelines/list/23'))data=[status(300,b)];
   else if(p.includes('/accounts/2/statuses'))data=[status(400,b)];
+  else if(p==='/api/v1/fedibird/emoji_mutes')data={revision:'0',enabled:false,emoji_mutes:[]};
+  else if(p==='/api/v1/fedibird/emoji_mute_preference')data={enabled:false,explicit:true};
+  else if(p==='/api/v1/emoji_sets/personal/stock')data={revision:1,picker_emoji_size:22,stock:{categories:[{id:'fixture',name:'Fixture',heading:{text:'F'},items:Array.from({length:128},(_,i)=>({key:'fixture-'+i,label:'Fixture emoji '+i,image:{src:'/fake.svg',alt:'😀'},search:['fixture',String(i)],selection:{id:'fixture-'+i,custom:false,native:'😀'}}))}]}};
   else if(p==='/api/v1/instance')data={title:'Fixture',configuration:{statuses:{max_characters:500}},urls:{}};
   else if(/markers|preferences|translation_languages|settings/.test(p))data={};
   return res.end(JSON.stringify(data));
@@ -57,7 +63,7 @@ const server=http.createServer((req,res)=>{
   });
   page.setDefaultTimeout(10000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',msg=>{if(msg.type()==='error')console.log('console',msg.text().slice(0,400))});
-  await page.goto('http://127.0.0.1:'+port+'/web/timelines/home?auto=1');
+  await page.goto('http://127.0.0.1:'+port+'/web/timelines/home?auto=1&mode=normal');
   await page.locator('.fullscreen-column').waitFor({timeout:20000});
   await page.locator('.fullscreen-column').getByText('Sample status 100').waitFor({timeout:15000});
   console.log('initial',await page.locator('.fullscreen-column__bar').innerText(),await page.locator('.fullscreen-column__stream[data-appearance]').innerText(),errors);
@@ -134,7 +140,7 @@ const server=http.createServer((req,res)=>{
   const stageBox=await page.locator('.fullscreen-gallery__preview').boundingBox();
   assert(stopBox.y>=stageBox.y && stopBox.y+stopBox.height<=Math.min(390,stageBox.y+stageBox.height));
   const frameBox=await page.locator('.fullscreen-gallery__external iframe').boundingBox();
-  assert(frameBox.height>0 && frameBox.y+frameBox.height<=stopBox.y+1);
+  assert(frameBox.height>=stageBox.height-2);
   console.log('landscape player',frameBox.height,'stop',stopBox.y+stopBox.height);
   await page.getByRole('button',{name:'Next image'}).click();
   assert.equal(await page.locator('.fullscreen-gallery__external iframe').count(),0);
@@ -171,10 +177,96 @@ const server=http.createServer((req,res)=>{
   await page.waitForTimeout(1000);
   assert.equal(await page.locator('.fullscreen-column').count(),0);
   assert.equal(await page.getByRole('button',{name:'Open fullscreen'}).count(),0);
-  await page.goto('http://127.0.0.1:'+port+'/web/timelines/home?auto=1&mode=media');
+  // Missing preference defaults to the media grid. Preview keeps full
+  // portrait width, horizontally scrolls thumbnails, and overlays ALT.
+  await page.goto('http://127.0.0.1:'+port+'/web/timelines/home?auto=1');
   await page.locator('.fullscreen-gallery--grid').waitFor({timeout:15000});
+  await page.locator('[data-attachment="900"]').waitFor();
+  await page.getByRole('button',{name:'Display options'}).click();
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  await page.keyboard.press('Escape');
+  const preview=page.locator('.fullscreen-gallery__preview');
+  const image=page.locator('.fullscreen-gallery__image');
+  const strip=page.locator('.fullscreen-gallery__groups');
+  await image.waitFor();
+  for(const [width,height] of [[320,568],[390,844],[430,932]]){
+    await page.setViewportSize({width,height});
+    await page.waitForTimeout(150);
+    const p=await preview.boundingBox(), i=await image.boundingBox(), t=await strip.boundingBox();
+    assert(i.width>=width-16, JSON.stringify({width,height,i}));
+    assert(t.y>=p.y+p.height-1 && t.y+t.height<=height+1, JSON.stringify({p,t,height}));
+    assert(await strip.evaluate(n=>n.scrollWidth>n.clientWidth));
+    const alt=preview.getByRole('button',{name:'Image descriptions for this post'});
+    await alt.click();
+    const expanded=await image.boundingBox();
+    assert(Math.abs(expanded.height-i.height)<1 && Math.abs(expanded.width-i.width)<1);
+    await alt.click();
+    console.log('portrait preview',width,height,'main',i.width,i.height,'strip',t.width,t.height);
+  }
+  // Long filter warnings remain masked until the visible action is clicked.
+  await page.setViewportSize({width:320,height:568});
+  const warning=strip.locator('.status__wrapper--filtered').first();
+  const reveal=warning.getByRole('button',{name:'Show anyway'});
+  await strip.evaluate(n=>n.scrollLeft=350);
+  await reveal.waitFor();
+  assert.equal(await strip.locator('[data-attachment="996"]').count(),0);
+  await warning.scrollIntoViewIfNeeded();
+  const wb=await warning.boundingBox(), rb=await reveal.boundingBox(), sb=await strip.boundingBox();
+  assert(rb.height>=32 && rb.y>=sb.y && rb.y+rb.height<=sb.y+sb.height,JSON.stringify({wb,rb,sb}));
+  assert(await warning.evaluate(n=>n.scrollHeight>n.clientHeight));
+  await reveal.click();
+  await strip.locator('[data-attachment="996"]').waitFor();
+  console.log('portrait long warning',rb.height, 'strip',sb.height);
+  await page.setViewportSize({width:430,height:932});
+  await strip.evaluate(n=>n.scrollLeft=n.scrollWidth);
+  const last=strip.locator('[data-attachment]').last();
+  const lastKey=await last.getAttribute('data-media-row');
+  await last.locator('.timeline-media-tile__open').click();
+  await page.waitForFunction(key=>document.querySelector('.fullscreen-gallery__cell[aria-current=true]')?.dataset.mediaRow===key,lastKey);
+  await page.setViewportSize({width:844,height:390});
+  await page.waitForTimeout(150);
+  let p=await preview.boundingBox(), t=await strip.boundingBox();
+  assert(t.x>=p.x+p.width-1);
+  await page.setViewportSize({width:390,height:844});
+  await page.waitForTimeout(150);
+  assert(await last.evaluate(n=>{
+    const b=n.getBoundingClientRect(), s=n.closest('.fullscreen-gallery__groups').getBoundingClientRect();
+    return b.left>=s.left-2 && b.right<=s.right+2;
+  }));
+  await page.getByRole('button',{name:'Display options'}).click();
+  const visibility=page.getByRole('group',{name:'Sensitive media'});
+  assert.equal(await visibility.getByRole('button').count(),3);
+  await visibility.getByRole('button',{name:'Hide all media'}).click();
+  await page.keyboard.press('Escape');
+  assert.equal(await preview.count(),0);
+  await page.getByRole('button',{name:'Display options'}).click();
+  await visibility.getByRole('button',{name:'Show all'}).click();
+  await page.keyboard.press('Escape');
+  await preview.waitFor();
   await page.getByRole('button',{name:'Close fullscreen'}).click();
   await page.locator('.fullscreen-column').waitFor({state:'detached'});
+  const touch=await browser.newPage({viewport:{width:320,height:568},hasTouch:true,serviceWorkers:'block'});
+  await touch.route('https://**/*',route=>route.abort());
+  await touch.goto('http://127.0.0.1:'+port+'/web/timelines/home?auto=1&mode=normal');
+  const reaction=touch.locator('.fullscreen-column').getByRole('button',{name:'Emoji reaction',exact:true}).first();
+  await reaction.scrollIntoViewIfNeeded();
+  await reaction.tap({timeout:15000});
+  const modal=touch.locator('.reaction-modal');
+  await modal.waitFor();
+  assert.equal(await modal.locator('.status').count(),0);
+  for(const [width,height] of [[320,568],[844,390],[390,844]]){
+    await touch.setViewportSize({width,height});
+    for(const name of ['Personal set','Standard']){
+      await modal.getByRole('button',{name,exact:true}).click();
+      const grid=modal.locator('.emoji-mart-scroll');
+      try { await grid.waitFor({timeout:15000}); } catch(e) { console.log('emoji fixture failure',name,await modal.innerText(),apiLog.slice(-15)); throw e; }
+      const g=await grid.boundingBox(), b=await modal.boundingBox();
+      assert(g.height>=Math.min(120,height-200),JSON.stringify({width,height,name,g,b}));
+      assert(g.y+g.height<=b.y+b.height+1 && b.y>=0 && b.y+b.height<=height+1,JSON.stringify({width,height,name,g,b}));
+      console.log('touch emoji',width,height,name,'grid',g.height,'modal',b.height);
+    }
+  }
+  await touch.close();
   console.log('PASS',apiLog.filter(p=>/timelines\/list|accounts\/2\/statuses/.test(p)));
  } finally {await browser.close();wss.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

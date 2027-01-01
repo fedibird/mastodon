@@ -355,15 +355,15 @@ RSpec.describe InitialStateSerializer do
 
   it 'exposes fullscreen preferences only for the current account' do
     user = Fabricate(:user)
-    expect(serialize(user.account)[:meta]).to include(fullscreen_default_mode: 'source', fullscreen_on_start: false)
+    expect(serialize(user.account)[:meta]).to include(fullscreen_default_mode: 'media', fullscreen_on_start: false)
 
     user.settings.fullscreen_on_start = true
-    user.settings.fullscreen_default_mode = 'media'
+    user.settings.fullscreen_default_mode = 'source'
     user.save!
     clear_direct_setting_cache(user, 'fullscreen_on_start')
     clear_direct_setting_cache(user, 'fullscreen_default_mode')
-    expect(serialize(user.account)[:meta]).to include(fullscreen_default_mode: 'media', fullscreen_on_start: true)
-    expect(serialize(Fabricate(:user).account)[:meta]).to include(fullscreen_default_mode: 'source', fullscreen_on_start: false)
+    expect(serialize(user.account)[:meta]).to include(fullscreen_default_mode: 'source', fullscreen_on_start: true)
+    expect(serialize(Fabricate(:user).account)[:meta]).to include(fullscreen_default_mode: 'media', fullscreen_on_start: false)
     expect(serialize(nil)[:meta]).not_to have_key(:fullscreen_on_start)
     expect(serialize(nil)[:meta]).not_to have_key(:fullscreen_default_mode)
   end

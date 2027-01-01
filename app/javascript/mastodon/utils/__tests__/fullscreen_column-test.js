@@ -84,6 +84,8 @@ describe('fullscreen presentation', () => {
     expect(layoutModeForPresentation({ appearance: 'normal', columns: 3 })).toBe('normal');
     expect(layoutModeForPresentation({ appearance: 'card', columns: 2 })).toBe('card-2');
     expect(initialFullscreenPresentation('media').appearance).toBe('media');
+    expect(initialFullscreenPresentation('normal').appearance).toBe('media');
+    expect(initialFullscreenPresentation('card-2', null, 'source').appearance).toBe('card');
   });
 });
 
