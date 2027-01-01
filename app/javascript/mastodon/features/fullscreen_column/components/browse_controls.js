@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useReducer, useRef } from 'react';
+import React, { createContext, useContext, useReducer } from 'react';
 import PropTypes from 'prop-types';
 import { defineMessages, injectIntl } from 'react-intl';
 import { me } from 'mastodon/initial_state';
@@ -6,7 +6,6 @@ import Icon from 'mastodon/components/icon';
 import { EmojiMutedPlain } from 'mastodon/components/emoji_muted_html';
 import { mediaAspectRatio } from 'mastodon/utils/media_display';
 import { FULLSCREEN_SCALES, FULLSCREEN_SCALE_OPTIONS } from 'mastodon/utils/fullscreen_column';
-import { claimEscape } from 'mastodon/utils/overlay_layers';
 
 export const BrowseContext = createContext(null);
 
@@ -21,7 +20,6 @@ export const messages = defineMessages({
   show: { id: 'fullscreen_column.show_all', defaultMessage: 'Show all' },
   hide: { id: 'fullscreen_column.hide_all', defaultMessage: 'Hide all media' },
   visibility: { id: 'fullscreen_column.visibility', defaultMessage: 'Sensitive media' },
-  more: { id: 'fullscreen_column.more', defaultMessage: 'More display options' },
   showAlt: { id: 'fullscreen_column.show_alt', defaultMessage: 'Show all image descriptions' },
   hideAlt: { id: 'fullscreen_column.hide_alt', defaultMessage: 'Hide all image descriptions' },
   postAlt: { id: 'fullscreen_column.post_alt', defaultMessage: 'Image descriptions for this post' },
@@ -135,7 +133,6 @@ export const PostAlt = injectIntl(PostDescriptions);
 
 export const BrowseControls = ({ intl, onMediaShape, onMediaSize, onMediaVisibility, onReaderSize, onScale }) => {
   const context = useContext(BrowseContext);
-  const menu = useRef(null);
   if (!context) return null;
 
   const { presentation, onBrowse, alt, toggleAll } = context;
@@ -153,10 +150,6 @@ export const BrowseControls = ({ intl, onMediaShape, onMediaSize, onMediaVisibil
   let sizeLabel = Math.round((FULLSCREEN_SCALES[presentation.get('scale')] || 1) * 100) + '%';
   if (media) sizeLabel = label(sizeMessages[index]);
   if (reader) sizeLabel = [420, 560, 720, 920][index] + 'px';
-  const change = value => {
-    menu.current.open = false;
-    onMediaVisibility(value);
-  };
   function switchMode(event) {
     onBrowse(event.currentTarget.value, selected);
   }
@@ -170,17 +163,7 @@ export const BrowseControls = ({ intl, onMediaShape, onMediaSize, onMediaVisibil
     resize(sizes[index + 1]);
   }
   function setPolicy(event) {
-    change(event.currentTarget.value);
-  }
-  function blur(event) {
-    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-  }
-  function escape(event) {
-    if (event.key === 'Escape' && menu.current.open) {
-      claimEscape(event);
-      menu.current.open = false;
-      menu.current.querySelector('summary').focus();
-    }
+    onMediaVisibility(event.currentTarget.value);
   }
 
   return (
@@ -211,12 +194,15 @@ export const BrowseControls = ({ intl, onMediaShape, onMediaSize, onMediaVisibil
       </button>
       <div className='fullscreen-column__group' role='group' aria-label={label(messages.visibility)}>
         <span className='fullscreen-column__policy'>{label(messages.visibility)}</span>
-        <button type='button' className='fullscreen-column__choice' aria-pressed={policy === 'hide_sensitive'} value='hide_sensitive' onClick={setPolicy}><Icon id='eye-slash' /> {label(messages.normal)}</button>
-        <button type='button' className='fullscreen-column__choice' aria-pressed={policy === 'show_all'} value='show_all' onClick={setPolicy}><Icon id='eye' /> {label(messages.show)}</button>
-        <details ref={menu} onKeyDown={escape} onBlur={blur}>
-          <summary className='fullscreen-column__choice' aria-label={label(messages.more)}><Icon id='ellipsis-h' />{policy === 'hide_all' && label(messages.hide)}</summary>
-          <button type='button' className='fullscreen-column__hide' value='hide_all' onClick={setPolicy}>{label(messages.hide)}</button>
-        </details>
+        {[
+          ['hide_sensitive', messages.normal, ['eye', 'eye-slash']],
+          ['show_all', messages.show, ['eye']],
+          ['hide_all', messages.hide, ['eye-slash']],
+        ].map(([value, message, icons]) => (
+          <button key={value} type='button' className='fullscreen-column__choice' aria-pressed={policy === value} value={value} aria-label={label(message)} title={label(message)} onClick={setPolicy}>
+            {icons.map(icon => <Icon key={icon} id={icon} />)}
+          </button>
+        ))}
       </div>
     </>
   );

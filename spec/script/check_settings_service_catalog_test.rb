@@ -36,7 +36,7 @@ class CheckSettingsServiceCatalogTest < Minitest::Test
       assert_source_anchor(preference, 'app/javascript/mastodon/actions/fullscreen_column.js', key)
     end
     assert_includes entry(catalog, 'user.fullscreen_on_start')['default_source'], 'fullscreen_on_start=false'
-    assert_includes entry(catalog, 'user.fullscreen_default_mode')['default_source'], 'fullscreen_default_mode="source"'
+    assert_includes entry(catalog, 'user.fullscreen_default_mode')['default_source'], 'fullscreen_default_mode="media"'
   end
 
   def test_catalog_keeps_configured_and_effective_distinct
