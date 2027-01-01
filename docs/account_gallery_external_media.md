@@ -57,59 +57,59 @@ pinned column's explicit filter.
 
 ## Query and performance
 
-The original JOIN + DISTINCT is kept for legacy requests. The new query uses
-correlated EXISTS against the indexed attachment and card associations; OFFSET 0
-prevents a plan that hashes all video cards globally. The owner may see expired
-posts, unlike other viewers. The existing active account index excludes expired
-rows, so the owner path applies filters, cursor and limit to each disjoint range
-then uses UNION ALL and a final limit in one statement snapshot. The small
-complementary partial index covers only kept expired statuses. Pinned and
-outbox-fetch requests keep their existing bounded acquisition paths.
+The opt-in account gallery uses one read-only SQL statement. It reads the
+current attachments and preview-card associations directly. There is no
+projection, trigger, backfill, synchronization job, or readiness switch.
+An earlier draft synchronized a separate table and could deadlock when
+a shared card changed during bulk association cleanup.
 
-Reproduce in a disposable database with
-`psql -X -v ON_ERROR_STOP=1 -f script/benchmark_account_gallery.sql`.
-This uses synthetic 1,000,000 status rows, one 100,000-post author and one
-100-post author, plus generated media/cards. PostgreSQL 18.7 isolated execution;
-the benchmark SQL abstracts the actual permission predicate. Example elapsed
-times (single run, not p95; not production):
+- `AccountGalleryPage` walks one account in ID order. Its first window has
+  the requested page size, so the newest 40 media posts can fill a 40-row
+  page immediately. Subsequent windows contain at most 1,024 post IDs.
+  Each step seeks strictly past the previous edge. An empty media result
+  does not stop the walk. Exhaustion of the underlying IDs or filling the
+  page stops it. There is no scan cap or client-visible continuation flag.
+- Active and kept expired ranges are disjoint. Only the owner can scan the
+  latter. Merge both in cursor order before advancing the edge. For anonymous
+  reads, the active index also contains visibility. Use the full feed for
+  signed-in visitors (mentions, follows, blocks) and tagged requests.
+- For each window, look up attachments by account and status ID, and card
+  associations by status ID. Resolve only referenced cards by primary key.
+  If every linked post in a window is a quote, skip card resolution.
+  Independently apply the complete account feed scope, exclude quote-only
+  videos and select distinct IDs before counting a hit. A quote with a real
+  attachment can still qualify. All reads use the same statement snapshot.
+- A smaller `min_id` page is selected in ascending order and reversed at
+  delivery. `max_id` remains strict and `min_id` takes precedence over
+  `since_id`. Pinned, outbox fetch and existing attachment-only requests
+  retain their separate acquisition paths.
 
-| Case | Legacy | Initial OR EXISTS | Revised |
-| --- | ---: | ---: | ---: |
-| Dense active, limit 40 | 3.005 ms | 410.866 ms | 5.492 ms |
-| Sparse owner, limit 40 | 0.209 ms | 608.060 ms | 3.099 ms |
-| Dense owner, limit 40 | — | — | 5.386 ms |
-| Dense owner, historical max_id | — | — | 5.829 ms |
-| Dense owner, bounded min_id | — | — | 5.753 ms |
+The query has no switch at 256 or 257 visible posts. A sparse or empty history
+can still require walking all the author's eligible ID ranges. The window size
+bounds work per iteration only. No constant latency guarantee is implied.
 
-The separate zero-hit stress test (100,000 posts, no cards/attachments) scans
-the full author range, 588.154 ms. This remains a performance gate: the
-correlated condition no longer scans all instance posts/cards, but its cost
-still scales with the target account's scanned history. No production SLA is
-claimed. Do not interpret a faster synthetic plan as equivalent to the
-legacy attachment-only query; the result sets differ. Before enabling in a
-busy environment, assess zero/low-hit histories, cursor/plan distribution,
-timeout and refill behavior, and consider a bounded candidate/eligibility
-index maintained with card lifecycle if necessary.
+### Reproduction
 
-## Migration / deployment gate
+Use a disposable, schema-loaded PostgreSQL database named `gallery_*_test`.
+Run `RAILS_ENV=test GALLERY_PLAN=1 bundle exec rails runner script/benchmark_account_gallery_query.rb`
+with that database configured. The script uses temporary tables with synthetic
+data and compares ordered IDs against the correlated EXISTS reference using
+the same live card predicate. It alternates query order, discards a warm-up,
+then reports medians and maxima for five iterations. Plans are optional.
+The SQL timings include planning and row transfer, excluding HTTP, rendering
+and client processing. The reference differs from the old attachment-only API.
 
-The migration creates and removes the complementary index concurrently,
-without a table rewrite or backfill. PostgreSQL still scans the large statuses
-table when building a partial index. Production approval must cover capacity
-(index storage, WAL, replication lag, load), long-running transactions, lock and
-statement timeouts, monitoring and recovery of a cancelled/invalid concurrent
-index build. Check pg_index.indisvalid and indisready before enabling the new
-path. Abort or reschedule if the operating criteria are not met. No database
-change to Nightly's normal service or production is authorized by this draft.
+### Schema and rollout
 
-A rollback must remove the UI/API expectation first, then remove the index
-concurrently after verifying no other code depends on it. No merge/deployment
-pending maintainer review.
+The only migration relative to the integration branch is the original
+`20270102030000` partial index on `statuses(account_id, id DESC)` for
+kept expired rows. The integration branch's active account index excludes
+expired statuses. The initial design's extra candidate indexes and trigger
+migrations are absent. This draft assumes those superseded migrations were
+never applied to a persistent installation. Recreate disposable databases
+that loaded the superseded draft before testing the new version.
 
-## Candidate-driven follow-up (2027-01-02)
-
-See [account gallery query candidates](account_gallery_query_candidates.md) for the
-subsequent candidate-table implementation, worst-case comparison, write cost,
-synchronization and rollout gates. The account scan and expired index described
-above are retained as the readiness-off fallback. Enabling candidate reads
-requires explicit backfill/reconciliation and validation; no deployment is authorized.
+The concurrent partial index build still scans the underlying statuses
+table. Check storage, WAL, replica lag, long transactions and index validity
+before rollout. For rollback, revert readers before removing the index
+concurrently. No live rollout or database operation is authorized by this PR.

@@ -37,15 +37,12 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
   def cached_account_statuses
     return cache_collection(tagged_account_statuses, Status) if tagged_id_first_eligible?
 
+    page = params_slice(:max_id, :since_id, :min_id)
+    return cache_collection(gallery_page(page), Status) if include_external_media? && !truthy_param?(:pinned)
+
     statuses = truthy_param?(:pinned) ? pinned_statuses : account_statuses_feed.relation
 
-    page = params_slice(:max_id, :since_id, :min_id)
-
-    if include_external_media? && !truthy_param?(:pinned) && AccountGalleryPage.valid_page?(page) && GalleryVideoProjectionState.ready? && (records = candidate_gallery_page(page))
-      cache_collection(records, Status)
-    elsif include_external_media? && !truthy_param?(:pinned) && current_account&.id == @account.id
-      cache_collection(own_gallery_page(statuses, page), Status)
-    elsif page[:min_id].present? && account_status_id_page?
+    if page[:min_id].present? && account_status_id_page?
       cache_collection(account_statuses_after_min_id(statuses, page), Status)
     elsif page[:since_id].present? && current_account.nil? && account_status_id_page?
       cache_collection(public_statuses_since_id(statuses, page), Status)
@@ -59,10 +56,8 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
     end
   end
 
-  # only_media joins media_attachments and applies DISTINCT, so it does not
-  # stay an id-only scan. pinned uses the pin relation, then the same request
-  # filters as the feed. Both keep the existing path. fetch=true uses
-  # cached_fetch_account_statuses and never reaches here.
+  # Legacy media uses JOIN + DISTINCT, opt-in media uses AccountGalleryPage,
+  # and pinned has its own relation. Only ordinary tag pages use this path.
   def tagged_id_first_eligible?
     params[:tagged].present? && !truthy_param?(:pinned) && !truthy_param?(:only_media)
   end
@@ -103,37 +98,15 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
     )
   end
 
-  def candidate_gallery_page(page)
-    owner = current_account&.id == @account.id
+  def gallery_page(page)
     AccountGalleryPage.new(
       account_id: @account.id,
-      scope: account_statuses_feed.relation_without_media,
-      media_scope: only_media_scope,
+      scope: account_statuses_feed.relation(include_media: false),
+      viewer: current_account,
+      tagged: params[:tagged].present?,
       limit: limit_param(DEFAULT_STATUSES_LIMIT),
-      page: page,
-      owner: owner,
-      adaptive: !owner || params[:tagged].present? || truthy_param?(:exclude_replies) || truthy_param?(:exclude_reblogs) || current_user&.setting_hide_personal_from_account
+      page: page
     ).records
-  end
-
-  # Only the owner can read expired posts. Split the two disjoint ranges so
-  # both can use account/id partial indexes instead of scanning statuses_pkey
-  # globally. Apply all permission/request filters and bounds before limiting
-  # each branch, then merge under a single statement snapshot.
-  def own_gallery_page(statuses, page)
-    limit = limit_param(DEFAULT_STATUSES_LIMIT)
-    ascending = page[:min_id].present?
-    branches = [statuses.where(expired_at: nil), statuses.where.not(expired_at: nil)].map do |scope|
-      query = if ascending
-                scope.paginate_by_min_id(limit, page[:min_id], page[:max_id])
-              else
-                scope.paginate_by_max_id(limit, page[:max_id], page[:since_id])
-              end
-      "(#{query.to_sql})"
-    end
-    records = Status.include_expired.from("(#{branches.join(' UNION ALL ')}) AS statuses")
-                    .reorder(id: ascending ? :asc : :desc).limit(limit).to_a
-    ascending ? records.reverse : records
   end
 
   # OFFSET 0 keeps PostgreSQL from flattening the account's ID range into

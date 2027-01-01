@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2027_01_02_030300) do
+ActiveRecord::Schema.define(version: 2027_01_02_030000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -1501,26 +1501,6 @@ ActiveRecord::Schema.define(version: 2027_01_02_030300) do
     t.datetime "updated_at", precision: 6, null: false
   end
 
-  create_table "gallery_video_candidates", id: false, force: :cascade do |t|
-    t.bigint "status_id", null: false
-    t.bigint "preview_card_id", null: false
-    t.bigint "account_id", null: false
-    t.index ["account_id", "status_id"], name: "index_gallery_video_candidates_on_account_status", order: { status_id: :desc }
-    t.index ["preview_card_id", "status_id"], name: "index_gallery_video_candidates_on_card_status"
-    t.index ["status_id", "preview_card_id"], name: "index_gallery_video_candidates_on_pair", unique: true
-  end
-
-  create_table "gallery_video_projection_states", force: :cascade do |t|
-    t.boolean "ready", default: false, null: false
-    t.boolean "backfill_complete", default: false, null: false
-    t.bigint "last_card_id", default: 0, null: false
-    t.bigint "last_status_id", default: 0, null: false
-    t.boolean "reconcile_complete", default: false, null: false
-    t.bigint "last_reconcile_card_id", default: 0, null: false
-    t.bigint "last_reconcile_status_id", default: 0, null: false
-    t.check_constraint "id = 1", name: "gallery_video_projection_singleton"
-  end
-
   create_table "group_affiliations", force: :cascade do |t|
     t.bigint "group_account_id", null: false
     t.string "subject_uri", null: false
@@ -2249,14 +2229,12 @@ create_table "managed_groups", force: :cascade do |t|
     t.integer "link_type"
     t.string "image_description", default: "", null: false
     t.datetime "published_at"
-    t.index ["id"], name: "index_preview_cards_on_gallery_video", where: "((type = 2) AND ((url)::text ~* '^https://[^/?#@]+([/?#]|$)'::text))"
     t.index ["url"], name: "index_preview_cards_on_url", unique: true
   end
 
   create_table "preview_cards_statuses", id: false, force: :cascade do |t|
     t.bigint "preview_card_id", null: false
     t.bigint "status_id", null: false
-    t.index ["preview_card_id", "status_id"], name: "index_preview_cards_statuses_on_card_status"
     t.index ["status_id", "preview_card_id"], name: "index_preview_cards_statuses_on_status_id_and_preview_card_id"
   end
 
@@ -3208,5 +3186,4 @@ create_table "managed_groups", force: :cascade do |t|
   # Composite foreign keys and projection triggers are not represented by the
   # Rails 6.1 schema dumper. schema:load executes the application definition.
   execute ExternalBridge::Schema::DEFINITIONS_SQL
-  execute GalleryVideoProjection::Schema::DEFINITIONS_SQL
 end

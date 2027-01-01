@@ -1,136 +1,128 @@
 # frozen_string_literal: true
 
-# Two ordered candidate sources. Neither the sidecar nor the adaptive probe
-# grants access; every returned id satisfies the live account feed scope and
-# exact media predicate in the same statement snapshot.
+# Walk one account's IDs in keyset windows. One statement keeps
+# the entire page on the same snapshot, even when a card arrives mid-request.
 class AccountGalleryPage
-  PROBE_SIZE = 256
+  WINDOW_SIZE = 1024
 
-  def self.valid_page?(page)
-    [:min_id, :max_id, :since_id].all? do |key|
-      value = page[key]
-      value.blank? || (value.to_s.match?(/\A(?:0|[1-9][0-9]*)\z/) && value.to_i <= 9_223_372_036_854_775_807)
-    end
-  end
-
-  def initialize(account_id:, scope:, media_scope:, limit:, page:, owner:, adaptive:)
+  def initialize(account_id:, scope:, viewer:, limit:, page:, tagged: false)
     @account_id = Integer(account_id)
     @scope = scope.except(:includes, :preload, :eager_load).unscope(:order, :limit, :offset).where(statuses: { account_id: @account_id })
-    @media_scope = media_scope
+    @owner = viewer&.id == @account_id
+    @anonymous = viewer.nil?
+    @tagged = tagged
     @limit = Integer(limit)
-    @min_id = Integer(page[:min_id].to_s, 10) if page[:min_id].present?
-    @max_id = Integer(page[:max_id].to_s, 10) if page[:max_id].present?
-    @lower_id = @min_id || (Integer(page[:since_id].to_s, 10) if page[:since_id].present?)
-    @owner = owner
-    @adaptive = adaptive
+    @page = page
+    @ascending = page[:min_id].present?
   end
 
   def records
-    return [] if @limit.zero?
+    return [] if @limit.zero? || @scope.null_relation?
 
     rows = Status.find_by_sql(to_sql)
-    # A NULL composite is an internal sentinel, never cached or rendered.
-    # Marker may have changed since the controller's cheap precheck.
-    return nil if rows.any? { |row| row.id.nil? }
-
-    @min_id ? rows.reverse : rows
+    @ascending ? rows.reverse : rows
   end
 
+  # First try just one page. Later windows amortize the cost of sparse
+  # histories. A short window is exhausted even if it contained no media.
+  # The all-quote EXISTS check skips unnecessary card fetches; permitted_sql
+  # still checks quotes individually for mixed windows. Keep the lookups
+  # correlated to the current array to avoid hashing the entire card table.
   def to_sql
-    query = if @adaptive
-              adaptive_sql
-            else
-              "WITH matched_ids AS MATERIALIZED (#{candidate_page_sql})"
-            end
     <<~SQL.squish
-      #{query}, readiness AS MATERIALIZED (
-        SELECT EXISTS (SELECT 1 FROM gallery_video_projection_states WHERE id = 1 AND ready AND backfill_complete AND reconcile_complete) AS ready
+      WITH RECURSIVE gallery(cursor_id, total, hits, done) AS (
+        VALUES (NULL::bigint, 0, ARRAY[]::bigint[], false)
+        UNION ALL
+        SELECT batch.edge, g.total + cardinality(media.ids), media.ids, cardinality(batch.ids) < #{window_size}
+        FROM gallery g
+        CROSS JOIN LATERAL (
+          SELECT #{edge}(id) AS edge, array_agg(id) AS ids
+          FROM (SELECT id FROM (#{window_sql}) ordered_ids ORDER BY id #{direction} LIMIT #{window_size}) account_window
+        ) batch
+        CROSS JOIN LATERAL (
+          SELECT ARRAY(
+            SELECT status_id FROM media_attachments
+            WHERE account_id = #{@account_id} AND status_id = ANY(batch.ids)
+          ) AS attached, ARRAY(
+            WITH links AS (
+              SELECT status_id, preview_card_id FROM preview_cards_statuses
+              WHERE status_id = ANY(batch.ids)
+            )
+            SELECT status_id FROM links
+            WHERE EXISTS (
+              SELECT 1 FROM statuses
+              WHERE id = ANY(ARRAY(SELECT status_id FROM links)) AND quote_id IS NULL
+            ) AND preview_card_id IN (
+              SELECT id FROM preview_cards
+              WHERE id = ANY(ARRAY(SELECT preview_card_id FROM links)) AND #{AccountStatusesFeed.video_card_condition}
+              OFFSET 0
+            )
+          ) AS videos OFFSET 0
+        ) sources
+        CROSS JOIN LATERAL (
+          SELECT ARRAY(#{permitted_sql}) AS ids OFFSET 0
+        ) media
+        WHERE NOT g.done AND g.total < #{@limit} AND batch.edge IS NOT NULL
+      ), matched AS (
+        SELECT unnest(hits) AS id FROM gallery ORDER BY id #{direction} LIMIT #{@limit}
       )
-      SELECT (gallery_row).* FROM (
-        SELECT statuses AS gallery_row FROM matched_ids INNER JOIN statuses ON statuses.id = matched_ids.id WHERE (SELECT ready FROM readiness)
-        UNION ALL SELECT NULL::statuses AS gallery_row WHERE NOT (SELECT ready FROM readiness)
-      ) result ORDER BY (gallery_row).id #{direction}
+      SELECT statuses.* FROM matched INNER JOIN statuses ON statuses.id = matched.id
+      ORDER BY statuses.id #{direction}
     SQL
   end
 
   private
 
   def direction
-    @min_id ? 'ASC' : 'DESC'
+    @ascending ? 'ASC' : 'DESC'
   end
 
-  def bounds(column)
-    clauses = []
-    clauses << "#{column} > #{@lower_id}" if @lower_id
-    clauses << "#{column} < #{@max_id}" if @max_id
-    clauses.empty? ? '' : " AND #{clauses.join(' AND ')}"
+  def edge
+    @ascending ? 'max' : 'min'
   end
 
-  def candidate_tables
-    %w(media_attachments gallery_video_candidates)
+  # Neither source confers access. Filter before counting hits and limit
+  # unique posts, never attachments or card associations.
+  def permitted_sql
+    @scope.where('statuses.id = ANY(sources.attached || sources.videos)')
+          .where('statuses.quote_id IS NULL OR statuses.id = ANY(sources.attached)')
+          .reselect(Status.arel_table[:id]).distinct
+          .reorder(id: @ascending ? :asc : :desc).limit(@limit).to_sql
   end
 
-  def candidate_ids_sql(table, distinct: true, limit: nil)
-    <<~SQL.squish
-      SELECT #{'DISTINCT' if distinct} status_id FROM #{table}
-      WHERE account_id = #{@account_id} AND status_id IS NOT NULL#{bounds('status_id')}
-      ORDER BY status_id #{direction} #{"LIMIT #{limit}" if limit}
-    SQL
+  def window_size
+    "CASE WHEN g.cursor_id IS NULL THEN #{@limit} ELSE #{WINDOW_SIZE} END"
   end
 
-  def permitted_scope
-    @scope.where("TRUE#{bounds('statuses.id')}")
+  # Use the covering account index for anonymous and owner scans.
+  # A signed-in visitor may see mentions and private posts. Use the actual
+  # feed for those IDs and for tags, then recheck all hits in permitted_sql.
+  def window_sql
+    # The owner can see expired posts too. Merge the two disjoint ordered
+    # ranges before selecting the window; neither range may skip the other.
+    account = if @tagged || (!@owner && !@anonymous)
+                @scope
+              else
+                Status.include_expired.where(account_id: @account_id)
+              end
+    account = account.where(visibility: [:public, :unlisted]) if @anonymous
+    active = range_sql(account.where(expired_at: nil))
+    return active unless @owner
+
+    expired = range_sql(account.where.not(expired_at: nil))
+    "(#{active}) UNION ALL (#{expired}) ORDER BY id #{direction}"
   end
 
-  def point_sql(candidate_alias)
-    # The lateral OFFSET 0 keeps the point lookup correlated. LIMIT 1 is
-    # applied only after the real permission and media conditions, not to the
-    # candidate stream. Recheck live source (including stale sidecar rows).
-    permitted_scope.merge(@media_scope)
-                   .where("statuses.id = #{candidate_alias}.status_id")
-                   .reselect(Status.arel_table[:id]).reorder(nil).limit(1).offset(0).to_sql
-  end
-
-  def candidate_branch(table)
-    <<~SQL.squish
-      SELECT c.status_id AS id FROM (#{candidate_ids_sql(table)}) c
-      INNER JOIN LATERAL (#{point_sql('c')}) permitted ON TRUE
-      ORDER BY c.status_id #{direction} LIMIT #{@limit}
-    SQL
-  end
-
-  def candidate_page_sql
-    "#{candidate_tables.map { |table| "(#{candidate_branch(table)})" }.join(' UNION ')} ORDER BY id #{direction} LIMIT #{@limit}"
-  end
-
-  def permission_probe_sql
-    scope = permitted_scope.reselect(Status.arel_table[:id]).distinct.reorder(Arel.sql("statuses.id #{direction}"))
-    n = PROBE_SIZE + 1
-    if @owner
-      active = scope.where(expired_at: nil).limit(n).to_sql
-      expired = scope.where.not(expired_at: nil).limit(n).to_sql
-      "(#{active}) UNION ALL (#{expired}) ORDER BY id #{direction} LIMIT #{n}"
+  def range_sql(scope)
+    # The inclusive bound can use the account/id index even for the seed.
+    # Exclude the previous edge separately so no bigint arithmetic is needed.
+    bound = @ascending ? '>= COALESCE(g.cursor_id, -9223372036854775808)' : '<= COALESCE(g.cursor_id, 9223372036854775807)'
+    scope = scope.where("statuses.id #{bound} AND statuses.id IS DISTINCT FROM g.cursor_id")
+                 .reselect(Status.arel_table[:id])
+    if @ascending
+      scope.paginate_by_min_id(WINDOW_SIZE, @page[:min_id], @page[:max_id]).to_sql
     else
-      scope.limit(n).to_sql
+      scope.paginate_by_max_id(WINDOW_SIZE, @page[:max_id], @page[:since_id]).to_sql
     end
-  end
-
-  def adaptive_sql
-    n = PROBE_SIZE + 1
-    probes = candidate_tables.map { |table| "(#{candidate_ids_sql(table, distinct: false, limit: n)})" }.join(' UNION ALL ')
-    <<~SQL.squish
-      WITH candidate_probe AS MATERIALIZED (SELECT count(*) > #{PROBE_SIZE} AS many FROM (#{probes}) c),
-      permitted_ids AS MATERIALIZED (
-        SELECT id AS status_id FROM (#{permission_probe_sql}) p WHERE (SELECT many FROM candidate_probe)
-      ), small AS MATERIALIZED (SELECT (SELECT many FROM candidate_probe) AND count(*) <= #{PROBE_SIZE} AS yes FROM permitted_ids),
-      matched_ids AS MATERIALIZED (
-        SELECT id FROM (
-          (SELECT p.status_id AS id FROM permitted_ids p INNER JOIN LATERAL (#{point_sql('p')}) allowed ON TRUE
-            WHERE (SELECT yes FROM small) ORDER BY p.status_id #{direction} LIMIT #{@limit})
-          UNION ALL
-          (SELECT id FROM (#{candidate_page_sql}) c WHERE NOT (SELECT yes FROM small))
-        ) matches ORDER BY id #{direction} LIMIT #{@limit}
-      )
-    SQL
   end
 end

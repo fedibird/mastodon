@@ -38,7 +38,7 @@ describe Api::V1::Accounts::StatusesController do
       end
     end
 
-    shared_examples 'external media opt-in' do
+    context 'with external media opt-in' do
       let(:target) { Fabricate(:account) }
 
       def video_status(account: target, url: nil, type: :video, **attributes)
@@ -162,6 +162,123 @@ describe Api::V1::Accounts::StatusesController do
         expect(ids).not_to include(deleted.id, personal.id)
       end
 
+      def insert_gallery_posts(account, first_id, last_id, visibility: :public)
+        ActiveRecord::Base.connection.execute(<<~SQL.squish)
+          INSERT INTO statuses(id, account_id, text, local, visibility, created_at, updated_at)
+          SELECT i, #{account.id}, 'gallery', TRUE, #{Status.visibilities.fetch(visibility)}, now(), now()
+          FROM generate_series(#{first_id}, #{last_id}) AS i
+        SQL
+      end
+
+      it 'crosses empty windows in both directions without skipping the edges or reusing the cursor' do
+        size = AccountGalleryPage::WINDOW_SIZE
+        start = 10_000
+        finish = start + (2 * size) + 1
+        insert_gallery_posts(target, start, finish)
+        oldest = Status.find(start)
+        newest = Status.find(finish)
+        card = Fabricate(:preview_card, type: :video, url: 'https://video.example.org/shared')
+        oldest.preview_cards << card
+        newest.preview_cards << card
+        attach_remote_test_image(newest)
+
+        request_gallery(max_id: finish, limit: 1)
+        expect(ids).to eq [start]
+        request_gallery(min_id: start, limit: 1)
+        expect(ids).to eq [finish]
+        request_gallery(since_id: start, max_id: finish)
+        expect(ids).to be_empty
+        request_gallery(limit: 2)
+        expect(ids).to eq [finish, start]
+
+        edge = Status.find(finish - 2 - size + 1)
+        following = Status.find(edge.id - 1)
+        edge.preview_cards << card
+        following.preview_cards << card
+        request_gallery(limit: 2)
+        expect(ids).to eq [finish, edge.id]
+        request_gallery(max_id: edge.id, limit: 2)
+        expect(ids).to eq [following.id, start]
+        request_gallery(min_id: following.id, limit: 2)
+        expect(ids).to eq [finish, edge.id]
+      end
+
+      it 'returns only visible media on both sides of the old 256-post cutoff' do
+        insert_gallery_posts(target, 1, 300, visibility: :private)
+        insert_gallery_posts(target, 301, 557)
+        card = Fabricate(:preview_card, type: :video, url: 'https://video.example.org/hidden')
+        ActiveRecord::Base.connection.execute(<<~SQL.squish)
+          INSERT INTO preview_cards_statuses(status_id, preview_card_id)
+          SELECT i, #{card.id} FROM generate_series(1, 300) AS i
+        SQL
+        allow(controller).to receive(:doorkeeper_token).and_return(nil)
+        request_gallery(max_id: 557)
+        expect(ids).to be_empty
+        request_gallery
+        expect(ids).to be_empty
+        attach_remote_test_image(Status.find(557))
+        request_gallery(limit: 1)
+        expect(ids).to eq [557]
+      end
+
+      it 'uses current card and quote state, including a late card, duplicate pairs and a shared refresh' do
+        older = Fabricate(:status, account: target)
+        newer = Fabricate(:status, account: target)
+        request_gallery
+        expect(ids).to be_empty
+        card = Fabricate(:preview_card, type: :video, url: 'https://video.example.org/late')
+        older.preview_cards << card
+        newer.preview_cards << card
+        ActiveRecord::Base.connection.execute("INSERT INTO preview_cards_statuses(status_id, preview_card_id) VALUES (#{older.id}, #{card.id})")
+        request_gallery
+        expect(ids).to eq [newer.id, older.id]
+        card.update_column(:type, PreviewCard.types.fetch('link'))
+        request_gallery
+        expect(ids).to be_empty
+        card.update_column(:type, PreviewCard.types.fetch('video'))
+        newer.update_column(:quote_id, older.id)
+        request_gallery
+        expect(ids).to eq [older.id]
+        older.preview_cards.clear
+        request_gallery
+        expect(ids).to be_empty
+      end
+
+      it 'preserves direct mentions and excludes unrelated direct posts and expired videos for a signed-in non-follower' do
+        mentioned = video_status(visibility: :direct)
+        Fabricate(:mention, account: user.account, status: mentioned)
+        video_status(visibility: :direct)
+        expired = video_status
+        expired.update_column(:expired_at, 1.day.ago)
+
+        request_gallery
+        expect(ids).to eq [mentioned.id]
+        allow(controller).to receive(:doorkeeper_token).and_return(nil)
+        request_gallery
+        expect(ids).to be_empty
+      end
+
+      it 'includes attachments on quoted posts and respects the attachment owner' do
+        quote = video_status(quote: Fabricate(:status))
+        attach_remote_test_image(quote)
+        other = Fabricate(:status, account: target)
+        attach_remote_test_image(other)
+        other.media_attachments.first.update_column(:account_id, user.account.id)
+
+        request_gallery
+        expect(ids).to eq [quote.id]
+      end
+
+      it 'returns a lone expired video only to its owner' do
+        status = video_status(account: user.account)
+        status.update_column(:expired_at, 1.day.ago)
+        request_gallery(account_id: user.account.id)
+        expect(ids).to eq [status.id]
+        allow(controller).to receive(:doorkeeper_token).and_return(nil)
+        request_gallery(account_id: user.account.id)
+        expect(ids).to be_empty
+      end
+
       it 'does not add card-only posts when video previews are disabled' do
         video_status
         attached = Fabricate(:status, account: target)
@@ -169,49 +286,6 @@ describe Api::V1::Accounts::StatusesController do
         user.settings.hide_video_preview = true
         request_gallery
         expect(ids).to eq [attached.id]
-      end
-    end
-
-    context 'with external media opt-in before projection readiness' do
-      include_examples 'external media opt-in'
-    end
-
-    context 'with external media opt-in after projection readiness' do
-      before { GalleryVideoProjectionState.create!(id: 1, ready: true, backfill_complete: true, reconcile_complete: true) }
-
-      include_examples 'external media opt-in'
-
-      it 'switches to the complete small permission set for many hidden candidates' do
-        card = Fabricate(:preview_card, type: :video, url: 'https://video.example.org/shared')
-        account = Fabricate(:account)
-        connection = ActiveRecord::Base.connection
-        connection.execute(<<~SQL.squish)
-          WITH inserted AS (
-            INSERT INTO statuses(account_id, text, local, visibility, created_at, updated_at)
-            SELECT #{account.id}, 'hidden media', TRUE, 2, now(), now() FROM generate_series(1, 260) RETURNING id
-          ) INSERT INTO preview_cards_statuses(status_id, preview_card_id) SELECT id, #{card.id} FROM inserted
-        SQL
-        visible = 2.times.map do
-          status = Fabricate(:status, account: account)
-          status.preview_cards << card
-          status.id.to_s
-        end
-        allow(controller).to receive(:doorkeeper_token).and_return(nil)
-        get :index, params: { account_id: account.id, only_media: true, include_external_media: true, limit: 2 }
-        expect(body_as_json.map { |item| item[:id] }).to eq visible.reverse
-        get :index, params: { account_id: account.id, only_media: true, include_external_media: true, max_id: visible.last }
-        expect(body_as_json.map { |item| item[:id] }).to eq [visible.first]
-      end
-
-      it 'falls back if readiness changed after the controller precheck' do
-        account = Fabricate(:account)
-        status = Fabricate(:status, account: account)
-        status.preview_cards << Fabricate(:preview_card, type: :video, url: 'https://video.example.org/readiness')
-        GalleryVideoProjectionState.find(1).update!(ready: false)
-        ActiveRecord::Base.connection.execute('DELETE FROM gallery_video_candidates')
-        allow(GalleryVideoProjectionState).to receive(:ready?).and_return(true)
-        get :index, params: { account_id: account.id, only_media: true, include_external_media: true }
-        expect(body_as_json.map { |item| item[:id] }).to eq [status.id.to_s]
       end
     end
 

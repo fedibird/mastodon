@@ -29,8 +29,8 @@ class AccountStatusesFeed
     scope
   end
 
-  def relation_without_media
-    relation(include_media: false)
+  def self.video_card_condition
+    PreviewCard.sanitize_sql_array(['CASE WHEN preview_cards.type = ? THEN preview_cards.url ~* ? ELSE FALSE END', PreviewCard.types.fetch('video'), '^https://[^/?#@]+([/?#]|$)'])
   end
 
   # Opt-in gallery query. Keep the original attachment-only query intact so
@@ -41,19 +41,18 @@ class AccountStatusesFeed
     # Keep both subqueries correlated: PostgreSQL can otherwise hash every
     # video card in the instance before returning even a tiny account page.
     Status.include_expired.where(
-      <<~SQL.squish, account.id, account.id, PreviewCard.types.fetch('video'), '^https://[^/?#@]+([/?#]|$)'
+      <<~SQL.squish, account_id: account.id
         EXISTS (
           SELECT 1 FROM media_attachments
           WHERE media_attachments.status_id = statuses.id
-            AND media_attachments.account_id = ?
+            AND media_attachments.account_id = :account_id
           OFFSET 0
         ) OR (
-          statuses.account_id = ? AND statuses.quote_id IS NULL AND EXISTS (
+          statuses.account_id = :account_id AND statuses.quote_id IS NULL AND EXISTS (
             SELECT 1 FROM preview_cards_statuses
             INNER JOIN preview_cards ON preview_cards.id = preview_cards_statuses.preview_card_id
             WHERE preview_cards_statuses.status_id = statuses.id
-              AND preview_cards.type = ?
-              AND preview_cards.url ~* ?
+              AND #{self.class.video_card_condition}
             OFFSET 0
           )
         )
