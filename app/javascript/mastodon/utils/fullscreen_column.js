@@ -22,7 +22,7 @@ export const initialFullscreenPresentation = (defaultMode = 'media', media) => {
     columns: { normal: 2, card: 3, media: 1 }[appearance],
     normalColumns: 2,
     cardColumns: 3,
-    browseMode: 'grid',
+    browseMode: appearance === 'media' ? 'read' : 'grid',
     readerSize: 'medium',
     scale: 'small',
     mediaShape: media && media.shape ? media.shape : 'square',

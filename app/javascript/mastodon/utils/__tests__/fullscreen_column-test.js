@@ -84,7 +84,7 @@ describe('fullscreen presentation', () => {
     expect(initialFullscreenPresentation('normal')).toMatchObject({ appearance: 'normal', columns: 2, browseMode: 'grid' });
     expect(initialFullscreenPresentation('card')).toMatchObject({ appearance: 'card', columns: 3, browseMode: 'grid' });
     for (const mode of [undefined, null, 'media', 'source', 'card-2', 'invalid']) {
-      expect(initialFullscreenPresentation(mode)).toMatchObject({ appearance: 'media', columns: 1, browseMode: 'grid' });
+      expect(initialFullscreenPresentation(mode)).toMatchObject({ appearance: 'media', columns: 1, browseMode: 'read' });
     }
   });
 });
