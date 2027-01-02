@@ -256,7 +256,7 @@ class FetchLinkCardService < BaseService
       return false
     end
 
-    @card.save_with_optional_image!
+    @card = @card.save_with_optional_image!
   end
 
   def attempt_opengraph
@@ -288,7 +288,7 @@ class FetchLinkCardService < BaseService
 
     return if @card.title.blank? && @card.html.blank?
 
-    @card.save_with_optional_image!
+    @card = @card.save_with_optional_image!
   end
 
   # Title, description, and provider follow v4.2.13: JSON-LD, then Open Graph.
