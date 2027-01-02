@@ -41,6 +41,7 @@ files = %w(
   spec/lib/emoji_mutes/reaction_projection_spec.rb
   spec/lib/filter_matches_body_limit_spec.rb
   spec/lib/language_detector_spec.rb
+  spec/lib/preview_card_image_guard_spec.rb
   spec/lib/private_address_check_spec.rb
   spec/lib/request_pool_spec.rb
   spec/lib/request_spec.rb
@@ -60,6 +61,7 @@ files = %w(
   spec/models/custom_emoji_size_spec.rb
   spec/models/enum_compatibility_spec.rb
   spec/models/media_attachment_cache_buster_spec.rb
+  spec/models/preview_card_remote_image_spec.rb
   spec/models/session_activation_spec.rb
   spec/models/user_otp_spec.rb
   spec/models/webauthn_credentials_spec.rb
