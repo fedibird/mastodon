@@ -4,6 +4,9 @@ class ActivityPub::InboxesController < ActivityPub::BaseController
   include SignatureVerification
   include JsonLdHelper
   include AccountOwnedConcern
+  prepend ActivityPub::InboxTiming::ControllerInstrumentation
+
+  prepend_around_action :measure_inbox_request, only: :create
 
   before_action :skip_unknown_actor_activity
   before_action :require_signature!
@@ -54,6 +57,10 @@ class ActivityPub::InboxesController < ActivityPub::BaseController
       ResolveAccountWorker.perform_async(signed_request_account.acct)
     end
 
+    reset_delivery_failure
+  end
+
+  def reset_delivery_failure
     DeliveryFailureTracker.reset!(signed_request_account.inbox_url)
   end
 
@@ -61,13 +68,17 @@ class ActivityPub::InboxesController < ActivityPub::BaseController
     raw_params = request.headers['Collection-Synchronization']
     return if raw_params.blank? || ENV['DISABLE_FOLLOWERS_SYNCHRONIZATION'] == 'true'
 
+    prepare_collection_synchronization(raw_params)
+  rescue Parslet::ParseFailed
+    Rails.logger.warn 'Error parsing Collection-Synchronization header'
+  end
+
+  def prepare_collection_synchronization(raw_params)
     # Re-using the syntax for signature parameters
     tree   = SignatureParamsParser.new.parse(raw_params)
     params = SignatureParamsTransformer.new.apply(tree)
 
     ActivityPub::PrepareFollowersSynchronizationService.new.call(signed_request_account, params)
-  rescue Parslet::ParseFailed
-    Rails.logger.warn 'Error parsing Collection-Synchronization header'
   end
 
   def process_payload
