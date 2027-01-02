@@ -86,14 +86,16 @@ RSpec.describe ActivityPub::InboxTiming do
       recorder.emit(logger, completed: false, status: 200)
     end
 
-    it 'preserves nil job results and tolerates clock and logger failures' do
+    it 'preserves nil job results and skips logging when the clock fails' do
       broken = described_class.new(0, 10, clock: -> { raise IOError })
       expect(broken.measure(:enqueue) { nil }).to be_nil
       expect(logger).not_to receive(:info)
       broken.emit(logger, completed: true, status: 202)
+    end
 
+    it 'tolerates a logger failure after a nil job result' do
       recorder.note_enqueue(nil)
-      expect(logger).to receive(:info).and_raise(IOError)
+      expect(logger).to receive(:info).with(including('"enqueue":"no_job_id"')).and_raise(IOError)
       expect { recorder.emit(logger, completed: true, status: 202) }.not_to raise_error
     end
   end
