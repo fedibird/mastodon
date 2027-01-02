@@ -158,14 +158,9 @@ class PreviewCard < ApplicationRecord
     candidate = image_candidate if image_remote_url.present?
     return candidate if candidate
 
-    if image_remote_url.present? && persisted? && image_file_name_in_database.present?
-      # The metadata must still describe the retained image. Video/photo
-      # embed dimensions are independent of their optional thumbnails.
-      self.image_description = image_description_in_database
-      if link? && type_in_database == 'link'
-        self.width = width_in_database
-        self.height = height_in_database
-      end
+    if persisted? && image_file_name_in_database.present? && image.queued_for_write[:original].nil?
+      self.image_description = image_description_in_database if image_remote_url.present?
+      restore_link_dimensions if link? && (image_remote_url.present? || will_save_change_to_type?)
     end
 
     save!
@@ -173,6 +168,31 @@ class PreviewCard < ApplicationRecord
   end
 
   private
+
+  def restore_link_dimensions
+    if type_in_database == 'link' && width_in_database.positive? && height_in_database.positive?
+      self.width = width_in_database
+      self.height = height_in_database
+      return
+    end
+
+    # An embed's dimensions describe the player, not its stored thumbnail.
+    # Probe only our retained original, without invoking an external decoder.
+    self.width = self.height = 0
+    Dir.mktmpdir('preview-card') do |dir|
+      path = File.join(dir, 'original')
+      next if image.copy_to_local_file(:original, path) == false
+
+      w, h = FastImage.size(path)
+      next unless w&.positive? && h&.positive?
+
+      self.width = w
+      self.height = h
+    end
+  rescue StandardError => e
+    # A missing object or unavailable storage must not prevent a text update.
+    Rails.logger.debug { "Error reading retained preview image: #{e.class}" }
+  end
 
   def image_candidate
     candidate = persisted? ? self.class.find(id) : dup

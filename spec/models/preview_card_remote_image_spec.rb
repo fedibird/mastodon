@@ -112,6 +112,40 @@ RSpec.describe PreviewCard do
     expect(card.save_with_optional_image!.reload.image_file_name).to be_nil
   end
 
+  %i(video photo).each do |kind|
+    it "uses the stored thumbnail dimensions when a #{kind} becomes a link and its replacement fails" do
+      stub_image(fixture('attachment.jpg'))
+      card = make_card
+      card.assign_attributes(type: kind, width: 1920, height: 1080, image_remote_url: image_url)
+      card = card.save_with_optional_image!.reload
+      expect([card.width, card.height]).to eq [1920, 1080]
+      path = card.image.path(:original)
+      size = FastImage.size(path)
+      expect(size).to all(be_positive)
+      expect(size).not_to eq [1920, 1080]
+
+      replacement = 'https://images.example.org/broken.jpg'
+      stub_image('invalid', url: replacement)
+      card.assign_attributes(type: :link, width: 0, height: 0, image_remote_url: replacement)
+      saved = card.save_with_optional_image!.reload
+      expect(saved).to be_link
+      expect(saved.image.path(:original)).to eq path
+      expect([saved.width, saved.height]).to eq size
+    end
+  end
+
+  it 'saves the text without reusing player dimensions if the retained original is unavailable' do
+    stub_image(fixture('attachment.jpg'))
+    card = make_card
+    card.assign_attributes(type: :video, width: 1920, height: 1080, image_remote_url: image_url)
+    card = card.save_with_optional_image!.reload
+    expect(card.image).to receive(:copy_to_local_file).with(:original, anything).and_raise(Errno::ENOENT)
+    card.assign_attributes(type: :link, title: 'Updated', image_remote_url: nil)
+    saved = card.save_with_optional_image!.reload
+    expect(saved.title).to eq 'Updated'
+    expect([saved.width, saved.height]).to eq [0, 0]
+  end
+
   it 'preserves the previously stored shared image and its metadata on timeout' do
     stub_image(fixture('attachment.jpg'))
     original = make_card
