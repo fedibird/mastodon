@@ -127,7 +127,6 @@ en:
         setting_fullscreen_default_mode_card: Cards
         setting_fullscreen_default_mode_media: Media
         setting_fullscreen_default_mode_normal: Standard
-        setting_fullscreen_default_mode_source: Follow source column
         setting_fullscreen_on_start: Open fullscreen on the home timeline when starting the Web UI. Other direct links are not intercepted.
         setting_heart_avatar: Display everyone's avatar icon as a heart (joke feature)
         setting_hexagon_avatar: Display everyone's avatar icon as a hollowed out hexagon (joke feature)

@@ -7,7 +7,6 @@ import {
   fullscreenScaleFactor,
   initialFullscreenPresentation,
   layoutModeForPresentation,
-  presentationFromLayoutMode,
 } from '../fullscreen_column';
 import { timelineCardColumnsForWidth } from '../timeline_layout';
 import FullscreenStream from '../../features/fullscreen_column/components/stream';
@@ -80,12 +79,13 @@ describe('fullscreen presentation', () => {
     expect(fullscreenScaleFactor('max')).toBe(2);
     expect(fullscreenFlowColumns(3, 2100, 'max')).toBe(3);
     expect(fullscreenFlowColumns(3, 1400, 'max')).toBe(2);
-    expect(presentationFromLayoutMode('card-3')).toEqual({ appearance: 'card', columns: 3 });
     expect(layoutModeForPresentation({ appearance: 'normal', columns: 3 })).toBe('normal');
     expect(layoutModeForPresentation({ appearance: 'card', columns: 2 })).toBe('card-2');
-    expect(initialFullscreenPresentation('media').appearance).toBe('media');
-    expect(initialFullscreenPresentation('normal').appearance).toBe('media');
-    expect(initialFullscreenPresentation('card-2', null, 'source').appearance).toBe('card');
+    expect(initialFullscreenPresentation('normal')).toMatchObject({ appearance: 'normal', columns: 2, browseMode: 'grid' });
+    expect(initialFullscreenPresentation('card')).toMatchObject({ appearance: 'card', columns: 3, browseMode: 'grid' });
+    for (const mode of [undefined, null, 'media', 'source', 'card-2', 'invalid']) {
+      expect(initialFullscreenPresentation(mode)).toMatchObject({ appearance: 'media', columns: 1, browseMode: 'grid' });
+    }
   });
 });
 

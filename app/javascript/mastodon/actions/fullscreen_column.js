@@ -51,9 +51,8 @@ export const patchFullscreenColumn = (patch) => ({
 });
 
 const presentationFor = (state, source) => initialFullscreenPresentation(
-  source.kind === 'account_media' ? 'media' : source.layoutMode,
-  { shape: 'original', size: 'medium', visibility: defaultMediaVisibility() },
   source.kind === 'account_media' ? 'media' : state.getIn(['meta', 'fullscreen_default_mode'], 'media'),
+  { shape: 'original', size: 'medium', visibility: defaultMediaVisibility() },
 );
 
 export function openFullscreenColumn (input = {}) {

@@ -358,6 +358,10 @@ class User < ApplicationRecord # rubocop:disable Metrics/ClassLength
     TranslationPreferences.normalize_preferred_mode(settings.translation_preferred_mode)
   end
 
+  def setting_fullscreen_default_mode
+    FullscreenPreferences.normalize(settings.fullscreen_default_mode)
+  end
+
   def allows_digest_emails?
     settings.notification_emails['digest']
   end

@@ -177,6 +177,9 @@ const server=http.createServer((req,res)=>{
   await page.waitForTimeout(1000);
   assert.equal(await page.locator('.fullscreen-column').count(),0);
   assert.equal(await page.getByRole('button',{name:'Open fullscreen'}).count(),0);
+  // Old initial state may still contain a retired source preference.
+  await page.goto('http://127.0.0.1:'+port+'/web/timelines/home?auto=1&mode=source');
+  await page.locator('.fullscreen-gallery--grid').waitFor({timeout:15000});
   // Missing preference defaults to the media grid. Preview keeps full
   // portrait width, horizontally scrolls thumbnails, and overlays ALT.
   await page.goto('http://127.0.0.1:'+port+'/web/timelines/home?auto=1');
