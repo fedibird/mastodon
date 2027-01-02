@@ -101,14 +101,26 @@ it('restores the original mode and anchor across temporary media and source hist
   expect(h.state().getIn(['fullscreenColumn', 'anchorStatusId'])).toBe('42');
 });
 
-it.each([undefined, 'media', 'source', 'normal', 'card'])('uses media by default and preserves an explicit %s preference', mode => {
-  let state = snapshot().setIn(['settings', 'home', 'layoutMode'], 'card-2');
-  state = mode === undefined ? state.deleteIn(['meta', 'fullscreen_default_mode']) : state.setIn(['meta', 'fullscreen_default_mode'], mode);
-  const h = harness(state);
-  h.dispatch(openFullscreenColumn({ layoutScope: 'home', pathname: '/timelines/home' }));
-  const expected = mode === 'source' ? 'card' : mode || 'media';
-  expect(h.state().getIn(['fullscreenColumn', 'presentation', 'appearance'])).toBe(expected);
-  expect(h.state().getIn(['fullscreenColumn', 'presentation', 'browseMode'])).toBe('grid');
+it.each([
+  [undefined, 'media'], [null, 'media'], ['media', 'media'], ['source', 'media'],
+  ['invalid', 'media'], ['normal', 'normal'], ['card', 'card'],
+])('opens %s as %s without following the source layout', (mode, expected) => {
+  for (const layout of ['normal', 'card-2', 'media']) {
+    let state = snapshot().setIn(['settings', 'home', 'layoutMode'], layout)
+      .setIn(['settings', 'columns', 0, 'params', 'layoutMode'], layout);
+    state = mode === undefined ? state.deleteIn(['meta', 'fullscreen_default_mode']) : state.setIn(['meta', 'fullscreen_default_mode'], mode);
+    for (const startup of [false, true]) {
+      const h = harness(state);
+      if (startup) {
+        h.dispatch(startFullscreenOnLaunch({ pathname: '/timelines/home' }));
+      } else {
+        h.dispatch(openFullscreenColumn({ layoutScope: 'home', pathname: '/timelines/home' }));
+      }
+      expect(h.state().getIn(['fullscreenColumn', 'source', 'layoutMode'])).toBe(layout);
+      expect(h.state().getIn(['fullscreenColumn', 'presentation', 'appearance'])).toBe(expected);
+      expect(h.state().getIn(['fullscreenColumn', 'presentation', 'browseMode'])).toBe('grid');
+    }
+  }
 });
 
 it('uses an independent cursor for the fullscreen account gallery', () => {

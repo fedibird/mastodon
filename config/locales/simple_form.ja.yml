@@ -123,7 +123,6 @@ ja:
         setting_fullscreen_default_mode_card: カード
         setting_fullscreen_default_mode_media: メディア
         setting_fullscreen_default_mode_normal: 標準
-        setting_fullscreen_default_mode_source: 元のカラムに合わせる
         setting_fullscreen_on_start: Web UI の起動時にホームタイムラインをフルスクリーンで開きます。個別のリンク先はそのまま開きます。
         setting_heart_avatar: 全員のアバターアイコンをハートにくりぬいて表示します（ジョーク機能）
         setting_hexagon_avatar: 全員のアバターアイコンを六角形にくりぬいて表示します（ジョーク機能）

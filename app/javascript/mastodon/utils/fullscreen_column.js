@@ -1,4 +1,4 @@
-import { normalizeTimelineLayout, timelineFlowColumnsForWidth } from './timeline_layout';
+import { timelineFlowColumnsForWidth } from './timeline_layout';
 
 export const FULLSCREEN_SCALES = {
   compact: 0.75,
@@ -14,35 +14,14 @@ export const FULLSCREEN_APPEARANCES = ['normal', 'card', 'media'];
 
 export const fullscreenScaleFactor = (scale) => FULLSCREEN_SCALES[scale] || FULLSCREEN_SCALES.small;
 
-export const presentationFromLayoutMode = (layoutMode) => {
-  const mode = normalizeTimelineLayout(layoutMode);
-
-  if (mode === 'media') {
-    return { appearance: 'media', columns: 1 };
-  }
-
-  if (mode === 'card-2' || mode === 'card-3') {
-    return { appearance: 'card', columns: Number(mode.slice(-1)) };
-  }
-
-  if (mode === 'card-1') {
-    return { appearance: 'card', columns: 1 };
-  }
-
-  return { appearance: 'normal', columns: 1 };
-};
-
-export const initialFullscreenPresentation = (layoutMode, media, defaultMode = 'media') => {
-  let mode = layoutMode;
-  if (defaultMode === 'card') mode = 'card-3';
-  else if (['normal', 'media'].includes(defaultMode)) mode = defaultMode;
-  const parsed = presentationFromLayoutMode(mode);
+export const initialFullscreenPresentation = (defaultMode = 'media', media) => {
+  const appearance = FULLSCREEN_APPEARANCES.includes(defaultMode) ? defaultMode : 'media';
 
   return {
-    appearance: parsed.appearance,
-    columns: parsed.appearance === 'normal' ? 2 : parsed.columns,
+    appearance,
+    columns: { normal: 2, card: 3, media: 1 }[appearance],
     normalColumns: 2,
-    cardColumns: parsed.appearance === 'card' ? parsed.columns : 3,
+    cardColumns: 3,
     browseMode: 'grid',
     readerSize: 'medium',
     scale: 'small',

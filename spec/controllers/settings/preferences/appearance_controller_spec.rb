@@ -82,6 +82,7 @@ describe Settings::Preferences::AppearanceController do
 
       page = Nokogiri::HTML(response.body)
       expect(page.at_css('#user_setting_enable_fullscreen_all_layouts')).to be_nil
+      expect(page.css('#user_setting_fullscreen_default_mode option').map { |option| option['value'] }).to eq %w(normal card media)
       expect(page.at_css('#user_setting_fullscreen_default_mode option[selected]')['value']).to eq 'media'
       expect(page.at_css('#user_setting_fullscreen_on_start')['checked']).to be_nil
     end
@@ -89,18 +90,35 @@ describe Settings::Preferences::AppearanceController do
     it 'saves both values and preserves omitted preferences' do
       expect(user.setting_fullscreen_on_start).to be false
       expect(user.setting_fullscreen_default_mode).to eq 'media'
-      put :update, params: { user: { setting_fullscreen_on_start: '1', setting_fullscreen_default_mode: 'source' } }
+      put :update, params: { user: { setting_fullscreen_on_start: '1', setting_fullscreen_default_mode: 'normal' } }
       expect(response).to redirect_to(settings_preferences_appearance_path)
       expect(user.reload.setting_fullscreen_on_start).to be true
-      expect(user.setting_fullscreen_default_mode).to eq 'source'
+      expect(user.setting_fullscreen_default_mode).to eq 'normal'
 
       put :update, params: { user: { setting_advanced_layout: '0' } }
       expect(user.reload.setting_fullscreen_on_start).to be true
-      expect(user.setting_fullscreen_default_mode).to eq 'source'
+      expect(user.setting_fullscreen_default_mode).to eq 'normal'
 
       put :update, params: { user: { setting_fullscreen_on_start: '0', setting_fullscreen_default_mode: 'card' } }
       expect(user.reload.setting_fullscreen_on_start).to be false
       expect(user.setting_fullscreen_default_mode).to eq 'card'
+    end
+
+    it 'shows a stored legacy mode as media without rewriting it' do
+      user.settings.fullscreen_default_mode = 'source'
+      get :show
+
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css('#user_setting_fullscreen_default_mode option[selected]')['value']).to eq 'media'
+      expect(Setting.unscoped.find_by!(thing_type: 'User', thing_id: user.id, var: 'fullscreen_default_mode').value).to eq 'source'
+    end
+
+    it 'accepts a retired form by saving media instead of source' do
+      put :update, params: { user: { setting_fullscreen_on_start: '1', setting_fullscreen_default_mode: 'source' } }
+
+      expect(response).to redirect_to(settings_preferences_appearance_path)
+      expect(user.reload.setting_fullscreen_on_start).to be true
+      expect(Setting.unscoped.find_by!(thing_type: 'User', thing_id: user.id, var: 'fullscreen_default_mode').value).to eq 'media'
     end
 
     it 'rejects an invalid mode without saving the startup flag' do

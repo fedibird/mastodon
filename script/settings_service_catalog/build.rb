@@ -751,6 +751,8 @@ module SettingsServiceCatalog
         'On write, auto and a blank value are stored as nil. on and true are stored as true. off and false are stored as false. On read, nil follows new_features_policy and is not saved. InitialState sends the boolean effective value.'
       when 'translation_preferred_mode'
         'TranslationPreferences.normalize_preferred_mode keeps translated, bilingual, and both. Anything else becomes translated on read and on write. The display mode original is per-status UI state and is not a stored preference.'
+      when 'fullscreen_default_mode'
+        'FullscreenPreferences.normalize keeps normal, card, and media. Legacy source, nil and invalid stored values read as media without rewriting. Retired forms submitting source store media; other invalid submissions are rejected. InitialState sends the effective value.'
       when 'default_privacy'
         'Stored as the submitted string. The getter replaces only a blank stored value. Selectable form values are Status.selectable_visibilities: public, unlisted, private, mutual, personal.'
       when 'default_language'
@@ -896,7 +898,7 @@ module SettingsServiceCatalog
     end
 
     def configured_vs_effective_for(var, initial)
-      return 'distinct' if %w[default_privacy default_language show_translation_bar translation_preferred_mode enable_reboost trends enable_local_timeline theme noindex default_search_searchability].include?(var)
+      return 'distinct' if %w[default_privacy default_language show_translation_bar translation_preferred_mode fullscreen_default_mode enable_reboost trends enable_local_timeline theme noindex default_search_searchability].include?(var)
       return 'distinct_literal_false' if initial.any? { |ref| ref['literal'] == false }
       return 'type_may_diverge_after_form_save' if NUMERIC_STRINGS.include?(var)
       return 'unset_is_nil' unless yaml_by_key[var]
@@ -942,6 +944,10 @@ module SettingsServiceCatalog
       refs << "app/models/user.rb:#{read_line('app/models/user.rb', 'def setting_default_privacy')}" if var == 'default_privacy'
       refs << "app/models/user.rb:#{read_line('app/models/user.rb', 'def setting_show_translation_bar')}" if var == 'show_translation_bar'
       refs << "app/models/user.rb:#{read_line('app/models/user.rb', 'def setting_translation_preferred_mode')}" if var == 'translation_preferred_mode'
+      if var == 'fullscreen_default_mode'
+        refs << "app/models/user.rb:#{read_line('app/models/user.rb', 'def setting_fullscreen_default_mode')}"
+        refs << "app/lib/fullscreen_preferences.rb:#{read_line('app/lib/fullscreen_preferences.rb', 'def self.normalize')}"
+      end
       refs << "app/controllers/settings/preferences_controller.rb:#{@facts[:permit]['line']}" if @facts[:permit]['scalars'].include?(var)
       forms.each { |field| refs << "#{field['path']}:#{field['line']}" }
       initial.each { |ref| refs << "app/serializers/initial_state_serializer.rb:#{ref['line']}" }

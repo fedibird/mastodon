@@ -953,7 +953,7 @@ entries:
   - config/settings.yml:91
   - app/lib/user_settings_decorator.rb:166
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:39
@@ -1263,7 +1263,7 @@ entries:
   source_refs:
   - app/lib/user_settings_decorator.rb:156
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/controllers/api/v1/accounts/credentials_controller.rb:30
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
@@ -1326,7 +1326,7 @@ entries:
   source_refs:
   - app/lib/user_settings_decorator.rb:155
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/controllers/api/v1/accounts/credentials_controller.rb:30
   - app/models/user.rb:334
   - app/controllers/settings/preferences_controller.rb:47
@@ -1438,7 +1438,7 @@ entries:
   - config/settings.yml:19
   - app/lib/user_settings_decorator.rb:34
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/controllers/api/v1/accounts/credentials_controller.rb:30
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
@@ -2369,7 +2369,7 @@ entries:
   - config/settings.yml:223
   - app/lib/user_settings_decorator.rb:146
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:79
@@ -2567,7 +2567,7 @@ entries:
   - config/settings.yml:219
   - app/lib/user_settings_decorator.rb:145
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:78
@@ -2632,7 +2632,7 @@ entries:
   - config/settings.yml:214
   - app/lib/user_settings_decorator.rb:143
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:67
@@ -2696,7 +2696,7 @@ entries:
   - config/settings.yml:217
   - app/lib/user_settings_decorator.rb:144
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:68
@@ -2761,7 +2761,7 @@ entries:
   - config/settings.yml:237
   - app/lib/user_settings_decorator.rb:150
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:75
@@ -2827,7 +2827,7 @@ entries:
   - config/settings.yml:212
   - app/lib/user_settings_decorator.rb:142
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/custom_emojis/settings/show.html.haml:72
@@ -3547,7 +3547,7 @@ entries:
   - config/settings.yml:89
   - app/lib/user_settings_decorator.rb:164
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:98
   - app/serializers/initial_state_serializer.rb:95
@@ -4051,7 +4051,10 @@ entries:
   - Rails preferences form getter
   write_sources:
   - rails preferences update (appearance)
-  normalization: Stored as the submitted string with no extra cast.
+  normalization: FullscreenPreferences.normalize keeps normal, card, and media. Legacy
+    source, nil and invalid stored values read as media without rewriting. Retired
+    forms submitting source store media; other invalid submissions are rejected. InitialState
+    sends the effective value.
   availability: user preference
   read_policy: general
   write_policy: general
@@ -4060,16 +4063,18 @@ entries:
   apply_hint: reinitialize
   client_reference:
   - redux_meta
-  configured_vs_effective: effective_is_stored_or_yaml_default
+  configured_vs_effective: distinct
   form_status: active
   source_refs:
   - config/settings.yml:157
   - app/lib/user_settings_decorator.rb:179
   - app/models/user.rb:166
+  - app/models/user.rb:361
+  - app/lib/fullscreen_preferences.rb:6
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:53
   - app/serializers/initial_state_serializer.rb:107
-  - app/javascript/mastodon/actions/fullscreen_column.js:56
+  - app/javascript/mastodon/actions/fullscreen_column.js:54
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group string. Getter is delegated to ScopedSettings with prefix
@@ -4114,7 +4119,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:56
   - app/serializers/initial_state_serializer.rb:108
-  - app/javascript/mastodon/actions/fullscreen_column.js:170
+  - app/javascript/mastodon/actions/fullscreen_column.js:169
   audit_status: verified
   notes: 'Recommendation only: read_policy and write_policy are not an approved API
     contract. Decorator group boolean. Getter is delegated to ScopedSettings with
@@ -5533,7 +5538,7 @@ entries:
   - config/settings.yml:92
   - app/lib/user_settings_decorator.rb:167
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:40
@@ -5852,7 +5857,7 @@ entries:
   - config/settings.yml:86
   - app/lib/user_settings_decorator.rb:163
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/other/show.html.haml:94
@@ -6200,7 +6205,7 @@ entries:
   - config/settings.yml:41
   - app/lib/user_settings_decorator.rb:53
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:166
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:73
@@ -6922,7 +6927,7 @@ entries:
   - config/settings.yml:38
   - app/lib/user_settings_decorator.rb:162
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:344
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:128
@@ -7214,7 +7219,7 @@ entries:
   - config/settings.yml:35
   - app/lib/user_settings_decorator.rb:161
   - app/lib/user_preferences/legacy_writer.rb:21
-  - app/lib/user_settings_decorator.rb:302
+  - app/lib/user_settings_decorator.rb:304
   - app/models/user.rb:357
   - app/controllers/settings/preferences_controller.rb:47
   - app/views/settings/preferences/appearance/show.html.haml:129
@@ -7825,7 +7830,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/services/notify_service.rb:294
   - app/views/settings/preferences/notifications/show.html.haml:33
-  - app/models/user.rb:361
+  - app/models/user.rb:365
   audit_status: verified
   notes: Nested key of notification_emails. YAML present=true default=true. Permitted=true.
     Form inputs=1.
@@ -8198,7 +8203,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/services/notify_service.rb:294
   - app/views/settings/preferences/notifications/show.html.haml:27
-  - app/models/user.rb:361
+  - app/models/user.rb:365
   audit_status: verified
   notes: Nested key of notification_emails. YAML present=true default=true. Permitted=true.
     Form inputs=1. Staff-only inputs are omitted for other users, and the decorator
@@ -8292,7 +8297,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/services/notify_service.rb:294
   - app/views/settings/preferences/notifications/show.html.haml:26
-  - app/models/user.rb:361
+  - app/models/user.rb:365
   audit_status: verified
   notes: Nested key of notification_emails. YAML present=true default=true. Permitted=true.
     Form inputs=1. Staff-only inputs are omitted for other users, and the decorator
@@ -8386,7 +8391,7 @@ entries:
   - app/controllers/settings/preferences_controller.rb:47
   - app/services/notify_service.rb:294
   - app/views/settings/preferences/notifications/show.html.haml:29
-  - app/models/user.rb:361
+  - app/models/user.rb:365
   audit_status: verified
   notes: Nested key of notification_emails. YAML present=true default=true. Permitted=true.
     Form inputs=1. Staff-only inputs are omitted for other users, and the decorator
@@ -8751,7 +8756,7 @@ entries:
   configured_vs_effective: distinct_from_user_settings
   form_status: active
   source_refs:
-  - app/models/user.rb:650
+  - app/models/user.rb:654
   - app/controllers/settings/preferences_controller.rb:39
   audit_status: verified
   notes: InitialState meta.locale is I18n.locale at render, which preferences#update
@@ -8785,7 +8790,7 @@ entries:
   configured_vs_effective: distinct_from_user_settings
   form_status: active
   source_refs:
-  - app/models/user.rb:646
+  - app/models/user.rb:650
   - app/controllers/settings/preferences_controller.rb:39
   audit_status: verified
   notes: Not part of User.settings and not present in InitialState.
@@ -8818,7 +8823,7 @@ entries:
   configured_vs_effective: distinct_from_user_settings
   form_status: active
   source_refs:
-  - app/models/user.rb:640
+  - app/models/user.rb:644
   - app/controllers/settings/preferences_controller.rb:39
   audit_status: verified
   notes: Public-timeline language filter stored on users, not in settings. The other

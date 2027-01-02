@@ -257,7 +257,7 @@ class UserSettingsDecorator
 
   def refuse_invalid_fullscreen_mode!
     return unless change?('setting_fullscreen_default_mode')
-    return if %w(source normal card media).include?(settings['setting_fullscreen_default_mode'])
+    return if FullscreenPreferences.accepted_submission?(settings['setting_fullscreen_default_mode'])
 
     raise UserPreferences::InvalidInput, [{ 'key' => 'fullscreen_default_mode', 'code' => 'invalid_value' }]
   end
@@ -272,6 +272,8 @@ class UserSettingsDecorator
       TranslationPreferences.normalize_preferred_mode(value)
     when 'show_translation_bar'
       TranslationPreferences.normalize_visibility(value, user.setting_new_features_policy)
+    when 'fullscreen_default_mode'
+      FullscreenPreferences.normalize(value)
     when 'media_display_shape'
       MediaDisplayPreference.shape(value)
     when 'media_display_size'

@@ -362,7 +362,14 @@ RSpec.describe InitialStateSerializer do
     user.save!
     clear_direct_setting_cache(user, 'fullscreen_on_start')
     clear_direct_setting_cache(user, 'fullscreen_default_mode')
-    expect(serialize(user.account)[:meta]).to include(fullscreen_default_mode: 'source', fullscreen_on_start: true)
+    expect(serialize(user.account)[:meta]).to include(fullscreen_default_mode: 'media', fullscreen_on_start: true)
+    expect(Setting.unscoped.find_by!(thing_type: 'User', thing_id: user.id, var: 'fullscreen_default_mode').value).to eq 'source'
+
+    { 'normal' => 'normal', 'card' => 'card', 'media' => 'media', 'invalid' => 'media' }.each do |mode, expected|
+      user.settings.fullscreen_default_mode = mode
+      clear_direct_setting_cache(user, 'fullscreen_default_mode')
+      expect(serialize(user.account)[:meta][:fullscreen_default_mode]).to eq(expected)
+    end
     expect(serialize(Fabricate(:user).account)[:meta]).to include(fullscreen_default_mode: 'media', fullscreen_on_start: false)
     expect(serialize(nil)[:meta]).not_to have_key(:fullscreen_on_start)
     expect(serialize(nil)[:meta]).not_to have_key(:fullscreen_default_mode)
