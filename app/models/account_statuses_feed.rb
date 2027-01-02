@@ -19,14 +19,45 @@ class AccountStatusesFeed
     scope
   end
 
-  def relation
+  def relation(include_media: true)
     scope = permission_scope
-    scope = scope.merge(only_media_scope) if only_media?
+    scope = scope.merge(media_scope) if include_media && only_media?
     scope = scope.merge(Status.include_expired.without_replies) if exclude_replies?
     scope = scope.merge(Status.include_expired.without_reblogs) if exclude_reblogs?
     scope = scope.merge(tagged_scope) if tagged?
     scope = apply_viewer_filters(scope) if viewer_filters?
     scope
+  end
+
+  def self.video_card_condition
+    PreviewCard.sanitize_sql_array(['CASE WHEN preview_cards.type = ? THEN preview_cards.url ~* ? ELSE FALSE END', PreviewCard.types.fetch('video'), '^https://[^/?#@]+([/?#]|$)'])
+  end
+
+  # Opt-in gallery query. Keep the original attachment-only query intact so
+  # clients, profile HTML, and existing seek contexts do not change.
+  def media_scope
+    return Status.include_expired.joins(:media_attachments).merge(account.media_attachments.reorder(nil)).distinct unless truthy?(:include_external_media)
+
+    # Keep both subqueries correlated: PostgreSQL can otherwise hash every
+    # video card in the instance before returning even a tiny account page.
+    Status.include_expired.where(
+      <<~SQL.squish, account_id: account.id
+        EXISTS (
+          SELECT 1 FROM media_attachments
+          WHERE media_attachments.status_id = statuses.id
+            AND media_attachments.account_id = :account_id
+          OFFSET 0
+        ) OR (
+          statuses.account_id = :account_id AND statuses.quote_id IS NULL AND EXISTS (
+            SELECT 1 FROM preview_cards_statuses
+            INNER JOIN preview_cards ON preview_cards.id = preview_cards_statuses.preview_card_id
+            WHERE preview_cards_statuses.status_id = statuses.id
+              AND #{self.class.video_card_condition}
+            OFFSET 0
+          )
+        )
+      SQL
+    )
   end
 
   # Equality on (account_id, id) plus LIMIT. Neighbor pages use the account
@@ -67,10 +98,6 @@ class AccountStatusesFeed
     return scope unless account.domain.present? && viewer.excluded_from_timeline_domains.present?
 
     scope.merge(Status.not_domain_blocked_by_account(viewer))
-  end
-
-  def only_media_scope
-    Status.include_expired.joins(:media_attachments).merge(account.media_attachments.reorder(nil)).distinct
   end
 
   def tagged_scope

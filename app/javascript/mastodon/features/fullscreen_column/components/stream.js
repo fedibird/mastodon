@@ -8,13 +8,6 @@ import StatusListContainer from 'mastodon/features/ui/containers/status_list_con
 import { FULLSCREEN_CARD_MIN_WIDTH, FULLSCREEN_FLOW_MIN_WIDTH, layoutModeForPresentation, fullscreenScaleFactor } from 'mastodon/utils/fullscreen_column';
 import { scrollTopDeltaForVisualDelta, usedCssZoom } from 'mastodon/utils/css_zoom';
 import { mixTimelineView } from 'mastodon/mix/view';
-import { accountGalleryAttachments } from 'mastodon/selectors';
-import { accountMediaRevealKey, accountMediaTimelineSequence } from 'mastodon/utils/media_timeline_sequence';
-import AccountMediaItems from 'mastodon/features/account_gallery/components/media_items';
-import MediaPrefetch from '../prefetch';
-import LoadMore from 'mastodon/components/load_more';
-import { openModal } from 'mastodon/actions/modal';
-import { fullscreenModalScope } from 'mastodon/actions/fullscreen_column';
 import { me } from 'mastodon/initial_state';
 import { expandFullscreenSource, startFullscreenSource } from '../expand';
 
@@ -49,10 +42,6 @@ const mapStateToProps = (state, { session }) => {
     filters: state.get('filters'),
     filterMatches: state.get('filterMatches'),
     mediaTimeline: kind === 'account_media' && !blocked ? state.getIn(['timelines', source.get('dataTimelineId')]) : null,
-    account: kind === 'account_media' ? state.getIn(['accounts', source.get('accountId')]) : null,
-    mediaFilters: state.get('filters'),
-    mediaFilterMatches: state.get('filterMatches'),
-    mediaFilterGeneration: state.getIn(['filterMatches', 'generation'], 0),
   };
 };
 
@@ -81,15 +70,6 @@ class FullscreenStream extends React.PureComponent {
     filters: PropTypes.object,
     filterMatches: PropTypes.object,
     mediaTimeline: PropTypes.object,
-    account: PropTypes.object,
-    mediaFilters: PropTypes.object,
-    mediaFilterMatches: PropTypes.object,
-    mediaFilterGeneration: PropTypes.number,
-  };
-
-  state = {
-    revealedMediaIds: new Set(),
-    revealedFilterStatusIds: new Set(),
   };
 
   anchored = false;
@@ -98,41 +78,17 @@ class FullscreenStream extends React.PureComponent {
     this.root = node;
   };
 
-  mediaFill = new MediaPrefetch();
-
-  checkAccountFill = () => {
-    const { mediaTimeline } = this.props;
-    if (!mediaTimeline) return;
-    const node = this.root?.querySelector('.fullscreen-column__media');
-    this.mediaFill.attach(node, this.checkAccountFill);
-    this.mediaFill.check({
-      cursor: mediaTimeline.get('items', empty).findLast(id => id !== null),
-      loading: mediaTimeline.get('isLoading'),
-      hasMore: mediaTimeline.get('hasMore'),
-      load: this.handleLoadMore,
-      nearEnd: node?.querySelector('[data-gallery-near-end]'),
-    });
-  };
-
   componentWillUnmount () {
-    this.mediaFill.detach();
     this.releaseSource?.();
   }
 
   componentDidMount () {
     this.releaseSource = this.props.dispatch((dispatch, getState) => startFullscreenSource(dispatch, getState, this.props.source));
-    this.checkAccountFill();
     this.scrollToAnchor();
-  }
-
-  static getDerivedStateFromProps (props, state) {
-    const visibility = props.presentation.get('mediaVisibility');
-    return visibility === state.visibility ? null : { visibility, revealedMediaIds: new Set() };
   }
 
   componentDidUpdate (previous) {
     if (previous.anchorRevision !== this.props.anchorRevision) this.anchored = false;
-    this.checkAccountFill();
     this.scrollToAnchor();
   }
 
@@ -260,73 +216,6 @@ class FullscreenStream extends React.PureComponent {
     return (view && view.warningsById && view.warningsById[id]) || [];
   }
 
-  accountFilterInfo () {
-    return {
-      filters: this.props.mediaFilters,
-      matches: this.props.mediaFilterMatches,
-      generation: this.props.mediaFilterGeneration,
-      revealedMediaIds: this.state.revealedMediaIds,
-      revealedFilterStatusIds: this.state.revealedFilterStatusIds,
-    };
-  }
-
-  handleRevealAccountMedia = (attachment) => {
-    const key = accountMediaRevealKey(attachment);
-
-    this.setState(({ revealedMediaIds }) => ({
-      revealedMediaIds: new Set([...revealedMediaIds, key]),
-    }));
-  }
-
-  handleOpenAccountMedia = (attachment) => {
-    const { dispatch, mediaTimeline, statuses, account, presentation, source } = this.props;
-    const statusId = attachment.getIn(['status', 'id']);
-    const type = attachment.get('type');
-
-    const openScoped = (typeName, payload) => {
-      dispatch((_, getState) => {
-        dispatch(openModal(typeName, {
-          ...payload,
-          fullscreenScope: fullscreenModalScope(getState()),
-        }));
-      });
-    };
-
-    if (type === 'video') {
-      openScoped('VIDEO', { media: attachment, statusId, options: { autoPlay: true } });
-      return;
-    }
-
-    if (type === 'audio') {
-      openScoped('AUDIO', { media: attachment, statusId, options: { autoPlay: true } });
-      return;
-    }
-
-    const statusIds = mediaTimeline ? mediaTimeline.get('items', empty) : empty;
-    const filterInfo = this.accountFilterInfo();
-    const attachments = accountGalleryAttachments(statusIds, statuses, account, filterInfo);
-    const sequence = accountMediaTimelineSequence(attachments, presentation.get('mediaVisibility'), filterInfo);
-    const position = sequence.media.findIndex(item => item.get('id') === attachment.get('id'));
-
-    openScoped('MEDIA', {
-      media: position >= 0 ? sequence.media : attachment.getIn(['status', 'media_attachments']),
-      index: position >= 0 ? position : 0,
-      statusId,
-      timelineStatusIds: position >= 0 ? sequence.statusIds : undefined,
-      mediaSource: position >= 0 ? {
-        kind: 'account',
-        accountId: source.get('accountId'),
-        timelineId: source.get('dataTimelineId'),
-        afterStatusId: statusIds.findLast(id => id !== null),
-        visibility: presentation.get('mediaVisibility'),
-        onLoadMore: () => {
-          const ids = this.props.mediaTimeline && this.props.mediaTimeline.get('items');
-          this.handleLoadMore(ids && ids.findLast ? ids.findLast(item => item !== null) : undefined);
-        },
-      } : undefined,
-    });
-  }
-
   renderMix () {
     const { statuses, presentation } = this.props;
     const view = this.currentMixView();
@@ -348,29 +237,20 @@ class FullscreenStream extends React.PureComponent {
   }
 
   renderAccountMedia () {
-    const { mediaTimeline, statuses, account, presentation } = this.props;
-    const statusIds = mediaTimeline ? mediaTimeline.get('items', empty) : empty;
-    const attachments = accountGalleryAttachments(statusIds, statuses, account, this.accountFilterInfo());
-    const isLoading = !!(mediaTimeline && mediaTimeline.get('isLoading'));
-    const hasMore = !!(mediaTimeline && mediaTimeline.get('hasMore'));
-    const loadOlder = hasMore ? (
-      <LoadMore visible={!isLoading} onClick={this.handleLoadMore} />
-    ) : null;
+    const { mediaTimeline, statuses, source } = this.props;
 
+    // Use the same mixed-media gallery and filter/visibility context as the
+    // other fullscreen sources, without sharing the old profile tab's cursor.
     return (
-      <div className='scrollable fullscreen-column__media' onScroll={this.checkAccountFill}>
-        <AccountMediaItems
-          attachments={attachments || empty}
-          sequence={accountMediaTimelineSequence(attachments, presentation.get('mediaVisibility'), this.accountFilterInfo())}
-          shape={presentation.get('mediaShape')}
-          size={presentation.get('mediaSize')}
-          visibility={presentation.get('mediaVisibility')}
-          onOpenMedia={this.handleOpenAccountMedia}
-          onReveal={this.handleRevealAccountMedia}
-          onLoadMore={this.handleLoadMore}
-          loadOlder={loadOlder}
-        />
-      </div>
+      <StatusList
+        {...this.statusListProps()}
+        timelineId='account'
+        dataTimelineId={source.get('dataTimelineId')}
+        statusIds={mediaTimeline?.get('items', empty) || empty}
+        hasMore={!!mediaTimeline?.get('hasMore')}
+        isLoading={!!mediaTimeline?.get('isLoading')}
+        mediaStatuses={statuses}
+      />
     );
   }
 

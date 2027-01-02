@@ -38,6 +38,257 @@ describe Api::V1::Accounts::StatusesController do
       end
     end
 
+    context 'with external media opt-in' do
+      let(:target) { Fabricate(:account) }
+
+      def video_status(account: target, url: nil, type: :video, **attributes)
+        status = Fabricate(:status, account: account, **attributes)
+        card = Fabricate(:preview_card, type: type, url: url || "https://video.example.org/watch/#{status.id}")
+        status.preview_cards << card
+        status
+      end
+
+      def ids
+        body_as_json.map { |item| item[:id].to_i }
+      end
+
+      def request_gallery(**params)
+        get :index, params: { account_id: target.id, only_media: true, include_external_media: true }.merge(params)
+      end
+
+      it 'includes video cards and attachments exactly once, without changing legacy requests' do
+        video = video_status
+        attached = Fabricate(:status, account: target)
+        2.times { attach_remote_test_image(attached) }
+        both = video_status
+        attach_remote_test_image(both)
+        link = video_status(type: :link)
+        photo = video_status(type: :photo)
+        http = video_status(url: 'http://video.example.org/watch/1')
+        credentials = video_status(url: 'https://user@video.example.org/watch/2')
+        quote = video_status(quote: Fabricate(:status))
+        text = Fabricate(:status, account: target)
+        video_status(account: user.account)
+
+        request_gallery
+        expect(ids).to eq [both.id, attached.id, video.id]
+        request_gallery(include_external_media: false)
+        expect(ids).to eq [both.id, attached.id]
+        request_gallery(only_media: false)
+        expect(ids).to include(video.id, link.id, photo.id, http.id, credentials.id, quote.id, text.id)
+      end
+
+      it 'keeps the opt-in and strict bounds across pages after filtering' do
+        oldest = video_status
+        middle = video_status
+        Fabricate(:status, account: target)
+        newest = video_status
+        request_gallery(limit: 2)
+        expect(ids).to eq [newest.id, middle.id]
+        next_link = response.headers['Link'].find_link(['rel', 'next']).href
+        expect(Rack::Utils.parse_query(URI(next_link).query)).to include('only_media' => 'true', 'include_external_media' => 'true', 'max_id' => middle.id.to_s)
+        request_gallery(max_id: middle.id, limit: 2)
+        expect(ids).to eq [oldest.id]
+        request_gallery(min_id: oldest.id, max_id: newest.id, limit: 1)
+        expect(ids).to eq [middle.id]
+        request_gallery(since_id: oldest.id, limit: 1)
+        expect(ids).to eq [newest.id]
+      end
+
+      it 'applies existing visibility and account blocking rules' do
+        public_video = video_status(visibility: :public)
+        unlisted_video = video_status(visibility: :unlisted)
+        private_video = video_status(visibility: :private)
+        video_status(visibility: :direct)
+        video_status(visibility: :personal)
+        video_status(ap_object_type: 'page', post_title: 'Page')
+
+        allow(controller).to receive(:doorkeeper_token).and_return(nil)
+        request_gallery
+        expect(ids).to eq [unlisted_video.id, public_video.id]
+        allow(controller).to receive(:doorkeeper_token).and_return(token)
+        user.account.follow!(target)
+        request_gallery
+        expect(ids).to eq [private_video.id, unlisted_video.id, public_video.id]
+        target.block!(user.account)
+        request_gallery
+        expect(ids).to be_empty
+      end
+
+      it 'honors tagged, reply, and pin restrictions' do
+        tag = Fabricate(:tag, name: 'gallery')
+        kept = video_status
+        untagged = video_status
+        reply = video_status(thread: Fabricate(:status))
+        loose = video_status
+        [kept, reply, loose].each { |status| status.tags << tag }
+        [kept, untagged, reply].each { |status| Fabricate(:status_pin, account: target, status: status) }
+        request_gallery(tagged: tag.name, exclude_replies: true)
+        expect(ids).to eq [loose.id, kept.id]
+        request_gallery(tagged: tag.name, exclude_replies: true, pinned: true)
+        expect(ids).to eq [kept.id]
+        request_gallery(tagged: 'missing-gallery-tag')
+        expect(ids).to be_empty
+      end
+
+      it 'keeps fetch permissions and filters remote candidates' do
+        user.account.follow!(target)
+        video = video_status
+        other = video_status(account: Fabricate(:account))
+        plain = Fabricate(:status, account: target)
+        service = instance_double(ActivityPub::FetchOutboxService, call: Status.where(id: [video.id, other.id, plain.id]))
+        allow(ActivityPub::FetchOutboxService).to receive(:new).and_return(service)
+        request_gallery(fetch: true)
+        expect(ids).to eq [video.id]
+      end
+
+      it 'merges active and expired owner pages, applying bounds before each limit' do
+        first = video_status(account: user.account)
+        expired = video_status(account: user.account)
+        expired.update_column(:expired_at, 1.day.ago)
+        last = video_status(account: user.account)
+        deleted = video_status(account: user.account)
+        deleted.update_column(:deleted_at, 1.day.ago)
+        personal = video_status(account: user.account, visibility: :personal)
+        user.settings.hide_personal_from_account = true
+
+        request_gallery(account_id: user.account.id, limit: 2)
+        expect(ids).to eq [last.id, expired.id]
+        request_gallery(account_id: user.account.id, min_id: first.id, since_id: personal.id, limit: 1)
+        expect(ids).to eq [expired.id]
+        request_gallery(account_id: user.account.id, max_id: expired.id)
+        expect(ids).to eq [first.id]
+        request_gallery(account_id: user.account.id, only_media: false)
+        expect(ids).not_to include(deleted.id, personal.id)
+      end
+
+      def insert_gallery_posts(account, first_id, last_id, visibility: :public)
+        ActiveRecord::Base.connection.execute(<<~SQL.squish)
+          INSERT INTO statuses(id, account_id, text, local, visibility, created_at, updated_at)
+          SELECT i, #{account.id}, 'gallery', TRUE, #{Status.visibilities.fetch(visibility)}, now(), now()
+          FROM generate_series(#{first_id}, #{last_id}) AS i
+        SQL
+      end
+
+      it 'crosses empty windows in both directions without skipping the edges or reusing the cursor' do
+        size = AccountGalleryPage::WINDOW_SIZE
+        start = 10_000
+        finish = start + (2 * size) + 1
+        insert_gallery_posts(target, start, finish)
+        oldest = Status.find(start)
+        newest = Status.find(finish)
+        card = Fabricate(:preview_card, type: :video, url: 'https://video.example.org/shared')
+        oldest.preview_cards << card
+        newest.preview_cards << card
+        attach_remote_test_image(newest)
+
+        request_gallery(max_id: finish, limit: 1)
+        expect(ids).to eq [start]
+        request_gallery(min_id: start, limit: 1)
+        expect(ids).to eq [finish]
+        request_gallery(since_id: start, max_id: finish)
+        expect(ids).to be_empty
+        request_gallery(limit: 2)
+        expect(ids).to eq [finish, start]
+
+        edge = Status.find(finish - 2 - size + 1)
+        following = Status.find(edge.id - 1)
+        edge.preview_cards << card
+        following.preview_cards << card
+        request_gallery(limit: 2)
+        expect(ids).to eq [finish, edge.id]
+        request_gallery(max_id: edge.id, limit: 2)
+        expect(ids).to eq [following.id, start]
+        request_gallery(min_id: following.id, limit: 2)
+        expect(ids).to eq [finish, edge.id]
+      end
+
+      it 'returns only visible media on both sides of the old 256-post cutoff' do
+        insert_gallery_posts(target, 1, 300, visibility: :private)
+        insert_gallery_posts(target, 301, 557)
+        card = Fabricate(:preview_card, type: :video, url: 'https://video.example.org/hidden')
+        ActiveRecord::Base.connection.execute(<<~SQL.squish)
+          INSERT INTO preview_cards_statuses(status_id, preview_card_id)
+          SELECT i, #{card.id} FROM generate_series(1, 300) AS i
+        SQL
+        allow(controller).to receive(:doorkeeper_token).and_return(nil)
+        request_gallery(max_id: 557)
+        expect(ids).to be_empty
+        request_gallery
+        expect(ids).to be_empty
+        attach_remote_test_image(Status.find(557))
+        request_gallery(limit: 1)
+        expect(ids).to eq [557]
+      end
+
+      it 'uses current card and quote state, including a late card, duplicate pairs and a shared refresh' do
+        older = Fabricate(:status, account: target)
+        newer = Fabricate(:status, account: target)
+        request_gallery
+        expect(ids).to be_empty
+        card = Fabricate(:preview_card, type: :video, url: 'https://video.example.org/late')
+        older.preview_cards << card
+        newer.preview_cards << card
+        ActiveRecord::Base.connection.execute("INSERT INTO preview_cards_statuses(status_id, preview_card_id) VALUES (#{older.id}, #{card.id})")
+        request_gallery
+        expect(ids).to eq [newer.id, older.id]
+        card.update_column(:type, PreviewCard.types.fetch('link'))
+        request_gallery
+        expect(ids).to be_empty
+        card.update_column(:type, PreviewCard.types.fetch('video'))
+        newer.update_column(:quote_id, older.id)
+        request_gallery
+        expect(ids).to eq [older.id]
+        older.preview_cards.clear
+        request_gallery
+        expect(ids).to be_empty
+      end
+
+      it 'preserves direct mentions and excludes unrelated direct posts and expired videos for a signed-in non-follower' do
+        mentioned = video_status(visibility: :direct)
+        Fabricate(:mention, account: user.account, status: mentioned)
+        video_status(visibility: :direct)
+        expired = video_status
+        expired.update_column(:expired_at, 1.day.ago)
+
+        request_gallery
+        expect(ids).to eq [mentioned.id]
+        allow(controller).to receive(:doorkeeper_token).and_return(nil)
+        request_gallery
+        expect(ids).to be_empty
+      end
+
+      it 'includes attachments on quoted posts and respects the attachment owner' do
+        quote = video_status(quote: Fabricate(:status))
+        attach_remote_test_image(quote)
+        other = Fabricate(:status, account: target)
+        attach_remote_test_image(other)
+        other.media_attachments.first.update_column(:account_id, user.account.id)
+
+        request_gallery
+        expect(ids).to eq [quote.id]
+      end
+
+      it 'returns a lone expired video only to its owner' do
+        status = video_status(account: user.account)
+        status.update_column(:expired_at, 1.day.ago)
+        request_gallery(account_id: user.account.id)
+        expect(ids).to eq [status.id]
+        allow(controller).to receive(:doorkeeper_token).and_return(nil)
+        request_gallery(account_id: user.account.id)
+        expect(ids).to be_empty
+      end
+
+      it 'does not add card-only posts when video previews are disabled' do
+        video_status
+        attached = Fabricate(:status, account: target)
+        attach_remote_test_image(attached)
+        user.settings.hide_video_preview = true
+        request_gallery
+        expect(ids).to eq [attached.id]
+      end
+    end
+
     context 'with exclude replies' do
       before do
         Fabricate(:status, account: user.account, thread: Fabricate(:status))

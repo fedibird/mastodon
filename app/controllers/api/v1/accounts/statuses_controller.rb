@@ -37,9 +37,10 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
   def cached_account_statuses
     return cache_collection(tagged_account_statuses, Status) if tagged_id_first_eligible?
 
-    statuses = truthy_param?(:pinned) ? pinned_statuses : account_statuses_feed.relation
-
     page = params_slice(:max_id, :since_id, :min_id)
+    return cache_collection(gallery_page(page), Status) if include_external_media? && !truthy_param?(:pinned)
+
+    statuses = truthy_param?(:pinned) ? pinned_statuses : account_statuses_feed.relation
 
     if page[:min_id].present? && account_status_id_page?
       cache_collection(account_statuses_after_min_id(statuses, page), Status)
@@ -55,10 +56,8 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
     end
   end
 
-  # only_media joins media_attachments and applies DISTINCT, so it does not
-  # stay an id-only scan. pinned uses the pin relation, then the same request
-  # filters as the feed. Both keep the existing path. fetch=true uses
-  # cached_fetch_account_statuses and never reaches here.
+  # Legacy media uses JOIN + DISTINCT, opt-in media uses AccountGalleryPage,
+  # and pinned has its own relation. Only ordinary tag pages use this path.
   def tagged_id_first_eligible?
     params[:tagged].present? && !truthy_param?(:pinned) && !truthy_param?(:only_media)
   end
@@ -94,8 +93,20 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
       exclude_reblogs: truthy_param?(:exclude_reblogs),
       tagged: params[:tagged],
       only_media: truthy_param?(:only_media),
+      include_external_media: include_external_media?,
       hide_personal: current_user&.setting_hide_personal_from_account
     )
+  end
+
+  def gallery_page(page)
+    AccountGalleryPage.new(
+      account_id: @account.id,
+      scope: account_statuses_feed.relation(include_media: false),
+      viewer: current_account,
+      tagged: params[:tagged].present?,
+      limit: limit_param(DEFAULT_STATUSES_LIMIT),
+      page: page
+    ).records
   end
 
   # OFFSET 0 keeps PostgreSQL from flattening the account's ID range into
@@ -148,7 +159,11 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
   end
 
   def only_media_scope
-    Status.include_expired.joins(:media_attachments).merge(@account.media_attachments.reorder(nil)).distinct
+    account_statuses_feed.media_scope
+  end
+
+  def include_external_media?
+    truthy_param?(:only_media) && truthy_param?(:include_external_media) && !current_user&.setting_hide_video_preview
   end
 
   def pinned_scope
@@ -190,7 +205,7 @@ class Api::V1::Accounts::StatusesController < Api::BaseController
   end
 
   def pagination_params(core_params)
-    params.slice(:limit, :only_media, :exclude_replies, :exclude_reblogs, :tagged, :compact).permit(:limit, :only_media, :exclude_replies, :exclude_reblogs, :tagged, :compact).merge(core_params)
+    params.slice(:limit, :only_media, :include_external_media, :exclude_replies, :exclude_reblogs, :tagged, :compact).permit(:limit, :only_media, :include_external_media, :exclude_replies, :exclude_reblogs, :tagged, :compact).merge(core_params)
   end
 
   def insert_pagination_headers
