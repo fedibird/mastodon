@@ -177,13 +177,15 @@ const server=http.createServer((req,res)=>{
   await page.waitForTimeout(1000);
   assert.equal(await page.locator('.fullscreen-column').count(),0);
   assert.equal(await page.getByRole('button',{name:'Open fullscreen'}).count(),0);
-  // Old initial state may still contain a retired source preference.
-  await page.goto('http://127.0.0.1:'+port+'/web/timelines/home?auto=1&mode=source');
-  await page.locator('.fullscreen-gallery--grid').waitFor({timeout:15000});
-  // Missing preference defaults to the media grid. Preview keeps full
+  // Both explicit media and retired source preferences start in vertical reading.
+  for (const mode of ['media','source']) {
+    await page.goto('http://127.0.0.1:'+port+'/web/timelines/home?auto=1&mode='+mode);
+    await page.locator('.fullscreen-gallery--read').waitFor({timeout:15000});
+  }
+  // Missing preference also defaults to vertical reading. Preview keeps full
   // portrait width, horizontally scrolls thumbnails, and overlays ALT.
   await page.goto('http://127.0.0.1:'+port+'/web/timelines/home?auto=1');
-  await page.locator('.fullscreen-gallery--grid').waitFor({timeout:15000});
+  await page.locator('.fullscreen-gallery--read').waitFor({timeout:15000});
   await page.locator('[data-attachment="900"]').waitFor();
   await page.getByRole('button',{name:'Display options'}).click();
   await page.getByRole('button',{name:'Preview',exact:true}).click();

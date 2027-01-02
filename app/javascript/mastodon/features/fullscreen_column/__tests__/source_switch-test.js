@@ -118,7 +118,7 @@ it.each([
       }
       expect(h.state().getIn(['fullscreenColumn', 'source', 'layoutMode'])).toBe(layout);
       expect(h.state().getIn(['fullscreenColumn', 'presentation', 'appearance'])).toBe(expected);
-      expect(h.state().getIn(['fullscreenColumn', 'presentation', 'browseMode'])).toBe('grid');
+      expect(h.state().getIn(['fullscreenColumn', 'presentation', 'browseMode'])).toBe(expected === 'media' ? 'read' : 'grid');
     }
   }
 });
