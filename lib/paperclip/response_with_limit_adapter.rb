@@ -16,9 +16,32 @@ module Paperclip
     private
 
     def cache_current_values
-      @original_filename = truncated_filename
+      # For preview images, do not let the URL or Content-Disposition select
+      # a decoder through the temporary file's extension.
+      @original_filename = @target.allowed_image_types ? 'preview' : truncated_filename
       @tempfile = copy_to_tempfile(@target)
-      @content_type = ContentTypeDetector.new(@tempfile.path).detect
+      if @target.allowed_image_types
+        validate_image
+      else
+        @content_type = ContentTypeDetector.new(@tempfile.path).detect
+      end
+    rescue StandardError
+      @tempfile&.close(true)
+      raise
+    end
+
+    def validate_image
+      type = FastImage.type(@tempfile.path)
+      @content_type = { jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' }[type]
+      detected_type = Marcel::MimeType.for(Pathname.new(@tempfile.path))
+      detected_type = 'image/png' if detected_type == 'image/apng'
+      raise Paperclip::Error, 'Unsupported preview image format' unless @target.allowed_image_types.include?(@content_type) && detected_type == @content_type
+
+      width, height = FastImage.size(@tempfile.path)
+      limit = type == :gif ? Attachmentable::GIF_MATRIX_LIMIT : Attachmentable::MAX_MATRIX_LIMIT
+      raise Mastodon::DimensionsValidationError, 'Invalid preview image dimensions' unless width&.positive? && height&.positive? && width * height <= limit
+
+      @original_filename = "preview.#{type}"
     end
 
     def copy_to_tempfile(source)
@@ -35,7 +58,7 @@ module Paperclip
 
       destination.rewind
       destination
-    rescue Mastodon::LengthValidationError
+    rescue StandardError
       destination.close(true)
       raise
     ensure

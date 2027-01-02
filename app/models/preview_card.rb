@@ -78,7 +78,9 @@ class PreviewCard < ApplicationRecord
   validates :url, presence: true, uniqueness: true
   validates_attachment_content_type :image, content_type: IMAGE_MIME_TYPES
   validates_attachment_size :image, less_than: LIMIT
-  remotable_attachment :image, LIMIT
+  # Delay remote image assignment until the candidate card is ready to save.
+  # The image is optional and might fail before Paperclip finishes assigning it.
+  attr_accessor :image_remote_url
 
   scope :cached, -> { where.not(image_file_name: [nil, '']) }
 
@@ -150,11 +152,90 @@ class PreviewCard < ApplicationRecord
     width.present? && height.present? && image_file_name.blank?
   end
 
+  # Return the saved record: a successful image refresh uses an independent
+  # instance so failure cannot queue deletion of the previous shared image.
   def save_with_optional_image!
+    candidate = image_candidate if image_remote_url.present?
+    return candidate if candidate
+
+    if persisted? && image_file_name_in_database.present? && image.queued_for_write[:original].nil?
+      self.image_description = image_description_in_database if image_remote_url.present?
+      restore_link_dimensions if link? && (image_remote_url.present? || will_save_change_to_type?)
+    end
+
     save!
-  rescue ActiveRecord::RecordInvalid
-    self.image = nil
-    save!
+    self
+  end
+
+  private
+
+  def restore_link_dimensions
+    if type_in_database == 'link' && width_in_database.positive? && height_in_database.positive?
+      self.width = width_in_database
+      self.height = height_in_database
+      return
+    end
+
+    # An embed's dimensions describe the player, not its stored thumbnail.
+    # Probe only our retained original, without invoking an external decoder.
+    self.width = self.height = 0
+    Dir.mktmpdir('preview-card') do |dir|
+      path = File.join(dir, 'original')
+      next if image.copy_to_local_file(:original, path) == false
+
+      w, h = FastImage.size(path)
+      next unless w&.positive? && h&.positive?
+
+      self.width = w
+      self.height = h
+    end
+  rescue StandardError => e
+    # A missing object or unavailable storage must not prevent a text update.
+    Rails.logger.debug { "Error reading retained preview image: #{e.class}" }
+  end
+
+  def image_candidate
+    candidate = persisted? ? self.class.find(id) : dup
+    candidate.assign_attributes(changes.transform_values(&:last)) if persisted?
+
+    return unless candidate.prepare_preview_image(image_remote_url)
+
+    candidate.save!
+    saved = true
+    candidate
+  ensure
+    unless saved
+      candidate&.image&.queued_for_write&.values&.uniq&.each do |file|
+        file.close(true) unless file.closed?
+      rescue IOError, Errno::ENOENT
+        nil
+      end
+    end
+  end
+
+  protected
+
+  def prepare_preview_image(url)
+    PreviewCardImageGuard.with_deadline { download_preview_image!(url) }
+    image.queued_for_write.keys.sort == %i(original tiny) && valid?
+  rescue HTTP::Error, OpenSSL::SSL::SSLError, Addressable::URI::InvalidURIError, Mastodon::UnexpectedResponseError,
+         Mastodon::HostValidationError, Mastodon::LengthValidationError, Mastodon::DimensionsValidationError,
+         Mastodon::StreamValidationError, Paperclip::Error, Terrapin::CommandLineError, RangeError, Zlib::Error => e
+    Rails.logger.debug { "Error processing optional preview image: #{e.class}" }
+    false
+  end
+
+  private
+
+  def download_preview_image!(url)
+    parsed_url = Addressable::URI.parse(url).normalize
+    return unless %w(http https).include?(parsed_url.scheme) && parsed_url.host.present?
+
+    Request.new(:get, url).perform do |response|
+      raise Mastodon::UnexpectedResponseError, response unless (200...300).cover?(response.code)
+
+      self.image = ResponseWithLimit.new(response, LIMIT, allowed_image_types: IMAGE_MIME_TYPES)
+    end
   end
 
   private
